@@ -6,7 +6,7 @@ import { Footer } from '@/components/footer'
 import { PageLayout, type Section } from '@/components/page-layout'
 import { appUrl } from '@/lib/app-url'
 import { openSignupOn } from '@/lib/billing/free-account.server'
-import { basePlan, choosePlanHref, fromPrice, paidPlans, type Plan, type PlansData } from '@/lib/billing/plans'
+import { basePlan, choosePlanHref, fromPrice, lowestMonthly, money, paidPlans, type Plan, type PlansData } from '@/lib/billing/plans'
 import { getPlans } from '@/lib/billing/plans.server'
 
 // Rendered when asked for: the plans are rows an admin changes with no release (lib/billing/plans.server.ts).
@@ -28,7 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const { plans, free } = await offered()
   const from = fromPrice(plans)
   const description = [
-    free && 'Free with your own Claude, with no card.',
+    free && 'Start free, with no card.',
     `Paid plans add our agent, with AI included every month${from ? `, ${from} for each person` : ''}.`,
   ]
     .filter(Boolean)
@@ -63,6 +63,7 @@ function timesLine(plans: PlansData): string {
 export default async function PricingPage() {
   const { plans, free } = await offered()
   const base = basePlan(plans)
+  const monthly = lowestMonthly(plans)
   const covers = base && `${base.name}’s AI covers about 30 messages a workday and 10 hours of calls a month.`
   const questions = [
     {
@@ -86,9 +87,9 @@ export default async function PricingPage() {
         <h1 className="text-balance font-heading text-[34px] font-light leading-10 tracking-[-0.02em] lg:text-center lg:text-5xl lg:leading-[54px]">
           {free ? (
             <>
-              Free with your own Claude.
+              Start free.
               <br />
-              Or use our agent.
+              {monthly === null ? 'Add the agent when you’re ready.' : `Add the agent for ${money(monthly)} a month.`}
             </>
           ) : (
             'Your workspace, with our agent.'

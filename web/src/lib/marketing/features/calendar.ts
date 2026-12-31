@@ -10,7 +10,6 @@ export const calendar: FeaturePage = {
   metaDescription:
     'Google and Outlook calendars in one view, each meeting linked to its notes and people, with prep before a call and times found for the whole team.',
   intro: [
-    'A calendar says when a meeting is, but not what it is about. The notes from the last call, the open tasks and the history with the people coming all live somewhere else.',
     'In Native Intelligence the calendar is part of the workspace. A meeting links to its recording and notes, the people on the invite link to their contact records, and the agent can read your schedule, change it and find a time.',
   ],
   demo: 'calendar',

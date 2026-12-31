@@ -54,7 +54,7 @@ import { ThemePicture } from '@/components/site/theme-picture'
 import { AppScreen } from '@/components/demo/app-screen'
 import { HeroDay } from '@/components/landing/hero-day'
 import { AgentTextThread } from '@/components/landing/agent-text-thread'
-import { StackCalculator } from '@/components/site/stack-calculator'
+import { StackCalculator, type CalculatorWords } from '@/components/site/stack-calculator'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { DEFAULT_ORB_LOOK } from '@/lib/agent-orb/orb-look'
 import { GROUP, IN, MEMBER } from '@/components/landing/motion'
@@ -93,7 +93,7 @@ function usePrice(): string | null {
 
 /** What it costs, in one line: beside both sign-up buttons, because the free account has no agent to call. */
 const priceLine = (price: string | null) =>
-  price ? `Free to look around. ${price} a month with the agent, by call or text.` : 'Free to look around. The agent, by call or text, comes with the paid plans.'
+  `Free: your email, calendar, to-dos and customer list in one place. The agent you call or text ${price ? `is ${price} a month for each person` : 'comes with the paid plans'}.`
 
 // ─── Building blocks ────────────────────────────────────────────────────────
 
@@ -186,6 +186,22 @@ function DownloadCta({ location, primary = false }: { location: string; primary?
       )}
     >
       Get the Mac app
+    </a>
+  )
+}
+
+/** The hero's second button: down to the agent's day at the flower shop. */
+function DayCta() {
+  const posthog = usePostHog()
+  return (
+    <a
+      href="#day"
+      onClick={() => {
+        posthog?.capture('cta_clicked', { location: 'home_hero', type: 'see_day' })
+      }}
+      className="inline-flex items-center justify-center gap-2 py-3 px-7 text-base rounded-full whitespace-nowrap font-medium transition-colors border border-border bg-background shadow-sm text-foreground hover:bg-accent"
+    >
+      See a day at a flower shop
     </a>
   )
 }
@@ -315,7 +331,7 @@ function PointGrid({ id, points }: { id?: string; points: { title: string; body:
 // quotes until there are real ones to show.
 const HERO_FACTS = [
   { icon: Phone, text: 'Works from any US or Canadian cell phone' },
-  { icon: MailCheck, text: 'Asks before it emails a customer' },
+  { icon: MailCheck, text: 'Asks before it sends an email it wrote' },
   { icon: ShieldCheck, text: 'Your data never trains AI' },
 ]
 
@@ -331,6 +347,7 @@ function Hero() {
         <div aria-hidden className="mb-9 h-28 w-28">
           <AgentOrb look={DEFAULT_ORB_LOOK} state="resting" size={112} />
         </div>
+        <p className="mb-4 text-base font-medium text-foreground">AI agent for small businesses</p>
         <motion.h1
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
@@ -346,8 +363,8 @@ function Hero() {
           transition={{ duration: 0.5, delay: 0.08, ease: IN }}
           className="mt-6 max-w-2xl text-lg text-muted-foreground sm:text-xl text-pretty"
         >
-          It reads your email, drafts the replies, and keeps track of your customers and what you promised them. You don’t
-          need to know anything about AI. If you can make a phone call, you can use it.
+          Native Intelligence reads your email, drafts the replies, and keeps track of your customers and what you promised
+          them. You don’t need to know anything about AI. If you can make a phone call, you can use it.
         </motion.p>
 
         <motion.div
@@ -357,7 +374,7 @@ function Hero() {
           className="mt-9 flex flex-col sm:flex-row items-center gap-3"
         >
           <PrimaryCta location="home_hero" />
-          <DownloadCta location="home_hero" />
+          <DayCta />
         </motion.div>
 
         <motion.p
@@ -392,7 +409,7 @@ function Hero() {
 const ALWAYS_ON_POINTS = [
   {
     title: 'Starts without being asked',
-    body: 'When a customer writes, it drafts the reply. When you promise someone something, it goes on your list.',
+    body: 'An email comes in at midnight, and the reply is drafted before you’re up. When you promise someone something, it goes on your list.',
   },
   {
     title: 'Texts you, and picks up when you call',
@@ -400,7 +417,7 @@ const ALWAYS_ON_POINTS = [
   },
   {
     title: 'Checks with you first',
-    body: 'Before it emails someone for you or deletes something, it asks. You can answer from your phone with a yes or a no.',
+    body: 'Before it sends an email it wrote or deletes something, it asks. You can answer from your phone with a yes or a no.',
   },
   {
     title: 'Learns how you like things',
@@ -478,12 +495,12 @@ function DoesSection() {
     <SectionContainer id="memory">
       <GroupIntro
         label="What it takes off your hands"
-        promise="Your email, your team chat, your documents and the calls you record all go into one place. Ask about any of it, and the answer shows you where it came from."
+        promise="It remembers what people told you, and what you told them you’d do."
       />
       <div className="mt-20 space-y-28 lg:space-y-36">
         <FeatureStage
-          title="Ask it anything about your business"
-          description="What did we quote the Hendersons? What did Dana say about parking? You get the answer and the email or call it came from."
+          title="Ask it what you quoted the Hendersons"
+          description="Or what Dana said about parking. You get the answer and the email or call it came from."
           visual={<AppScreen screen="chat" />}
           links={[{ label: 'More about the agent', href: '/features/agents' }]}
         />
@@ -569,6 +586,14 @@ function CallsSection() {
 /** The calculator opens with nothing ticked: a shop owner may pay for none of these. */
 const NOTHING: readonly string[] = []
 
+const BILL_WORDS: CalculatorWords = {
+  perSeat: 'What you ticked, for one person',
+  allSeats: 'For everyone who works with you',
+  ours: 'Native Intelligence, for the same people',
+  fewer: 'One person fewer',
+  more: 'One more person',
+}
+
 function BillSection() {
   const price = usePrice()
   return (
@@ -577,6 +602,9 @@ function BillSection() {
       <div className="mt-14">
         <StackCalculator
           opening={NOTHING}
+          openingSeats={1}
+          words={BILL_WORDS}
+          hideOursUntilPicked
           note={
             <>
               {price && `Native Intelligence is ${price} a month for each person. `}App prices are the ones each company publishes, read on {PRICES_READ_ON}.
@@ -648,11 +676,11 @@ export const faqItems = (price: string | null) => [
   },
   {
     q: 'Does it answer the phone for my customers?',
-    a: 'No. It can’t pick up your shop’s phone. Answering customers is on the list of things we’re building.',
+    a: 'Not yet. Today it works for you and your staff. We’re building the part where customers call or text your business number and reach your agent.',
   },
   {
     q: 'What does it do without asking?',
-    a: 'It drafts replies, keeps your to-dos and customer list up to date, gets you ready for meetings and does the regular jobs you’ve set up. Emailing someone for you or deleting something waits for your yes.',
+    a: 'It drafts replies, keeps your to-dos and customer list up to date, gets you ready for meetings and does the regular jobs you’ve set up. Sending an email it wrote or deleting something waits for your yes.',
   },
   {
     q: 'Who is it for?',
@@ -664,7 +692,7 @@ export const faqItems = (price: string | null) => [
   },
   {
     q: 'Does something join my calls?',
-    a: 'No. The Mac app records from your own computer. Tell people you’re recording, since some states require it.',
+    a: 'Only if you ask for it. The Mac app records from your own computer, so nothing joins. On a paid plan, you can also have the assistant join a meeting for you. Tell people you’re recording, since some states require it.',
   },
   {
     q: 'Is my information used to train AI?',
@@ -672,7 +700,7 @@ export const faqItems = (price: string | null) => [
   },
   {
     q: 'What does it cost?',
-    a: `It’s free to look around. The agent comes with the paid plans, by call or text${price ? `, from ${price} a month for each person` : ''}. You can stop any time.`,
+    a: `Your email, calendar, to-dos and customer list are free. The agent you call or text comes with the paid plans${price ? `, from ${price} a month for each person` : ''}. You can stop any time.`,
   },
 ]
 
@@ -704,7 +732,7 @@ function CTASection() {
         className="text-center"
       >
         <h2 className="text-4xl/[1.1] font-heading font-light tracking-[-0.02em] text-foreground sm:text-5xl/[1.08] lg:text-6xl/[1.06] text-balance">
-          You run the shop. It runs the rest.
+          You run the shop. Native Intelligence runs the rest.
         </h2>
         <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground sm:text-xl text-pretty">{priceLine(price)}</p>
         <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-3">

@@ -2,7 +2,7 @@ import type { FeaturePage } from './types'
 
 export const desktopApp: FeaturePage = {
   slug: 'desktop-app',
-  name: 'Desktop app',
+  name: 'Mac app',
   title: 'Every call on your Mac, captured.',
   lead: 'The Mac app records from your side of the conversation, on any call you take on your computer, in any app. An agent can help while you talk.',
   worksWith: 'For macOS 13 or later, on Apple silicon and Intel',
@@ -10,8 +10,7 @@ export const desktopApp: FeaturePage = {
   metaDescription:
     'Capture any call on your Mac, in any app. A heads-up before meetings, live notes, and an agent you can ask mid-call.',
   intro: [
-    'Meeting bots announce themselves, need an invite, and miss the calls that were never on a calendar. A lot of the most useful conversations happen exactly there: a quick call, a phone call, a huddle.',
-    'The Mac app listens from your computer instead. It notices when a call starts, records your microphone and the call’s audio as two streams, and turns them into notes, a transcript and next steps when you hang up. Everything you can do on the web works in the app too, since it runs the full workspace.',
+    'The Mac app listens from your own computer. It notices when a call starts, records your microphone and the call’s audio as two streams, and turns them into notes, a transcript and next steps when you hang up. Everything you can do on the web works in the app too, since it runs the full workspace.',
   ],
   demo: 'hud-tips',
   sections: [

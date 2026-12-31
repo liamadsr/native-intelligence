@@ -2,15 +2,14 @@ import type { FeaturePage } from './types'
 
 export const drive: FeaturePage = {
   slug: 'drive',
-  name: 'Drive',
+  name: 'Files',
   title: 'Docs, tables and files in one drive.',
   lead: 'Write docs, keep tables of anything, and find every file the team has uploaded, in one place your agents can read and edit too.',
   metaTitle: 'Drive: docs, tables and files in one place',
   metaDescription:
     'Docs with comments and version history, tables with typed columns and views, and every uploaded file, in one drive your agents can read and edit.',
   intro: [
-    'Specs live in one tool, trackers in a spreadsheet, and the PDF a customer sent sits in an email thread. When someone asks where the latest version is, the answer is a search across three apps.',
-    'The drive keeps them together and joined to the rest of the work. A doc belongs to a project, a table row can link to a contact or a task, and a file stays attached to the meeting or task it came with. Because it is all in the workspace’s memory, an agent can find it, read it and keep it current.',
+    'Your documents, tables and files sit in one place, joined to the rest of the work. A doc belongs to a project, a table row can link to a contact or a task, and a file stays attached to the meeting or task it came with. Because it is all in the workspace’s memory, an agent can find it, read it and keep it current.',
   ],
   demo: 'folders',
   sections: [
