@@ -4,7 +4,7 @@
 // follows the speaker (when the words come live) with the current line a third of the way down; scrolling by hand
 // pauses that until Resume. The checklist is checked by hand at any time, and checks itself when an item is clearly
 // said (never one the person unchecked). The text is the person's: nothing here logs it.
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Token, Tokens } from 'marked'
 import { cn } from '@/lib/utils'
 import type { ChecklistItem } from '@/lib/studio/prompter/checklist'
@@ -68,14 +68,19 @@ const Markdown = memo(function Markdown({ md }: { md: string }) {
   return <Inline tokens={tokens} />
 })
 
-const MARKS: Partial<Record<NonNullable<ScriptLine['kind']>, string>> = { bullet: '•', task: '☐', done: '☑' }
+const MARKS: Partial<Record<NonNullable<ScriptLine['kind']>, string>> = { bullet: '•' }
 
 /** A script line as it was written: a heading bigger, a list item with its mark, a quote set in, code in mono. */
 function LineBody({ line, said }: { line: ScriptLine; said: number }) {
   const words = line.md ? <Markdown md={line.md} />
     : said > 0 ? <><span className="opacity-50">{line.text.slice(0, said)}</span>{line.text.slice(said)}</> : line.text
+  // A to-do: the app's one checkbox (styles/todo-checkbox.css), read-only here. It takes no press, so a click on it is a click on the line.
+  if (line.kind === 'task' || line.kind === 'done') return <div className="ni-todo">
+    <label className="pointer-events-none"><input type="checkbox" checked={line.kind === 'done'} disabled readOnly aria-label={line.text} /><span /></label>
+    <div><p>{words}</p></div>
+  </div>
   const mark = line.kind === 'number' ? `${line.n ?? 1}.` : line.kind ? MARKS[line.kind] : undefined
-  if (mark) return <span className="flex gap-[0.55em]"><span aria-hidden className="shrink-0 tabular-nums opacity-70">{mark}</span><span className={cn(line.kind === 'done' && 'line-through opacity-70')}>{words}</span></span>
+  if (mark) return <span className="flex gap-[0.55em]"><span aria-hidden className="shrink-0 tabular-nums opacity-70">{mark}</span><span>{words}</span></span>
   switch (line.kind) {
     case 'h1': return <span className="block text-[1.3em] font-bold leading-tight">{words}</span>
     case 'h2': return <span className="block text-[1.15em] font-bold leading-tight">{words}</span>
@@ -90,6 +95,7 @@ export function PrompterPanel({ lines, items, heard, following, variant = 'page'
   const { index, place, checks, next, toggleItem, startAt } = usePrompter(lines, items, heard)
   const [size, setSize] = useState(() => readSize(variant === 'hud' ? 22 : 18))
   const [paused, setPaused] = useState(false)
+  const listId = useId()
   const view = useRef<HTMLDivElement | null>(null)
   const rows = useRef<(HTMLDivElement | null)[]>([])
   const current = currentLine(index, place.shown)
@@ -163,17 +169,19 @@ export function PrompterPanel({ lines, items, heard, following, variant = 'page'
         <span className="uppercase tracking-wide">Checklist</span><span>{done} of {items.length}</span>
         {lines.length ? null : <><span className="flex-1" />{aside}</>}
       </div>
-      <ul className="min-h-0 space-y-1 overflow-y-auto">
+      {/* "!": in the Studio's dialog, its own stylesheet gives lists back the browser's bullets and padding. */}
+      <ul className="min-h-0 list-none! space-y-1 overflow-y-auto p-0!">
         {items.map((item) => {
           const on = checks.checked.has(item.id), isNext = item.id === next
-          return <li key={item.id}>
-            <button type="button" role="checkbox" aria-checked={on} onClick={() => toggleItem(item.id)}
-              className={cn('flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left', hud ? 'text-[15px]' : 'text-sm',
-                isNext ? 'bg-blue-500/10 ring-1 ring-blue-500/40' : 'hover:bg-black/5 dark:hover:bg-white/10')}
-              title={on && checks.auto.has(item.id) ? 'Checked when you said it. Click to uncheck.' : undefined}>
-              <span aria-hidden className={cn('mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border text-[11px] leading-none', on ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-neutral-400')}>{on ? '✓' : ''}</span>
-              <span className={cn(on && 'text-neutral-500 line-through')}>{item.text}</span>
-            </button>
+          const words = `${listId}-${item.id}`
+          return <li key={item.id} className={cn('relative rounded-md px-2! py-1.5!', hud ? 'text-[15px]' : 'text-sm',
+            isNext ? 'bg-blue-500/10 ring-1 ring-blue-500/40' : 'hover:bg-black/5 dark:hover:bg-white/10')}
+            title={on && checks.auto.has(item.id) ? 'Checked when you said it. Click to uncheck.' : undefined}>
+            <div className="ni-todo">
+              <label className="z-10"><input id={`${words}-box`} type="checkbox" checked={on} onChange={() => toggleItem(item.id)} aria-labelledby={words} /><span /></label>
+              {/* The words' label covers the whole row, so a press anywhere on it checks the item. */}
+              <div><p><label id={words} htmlFor={`${words}-box`} className="cursor-pointer after:absolute after:inset-0">{item.text}</label></p></div>
+            </div>
           </li>
         })}
       </ul>

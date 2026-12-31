@@ -2,6 +2,7 @@
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 @import './doc-extras.css';
+@import './todo-checkbox.css';
 @import './app-layout-wide.css';
 @import './mail-lanes.css';
 @import './mail-open.css';
@@ -550,6 +551,9 @@ a:hover .lucide,
     --border: 0 0% 96%;
     --input: 0 0% 90%;
     --ring: 0 0% 3.9%;
+    /* The edge of a control that must be found at a glance (todo-checkbox.css), and its focus ring. */
+    --control-border: 0 0% 54%;
+    --control-focus: 221 83% 53%;
     --radius: 0.5rem;
     --sidebar-background: 0 0% 96%;
     --sidebar-foreground: 0 0% 40%;
@@ -581,6 +585,8 @@ a:hover .lucide,
     --border: 0 0% 9%;
     --input: 0 0% 15%;
     --ring: 0 0% 83.9%;
+    --control-border: 0 0% 43%;
+    --control-focus: 217 91% 60%;
     --sidebar-background: 0 0% 3%;
     --sidebar-foreground: 0 0% 62%;
     --sidebar-primary: 0 0% 93%;

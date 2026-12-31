@@ -292,6 +292,7 @@ struct iOSNoteDetailView: View {
             if let summary = parsedSections.summary, !summary.isEmpty {
                 Markdown(summary)
                     .font(.body)
+                    .todoMarks()
                     .padding(.horizontal, 20)
             } else if let content = note.content, !content.isEmpty {
                 let cleaned = MeetingSummarySections.strippingHTMLComments(content)
@@ -299,6 +300,7 @@ struct iOSNoteDetailView: View {
                 if !cleaned.isEmpty {
                     Markdown(cleaned)
                         .font(.body)
+                        .todoMarks()
                         .padding(.horizontal, 20)
                 }
             }
@@ -446,11 +448,22 @@ struct iOSNoteDetailView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(items, id: \.self) { item in
-                    HStack(alignment: .top, spacing: 8) {
-                        Text("•")
-                            .foregroundStyle(.secondary)
-                        Text(item)
-                            .font(.subheadline)
+                    if let todo = MeetingSummarySections.todo(in: item) {
+                        HStack(alignment: .firstTextBaseline, spacing: 9) {
+                            TodoMark(isDone: todo.isDone, textSize: 15, relativeTo: .subheadline)
+                                .accessibilitySortPriority(-1)
+                            Text(todo.words)
+                                .foregroundStyle(todo.isDone ? .secondary : .primary)
+                        }
+                        .font(.subheadline)
+                        .accessibilityElement(children: .combine)
+                    } else {
+                        HStack(alignment: .top, spacing: 8) {
+                            Text("•")
+                                .foregroundStyle(.secondary)
+                            Text(item)
+                                .font(.subheadline)
+                        }
                     }
                 }
             }
