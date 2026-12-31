@@ -10,6 +10,10 @@ import { restoreAsDraft, startWork } from '@/lib/sites/make'
 import { actOnOld } from '@/lib/sites/old/act'
 import type { OldView } from '@/lib/sites/old/types'
 import { readFrom, readOldView } from '@/lib/sites/old/view'
+import { actOnHeld } from '@/lib/sites/buy/held'
+import { heldOf } from '@/lib/sites/buy/store'
+import { dayOf, money, SELLER, type HeldView } from '@/lib/sites/buy/types'
+import { buyLink, findNames, readBuyView } from '@/lib/sites/buy/view'
 import { connectOwn } from '@/lib/sites/own/address'
 import type { DomainView } from '@/lib/sites/own/types'
 import { readDomainView } from '@/lib/sites/own/view'
@@ -25,6 +29,8 @@ import { SITE_LIMITS } from '@/lib/sites/types'
  *   bring_in_old_website      reads the website they have (757), to make a new one from
  *   choose_from_old_website  what comes over, and which of two answers is right
  *   use_own_website_address  puts the website at an address they own (758), or looks again
+ *   find_website_address     names they can buy, with prices, and the page with the button (759)
+ *   stop_renewing_website_address  lets a bought address run out
  *   make_website_from_old writes the first version from what has a tick
  *   change_my_website     writes one change
  *   restore_my_website    an earlier version, or its front page, as the change
@@ -35,7 +41,7 @@ import { SITE_LIMITS } from '@/lib/sites/types'
  * only when the owner said it, so their words are checked against what they
  * really wrote (`personWords`, from the verified turn, never from a model).
  */
-export const MY_WEBSITE_TOOL_NAMES = ['get_my_website', 'make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'use_own_website_address', 'change_my_website', 'restore_my_website', 'create_website_photo_link'] as const
+export const MY_WEBSITE_TOOL_NAMES = ['get_my_website', 'make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'use_own_website_address', 'find_website_address', 'stop_renewing_website_address', 'change_my_website', 'restore_my_website', 'create_website_photo_link'] as const
 /** The ones that only prepare: the card about putting it online is their hold, so a text turn doesn't hold them a second time. */
 export const MY_WEBSITE_PREPARE_TOOLS: ReadonlySet<string> = new Set(['make_my_website', 'bring_in_old_website', 'choose_from_old_website', 'make_website_from_old', 'use_own_website_address', 'change_my_website', 'restore_my_website', 'create_website_photo_link'])
 
@@ -82,6 +88,19 @@ function addressForModel(d: DomainView) {
   }
 }
 
+/** An address bought here. Never whose name, street, phone or email it is in. */
+function boughtForModel(h: HeldView) {
+  return {
+    address: h.name,
+    runs_out: dayOf(h.expiresAt, true),
+    renews: h.renew ? `on ${dayOf(h.renewsAt, true)} for ${money(h.renewCents)}, by itself` : 'no: renewal is off',
+    ...(h.confirmBy ? { waits_for_them: `${SELLER} emailed the owner a link. They press it by ${dayOf(h.confirmBy)}, or the address stops.` } : {}),
+    ...(h.askedCents ? { waits_for_their_yes: `The next year costs ${money(h.askedCents)}. They say yes to that on the Website page, not here.` } : {}),
+    ...(h.renewWhy ? { payment_failed: 'The renewal wasn’t paid. They change the card on the Website page.' } : {}),
+    ...(h.lockedUntil ? { can_move_from: dayOf(h.lockedUntil) } : {}),
+  }
+}
+
 const theySaid = z
   .array(z.string().min(1).max(SITE_LIMITS.toldChars))
   .max(3)
@@ -113,7 +132,7 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
         const site = await getSite(db, workspaceId)
         const old = site ? await readOldView(db, site) : null
         if (!site) return { success: true, website: null, message: 'They have no website from you yet. make_my_website writes one.' }
-        const [versions, domain] = await Promise.all([listVersions(db, site.id, 10), readDomainView(db, site)])
+        const [versions, domain, buy] = await Promise.all([listVersions(db, site.id, 10), readDomainView(db, site), readBuyView(db, site, true)])
         return {
           success: true,
           status: site.status,
@@ -125,6 +144,8 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
           ...(site.draft?.from ? { made_from: site.draft.from.host, shown_to_be_theirs: (await readFrom(db, site))?.proven ?? false } : {}),
           pages: wrapUntrusted((site.draft?.pages ?? []).map((p) => p.title).join(', ') || null, 'WORKSPACE'),
           ...(domain ? { address: addressForModel(domain) } : {}),
+          ...(buy.held ? { bought_address: boughtForModel(buy.held) } : {}),
+          ...(buy.order && buy.order.state !== 'failed' ? { being_registered: buy.order.name } : {}),
           photos_page: 'create_website_photo_link',
           versions: versions.map((v) => ({ number: v.number, title: v.title, online: v.id === site.liveVersionId, last_online: v.onlineAt })),
         }
@@ -217,7 +238,7 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
     }),
     use_own_website_address: tool({
       description:
-        'Put the website you made for them at an address they already own ("can I use fernhill.com?"), or look again whether it works yet. The address stays where they bought it, and their email with it. It gives the lines they change there: say where, and give each line on a line of its own. You can’t change them yourself. Offer to write the email when somebody else looks after it. It never buys an address.',
+        'Put the website you made for them at an address they already own ("can I use fernhill.com?"), or look again whether it works yet. The address stays where they bought it, and their email with it. It gives the lines they change there: say where, and give each line on a line of its own. You can’t change them yourself. Offer to write the email when somebody else looks after it. For one they don’t have yet, find_website_address.',
       inputSchema: z.object({ address: z.string().min(3).max(300) }),
       execute: async ({ address }) => {
         if (opts.unattended) return unattended
@@ -229,6 +250,41 @@ export function createMyWebsiteTools(userId: string, db: SupabaseClient, workspa
         if (!out.ok) return { success: false, error: out.error }
         const d = await readDomainView(db, site)
         return d ? { success: true, ...addressForModel(d) } : { success: false, error: 'That changed just now. Try again.' }
+      },
+    }),
+    find_website_address: tool({
+      description:
+        'Web addresses they can buy for the website you made ("can I get fernhill.com?"): which are free, the price of the first year and of every year after. Leave name empty to start from the business’s name. Always say both prices. You can’t buy one, and neither can a text or a yes to you: they open the link, look it over and press Buy there. Send that link for the one they pick.',
+      inputSchema: z.object({ name: z.string().max(253).describe('The name or address they asked for, or empty') }),
+      execute: async ({ name }) => {
+        if (opts.unattended) return unattended
+        const no = await mayChange()
+        if (no) return { success: false, error: no }
+        if ((await getSite(db, workspaceId))?.status !== 'online') return { success: false, error: 'Their website has to be online first. Then it can get its own address.' }
+        const have = await heldOf(db, workspaceId)
+        if (have) return { success: false, error: `They bought ${have.name} already.` }
+        const out = await findNames(db, workspaceId, name.trim() || null)
+        if (!out.ok) return { success: false, error: out.error }
+        const { asked, names } = out.value
+        return {
+          success: true,
+          ...(asked && asked.state !== 'free' ? { asked_for: asked.name, that_one_is: asked.state === 'taken' ? 'taken. If they registered it themselves, use_own_website_address connects it' : `sold at a special price, which isn’t offered here. They can buy it at ${SELLER} and connect it` } : {}),
+          free: names.map((f) => ({ address: f.name, first_year: money(f.first), each_year_after: money(f.renew), ...(f.pick ? { your_pick: true } : {}), ...(f.steep ? { note: f.note } : {}), page_with_the_button: buyLink(workspaceId, f.name) })),
+          message: 'Nothing is bought or kept for them. Only the Buy button on that page buys, after they sign in.',
+        }
+      },
+    }),
+    stop_renewing_website_address: tool({
+      description: 'Let the web address they bought here run out: "don’t renew it". First say what that means, from get_my_website: the day it stops, and that links, cards and email with it stop too. Call this only after they say yes to that. It can’t turn renewal on or pay for anything: they do that on the Website page.',
+      inputSchema: z.object({ address: z.string().min(3).max(253) }),
+      execute: async ({ address }) => {
+        if (opts.unattended) return unattended
+        const no = await mayChange()
+        if (no) return { success: false, error: no }
+        const have = await heldOf(db, workspaceId)
+        if (!have || have.name !== address.trim().toLowerCase().replace(/^www\./, '')) return { success: false, error: have ? `The address they bought here is ${have.name}.` : 'They bought no address here.' }
+        const out = await actOnHeld(db, have, userId, { do: 'renewal', on: false })
+        return out.ok ? { success: true, message: `${have.name} isn’t renewed any more. It works until ${dayOf(have.expiresAt, true)}. They can turn renewal on again until then, on the Website page.` } : { success: false, error: out.error }
       },
     }),
     restore_my_website: tool({

@@ -31,6 +31,8 @@ export interface DomainView {
   registrar: { name: string; url: string | null } | null
   linesAt: { name: string; url: string | null } | null
   expiresAt: string | null
+  /** Bought here: its lines and its renewal are ours to look after. */
+  bought: boolean
   lines: DnsLine[]
   /** The lines are right, and the padlock isn't there yet. */
   certificate: boolean

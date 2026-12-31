@@ -457,6 +457,8 @@ export const NOT_OUTSIDE_TEXT_TOOLS: Readonly<Record<string, string>> = {
   choose_from_old_website: 'a write; what the old website says is fenced',
   make_website_from_old: "a write; returns Native Intelligence's own status words",
   use_own_website_address: "a write; returns Native Intelligence's own status words, the address the person gave, and the lines to set, which are ours",
+  find_website_address: 'names made from what the person asked for, a known seller’s prices and our own words',
+  stop_renewing_website_address: "a write; returns Native Intelligence's own status words",
   change_my_website: "a write; returns Native Intelligence's own status words",
   restore_my_website: "a write; returns Native Intelligence's own status words",
   create_website_photo_link: 'a link of our own and our own words',

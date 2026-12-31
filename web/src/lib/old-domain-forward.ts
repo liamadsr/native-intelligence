@@ -126,6 +126,7 @@ export const ROUTES: Readonly<Record<string, RouteRule>> = {
   scribe: page('Marketing page.'),
   t: page('The times a guest was offered; picking one posts to the API of the domain it was loaded from.'),
   vs: page('Comparison pages.'),
+  'website-address': page('Opens the Website page on an address to buy (the link the agent sends); the person signs in on the domain it was opened on.'),
   w: page('The owner\'s own look at their website before it is online (/w/<code>); it reads and adds photos through the API of the domain it was loaded from.'),
 
   // Kept on the old domain while the SMS campaign names it.

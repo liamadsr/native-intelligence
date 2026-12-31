@@ -165,6 +165,32 @@ and `sites.<domain>` points to it.
 The app asks rdap.org who sold a domain and until when it is paid. Only the domain's name
 is sent.
 
+## Selling addresses
+
+A customer can buy an address on the Website page (`web/src/lib/sites/buy`, migration 759),
+sold through name.com and registered in the customer's own name. The code is there and off:
+with `SITES_SELLER` empty, nothing is offered. Before it goes on:
+
+1. An account at name.com in the company's name, and its reseller agreement, signed by the
+   owner. Its support contact is ours: customers write to us, not to name.com.
+2. Terms that name name.com and its registration agreement, before the first sale. When that
+   agreement changes, change `AGREEMENT` in `web/src/lib/sites/buy/types.ts` with it: every
+   purchase keeps the version it was agreed to.
+3. Money at name.com: it takes its price from the account's balance or card there. Watch it: with
+   none left, purchases and renewals are refused.
+4. An API token for this server, limited to its address if name.com offers that. In the server's
+   `deploy/app/.env`: `NAME_COM_USERNAME`, `NAME_COM_TOKEN` and `SITES_SELLER=name.com`. A user name
+   that ends in `-test` talks to name.com's test system instead: do that first, on a machine that
+   isn't production.
+5. Stripe live, as for the plans. The card on file is held, and charged once the address is
+   registered.
+6. One real purchase by the owner: buy, press the link in the email, look at the receipt, then
+   renew and, after 60 days, move it away.
+
+The public price list is `/pricing/addresses`. An error that starts with `Domains:` in Sentry
+(`[domains] LOOK AT THIS` in the log) needs a person the same day: somebody paid or an address is
+missing, and the program couldn't settle it.
+
 ## The switch
 
 `/admin/websites` lists every site, those reported first. "Take offline" closes one for

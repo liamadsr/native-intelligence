@@ -5,6 +5,7 @@ import { getBusinessProfile } from '@/lib/customers/store'
 import { hostingReady, siteHostName, siteUrl } from './hosting'
 import { lookOf } from './looks'
 import { readFrom, readOldView } from './old/view'
+import { readBuyView } from './buy/view'
 import { readDomainView } from './own/view'
 import { renderPage } from './render'
 import { businessOf, getSite, isMaking, listPhotos, listVersions } from './store'
@@ -27,16 +28,18 @@ export async function readSiteView(db: SupabaseClient, args: { workspaceId: stri
     lacksPaidSeat(site?.ownerUserId || args.userId),
     site ? lateRequests(db, site.id) : null,
   ])
-  const [old, from, domain] = site ? await Promise.all([readOldView(db, site), readFrom(db, site), readDomainView(db, site)]) : [null, null, null]
+  const canChange = args.role === 'owner' || args.role === 'admin'
+  const [old, from, domain, buy] = site ? await Promise.all([readOldView(db, site), readFrom(db, site), readDomainView(db, site), readBuyView(db, site, canChange)]) : [null, null, null, { open: false, order: null, held: null }]
   const changed = new Set(site?.change?.pages ?? [])
   return {
     start: { name: business.name, facts: profile?.customerFacts?.trim() || null, told: site?.told.map((t) => t.text) ?? [], photos: photos.length },
-    canChange: args.role === 'owner' || args.role === 'admin',
+    canChange,
     needsPlan,
     canGoOnline: hostingReady(),
     old,
     from,
     domain,
+    buy,
     site: site && {
       id: site.id,
       status: site.status,

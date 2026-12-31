@@ -80,5 +80,11 @@ export function useMyWebsite(inFront: boolean) {
     },
     [put],
   )
-  return { view, failed, busy, act, reload, sendFiles }
+  /** What a purchase answered, before the next read. */
+  const putBuy = useCallback((buy: SiteView['buy']) => {
+    seq.current++
+    setView((now) => now && { ...now, buy })
+    void reload()
+  }, [reload])
+  return { view, putBuy, failed, busy, act, reload, sendFiles }
 }

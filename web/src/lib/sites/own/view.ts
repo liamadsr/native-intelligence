@@ -1,5 +1,6 @@
 /** What the Website page shows of an address of their own. */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { boughtHere } from '../buy/store'
 import { getVersion } from '../store'
 import type { CustomerSite } from '../types'
 import { linksOf, nameOf, targets } from './address'
@@ -23,6 +24,7 @@ export async function readDomainView(db: SupabaseClient, site: CustomerSite): Pr
     registrar: place(d.registrar),
     linesAt: place(d.linesAt) ?? place(d.registrar),
     expiresAt: d.expiresAt,
+    bought: await boughtHere(db, d.host),
     lines: linesFor(name, targets(), d.seen, d.provedAt ? null : d.proofCode),
     certificate: d.why === 'certificate',
     mailChanged: !!d.mail && !!d.seen && d.mail.join() !== d.seen.mx.join(),

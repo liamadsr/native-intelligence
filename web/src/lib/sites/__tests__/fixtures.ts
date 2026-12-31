@@ -75,18 +75,22 @@ export function sitesDb(tables: Tables = {}) {
     business_profile: [],
     member: [{ workspace_id: WS, user_id: ANA, role: 'owner', created_at: '2026-01-01T00:00:00.000Z' }],
     customer_site: [], customer_site_version: [], customer_site_event: [], customer_site_photo: [], customer_site_request: [], customer_site_report: [], customer_site_link: [], customer_site_closing: [],
-    customer_site_import: [], customer_site_import_page: [], customer_site_proof: [], customer_site_domain: [], customer_site_domain_gone: [], document: [], seo_lookup: [], seo_connection: [],
+    customer_site_import: [], customer_site_import_page: [], customer_site_proof: [], customer_site_domain: [], customer_site_domain_gone: [], customer_domain_order: [], customer_domain: [], document: [], seo_lookup: [], seo_connection: [],
     ...tables,
   }
   const db = memoryDb(all, {
     customer_site: (a, b) => a.workspace_id === b.workspace_id || a.address === b.address,
     customer_site_domain: (a, b) => a.site_id === b.site_id || (a.host === b.host && a.state !== 'waiting' && b.state !== 'waiting'),
+    customer_domain_order: (a, b) => a.key === b.key || ((a.name === b.name || (a.workspace_id === b.workspace_id && a.kind === 'buy' && b.kind === 'buy')) && ['holding', 'registering'].includes(a.state as string) && ['holding', 'registering'].includes(b.state as string)),
+    customer_domain: (a, b) => a.name === b.name,
     customer_site_version: (a, b) => a.site_id === b.site_id && (a.number === b.number || a.content_hash === b.content_hash),
     customer_site_request: (a, b) => a.site_id === b.site_id && a.post_id === b.post_id,
   })
   // What the database fills in by itself (migrations 755 and 757).
   const defaults: Record<string, () => Record<string, unknown>> = { customer_site: () => ({ status: 'new', told: [], draft: null, draft_hash: null, making: null, live_version_id: null, publishing_at: null, updated_at: new Date().toISOString() }),
     customer_site_domain: () => ({ state: 'waiting', why: null, seen: {}, mail: null, links: {}, next_check_at: null, updated_at: new Date().toISOString() }),
+    customer_domain_order: () => ({ state: 'holding', why: null, payment_id: null, card: null, receipt_url: null, before: null, asked_at: null, seen_at: null, busy_until: null, updated_at: new Date().toISOString() }),
+    customer_domain: () => ({ asked_cents: null, renew: true, renew_why: null, card: null, confirm_by: null, confirmed_at: null, locked_until: null, leaving_until: null, left_at: null, connected_at: null, told: {}, retry_at: null, busy_until: null, next_check_at: null }),
     customer_site_import: () => ({ found: null, chosen: null, run_id: null, started_at: null, retry_at: null, tries: 0, code: null, updated_at: new Date().toISOString() }) }
   const from = db.from.bind(db)
   db.from = ((table: string) => {
@@ -106,6 +110,9 @@ export function sitesDb(tables: Tables = {}) {
         return chain
       }) as typeof q.delete
     }
+    // PostgREST 13 tests an `or` once more on the changed row and answers "nothing changed": no write here may lean on one.
+    const update = q.update.bind(q)
+    q.update = ((patch: Record<string, unknown>) => Object.assign(update(patch as never), { or: () => { throw new Error('no `or` on an update') } })) as typeof q.update
     const insert = q.insert.bind(q)
     q.insert = ((row: Record<string, unknown> | Array<Record<string, unknown>>) => insert((Array.isArray(row) ? row.map((r) => ({ ...defaults[table]?.(), ...r })) : { ...defaults[table]?.(), ...row }) as never)) as typeof q.insert
     return q
