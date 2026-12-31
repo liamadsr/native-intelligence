@@ -13,7 +13,7 @@ import { getServiceClient } from '@/lib/supabase/service'
 import { requireWorkspaceMember } from '@/lib/api-auth'
 import { forbidden, notFound } from '@/lib/api-errors'
 import { textBookingCustomer } from '@/lib/customers/booking'
-import { ownerCancelBooking, ownerMoveBooking } from '@/lib/customers/booking-changes'
+import { managerRefusal, ownerCancelBooking, ownerMoveBooking } from '@/lib/customers/booking-changes'
 import { bookingSetup, findOpenSlots, isSlotFree } from '@/lib/customers/slots'
 import { businessName, getBooking, getQuote, updateQuote } from '@/lib/customers/store'
 import { quoteSummary, type CustomerBooking } from '@/lib/customers/types'
@@ -213,6 +213,27 @@ export async function fixCallBooking(db: SupabaseClient, input: { call: CallRow;
     }
   }
   return { ok: true }
+}
+
+/** fix_booking (src/lib/ai/tools/business.ts): the same correction, by the booking, in the owner's own words. */
+export async function ownerFixBooking(
+  db: SupabaseClient,
+  input: { userId: string; workspaceId: string; bookingId: string; fix: { name?: string; address?: string; items?: unknown } },
+): Promise<Record<string, unknown>> {
+  const nothing = 'Nothing was changed.'
+  const denied = await managerRefusal(db, input.workspaceId, input.userId, "corrects a customer's booking")
+  if (denied) return denied
+  const { data, error } = await db.from('customer_call').select(CALL_COLUMNS).eq('workspace_id', input.workspaceId).eq('booking_id', input.bookingId).eq('kind', 'customer').order('started_at', { ascending: false }).limit(1).maybeSingle()
+  if (error) throw new Error(`customer_call read failed: ${error.message}`)
+  if (!data) return { success: false, code: 'NOT_FROM_A_CALL', error: `Only a booking your agent made on a phone call can be corrected this way. ${nothing}` }
+  const fix: Fix = { name: clean(input.fix.name, 120), address: clean(input.fix.address, 300), items: input.fix.items === undefined ? null : itemsOf(input.fix.items) }
+  if (input.fix.items !== undefined && !fix.items) return { success: false, code: 'BAD_ITEMS', error: `Those items don't read as things with sizes. ${nothing}` }
+  if (!fix.name && !fix.address && !fix.items) return { success: false, code: 'NOTHING_TO_FIX', error: `Say what is wrong: the name, the address or the items. ${nothing}` }
+  const out = await fixCallBooking(db, { call: data as unknown as CallRow, fix })
+  if (!out.ok) return { success: false, code: out.code, error: out.error }
+  const after = await db.from('customer_call').select('details').eq('id', (data as unknown as CallRow).id).maybeSingle()
+  const d = detailsOf((after.data ?? data) as unknown as CallRow)
+  return { success: true, status: 'fixed', name: d.name, address: d.address, items: d.items, total_cents: d.total_cents, customer_told: false }
 }
 
 /** Book a job the agent left for the owner, at the time they pick: their calendar decides, not the agent's rules. */

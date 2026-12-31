@@ -57,7 +57,7 @@ export function callSummary(outcome: CallOutcome, d: CallDetails, kind: string):
   const price = d.total_cents !== null && d.items.length ? ` The price given was ${money(d.total_cents)}.` : ''
   switch (outcome) {
     case 'booked':
-      return `${who} asked about ${things ?? 'a job'} and booked a ${kind} for ${when(d) ?? 'the time below'}.${price}${d.wait === 'change' && d.message ? ` Then: ${d.message}` : ''}`
+      return `${who} asked about ${things ?? 'a job'} and booked a ${kind} for ${when(d) ?? 'the time below'}.${price}${d.message ? ` Then: ${d.message}` : ''}`
     case 'changed':
       return `${who} moved a ${kind} to ${when(d) ?? 'another time'}.`
     case 'sales':
@@ -82,7 +82,7 @@ export function alertText(outcome: CallOutcome, d: CallDetails, call: { phone: s
   const things = d.items.length ? cap(itemsWords(d.items)) : null
   if (outcome === 'booked' && call.settings.text_booked) {
     const price = d.total_cents !== null ? `${money(d.total_cents)}${call.settings.plus_tax ? ' plus tax' : ''}${d.fee_cents ? `, ${money(d.fee_cents)} for the ${call.kind}` : ''}` : null
-    const after = d.wait === 'change' && d.message ? ` They also said: ${d.message}` : ''
+    const after = d.message ? ` Also: ${d.message.replace(/([^.!?])$/, '$1.')}` : ''
     return `New ${call.kind} booked. ${who}, ${when(d)}. ${d.address}. ${[things, price].filter(Boolean).join(', ')}.${after} If something's off, tell me what to change.`
   }
   if (outcome === 'changed' && call.settings.text_booked) return `${who} moved their ${call.kind} to ${when(d)}. If something's off, tell me what to change.`
@@ -132,7 +132,7 @@ export async function finishCall(db: SupabaseClient, input: FinishInput, deps: F
   const base = { state: 'ended' as const, outcome, ended_at: new Date(now).toISOString(), seconds: input.seconds, turns, details, summary, ...(input.bookingId ? { booking_id: input.bookingId } : {}) }
 
   if (call.kind === 'test') {
-    await patchCall(db, call.id, base, ['ringing', 'live'])
+    await patchCall(db, call.id, base, ['ringing', 'live'], call.session_id)
     if (turns.some((t) => t.who === 'caller') && !settings.steps.tried) {
       const fresh = await readCallSettings(db, call.workspace_id)
       await writeCallSettings(db, call.workspace_id, { ...fresh, steps: { ...fresh.steps, tried: true } })
@@ -141,7 +141,7 @@ export async function finishCall(db: SupabaseClient, input: FinishInput, deps: F
   }
   const text = alertText(outcome, details, { phone: call.caller_phone, kind, settings })
   // Closed first, with the text it owes: whatever fails below, the call and the alert are kept.
-  const closed = await patchCall(db, call.id, { ...base, ...(text ? { alert_text: text.slice(0, 1200), alert_due_at: alertDueAt(now, settings, setup.booking.timeZone) } : {}) }, ['ringing', 'live'])
+  const closed = await patchCall(db, call.id, { ...base, ...(text ? { alert_text: text.slice(0, 1200), alert_due_at: alertDueAt(now, settings, setup.booking.timeZone) } : {}) }, ['ringing', 'live'], call.session_id)
   if (!closed) return outcome
   if (outcome !== 'sales' && outcome !== 'code') {
     await toLeads(db, { ...input, outcome, summary, told: !!text, now }).catch((err) => console.error(`[customer-call] ALERT call=${call.id} not on Leads: ${err instanceof Error ? err.message : String(err)}`))
@@ -172,7 +172,7 @@ async function toLeads(db: SupabaseClient, input: FinishInput & { outcome: CallO
     offMail: true,
     reopen: !!deal && deal.status !== 'open',
   })
-  const settled = (outcome === 'booked' || outcome === 'changed') && details.wait !== 'change'
+  const settled = (outcome === 'booked' || outcome === 'changed') && !details.message
   if (settled) await markLeadAnswered(db, lead, new Date(input.now).toISOString(), null)
   // Their text says it: Leads doesn't say it again.
   if (input.told) await db.from('lead').update({ notified_at: new Date(input.now).toISOString() }).eq('id', lead.id).is('notified_at', null)

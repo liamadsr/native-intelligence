@@ -94,6 +94,7 @@ export async function readCall(db: SupabaseClient, id: string): Promise<CallRow 
 
 export interface CallPatch {
   state?: CallRow['state']
+  session_id?: string | null
   outcome?: CallOutcome | null
   contact_id?: string | null
   booking_id?: string | null
@@ -107,10 +108,11 @@ export interface CallPatch {
   alerted_at?: string | null
 }
 
-/** Change a call. With `from`, only while it is in one of those states; whether it was. Throws on a failed write. */
-export async function patchCall(db: SupabaseClient, id: string, patch: CallPatch, from?: readonly CallRow['state'][]): Promise<boolean> {
+/** Change a call. With `from`, only while it is in one of those states, and with `session`, only while that voice has it; whether it was. Throws on a failed write. */
+export async function patchCall(db: SupabaseClient, id: string, patch: CallPatch, from?: readonly CallRow['state'][], session?: string | null): Promise<boolean> {
   let query = db.from('customer_call').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id)
   if (from) query = query.in('state', [...from])
+  if (session) query = query.eq('session_id', session)
   const { data, error } = await query.select('id')
   if (error) throw new Error(`customer_call update failed: ${error.message}`)
   return !!data?.length

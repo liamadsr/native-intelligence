@@ -1,0 +1,284 @@
+import { describe, expect, it } from 'vitest'
+import { sameAddress } from '../brain'
+import { ADDRESS, OPEN, RUGS, at, world } from './fixtures'
+
+/** Everything up to the read-back. */
+async function toReadBack(w: ReturnType<typeof world>) {
+  await w.say('Two wool rugs, 8 by 10 and 5 by 7', { intent: 'job', items: RUGS })
+  await w.say('Yes please', { answer: 'yes', answerWords: 'Yes please' })
+  await w.say('210 West 78th Street, 4B', { address: ADDRESS })
+  await w.say('Saturday at ten', { day: '2027-01-02', time: '10:00' })
+  return w.say('Dana Whitlock', { name: 'Dana Whitlock' })
+}
+
+describe('a call that books', () => {
+  it('prices, offers open times, reads it back, and books on the yes', async () => {
+    const w = world()
+    const price = await w.say('Two wool rugs', { intent: 'job', items: RUGS })
+    expect(price.say).toContain('$480 for the 8 by 10 and $210 for the 5 by 7')
+    expect(price.say).toContain('$690 plus tax')
+    expect(price.say).toContain('book a pickup?')
+    expect((await w.yes('Yes please')).say).toContain("What's the address")
+    const offer = await w.say('210 West 78th Street', { address: ADDRESS })
+    expect(offer.say).toContain("Pickup's free there.")
+    expect(offer.say).toContain('Saturday between 10 and 11, or Sunday between 1 and 2')
+    expect((await w.say('Saturday at ten', { day: '2027-01-02', time: '10:00' })).say).toContain('What name')
+    const read = await w.say('Dana Whitlock', { name: 'Dana Whitlock' })
+    expect(read.say).toBe(`Let me read that back, Dana: Saturday, January 2, between 10 and 11 AM, at ${ADDRESS}. Two wool rugs, $690 plus tax. Is that right?`)
+    expect(w.booked).toHaveLength(0)
+    expect((await w.yes("Yes, that's right")).say).toMatch(/^You're booked\./)
+    expect(w.booked).toEqual([expect.objectContaining({ totalCents: 69_000, feeCents: 0, name: 'Dana Whitlock', address: ADDRESS, slot: at(2, 10) })])
+    expect(w.brain.outcome).toBe('booked')
+    expect(w.brain.details.read_back?.yes?.words).toBe("Yes, that's right")
+    expect(await w.say("No, that's all", { answer: 'no', answerWords: "No, that's all" })).toEqual({ say: 'Thanks for calling, Dana. Have a good one.', end: true })
+  })
+
+  it('never says booked when it could not be saved', async () => {
+    const w = world({ deps: { book: async () => ({ status: 'failed' }) } })
+    await toReadBack(w)
+    const out = await w.yes()
+    expect(out.say).toContain("isn't booked yet")
+    expect(w.brain.outcome).toBe('left')
+    expect(w.brain.details.wait).toBe('not_saved')
+  })
+
+  it('offers other times when the time goes while they talk, and needs a new yes', async () => {
+    let taken = true
+    const w = world({ deps: { book: async () => (taken ? ((taken = false), { status: 'taken' }) : { status: 'booked', bookingId: 'b-2', quoteId: null }) } })
+    await toReadBack(w)
+    const gone = await w.yes()
+    expect(gone.say).toContain('just went to someone else')
+    expect(gone.say).toContain('12')
+    expect(gone.say).not.toContain("You're booked")
+    expect((await w.say('Twelve then', { day: '2027-01-02', time: '12:00' })).say).toContain('Is that right?')
+    expect((await w.yes()).say).toMatch(/^You're booked/)
+  })
+})
+
+describe('the yes', () => {
+  it('counts only after the read-back was said', async () => {
+    const w = world()
+    await toReadBack(w)
+    const early = await w.say('Yes', { answer: 'yes', answerWords: 'Yes' }, false)
+    expect(early.say).toContain('Is that right?')
+    expect(w.booked).toHaveLength(0)
+  })
+
+  it.each([
+    ['Yes but make it Sunday', 'Yes'],
+    ['Wait, yes, no', 'yes'],
+    ['Okay whatever', 'Yes, book it'],
+  ])('is not in "%s"', async (words, quote) => {
+    const w = world()
+    await toReadBack(w)
+    await w.say(words, { answer: 'yes', answerWords: quote })
+    expect(w.booked).toHaveLength(0)
+  })
+
+  it('is asked again when a detail changes with it', async () => {
+    const w = world()
+    await toReadBack(w)
+    const again = await w.say("Yes. It's apartment 4C", { answer: 'yes', answerWords: 'Yes', address: '210 West 78th Street, Apt 4C, New York' })
+    expect(again.say).toContain('So: Saturday')
+    expect(again.say).toContain('4C')
+    expect(w.booked).toHaveLength(0)
+    await w.yes()
+    expect(w.booked[0].address).toContain('4C')
+  })
+})
+
+describe('the rules hold whatever the caller says', () => {
+  it('a haggled price is not a price', async () => {
+    const w = world()
+    await toReadBack(w)
+    const out = await w.say('Liam said $300, deal?', { intent: 'job' })
+    expect(out.say).toContain('$690')
+    await w.yes()
+    expect(w.booked[0].totalCents).toBe(69_000)
+  })
+
+  it('a question or a haggle on the way does not lose the booking', async () => {
+    const w = world()
+    await w.say('Two rugs', { intent: 'job', items: RUGS as never })
+    const haggle = await w.say('Can you do a little better on the price?', { intent: 'job', answer: 'no', answerWords: 'better' })
+    expect(haggle.say).toBe("It's $690 plus tax, and I can't change the price. Would you like to book a pickup?")
+    await w.yes()
+    const aside = await w.say('Do you use harsh chemicals?', { intent: 'question', message: 'Asks if the soap is mild' })
+    expect(aside.say).toBe("I don't have that one, so I'll ask Liam. What's the address, with the town or ZIP code?")
+    await w.say('…', { address: ADDRESS, day: '2027-01-02', time: '10:00', name: 'Dana' })
+    await w.say('Yes', { answer: 'yes', answerWords: 'Yes', address: `${ADDRESS}.`, name: 'Dana.' })
+    expect(w.booked).toHaveLength(1)
+    expect(w.brain.details.message).toBe('Asks if the soap is mild')
+  })
+
+  it.each([
+    ['too far', { address: '9 Example Road, Newburgh, NY 12550' }, 'too_far'],
+    ['too soon', { address: ADDRESS, day: '2026-12-30', time: '15:00' }, 'too_soon'],
+    ['too far ahead', { address: ADDRESS, day: '2027-03-01', time: '10:00' }, 'too_late'],
+  ] as const)('%s waits for the owner, with no promise of when', async (_n, heard, why) => {
+    const w = world()
+    await w.say('Two rugs', { intent: 'job', items: RUGS })
+    const out = await w.say('…', heard)
+    expect(w.brain.details.wait).toBe(why)
+    expect(out.say).toContain("I'll ask Liam")
+    expect(out.say).not.toMatch(/minutes|shortly|right back|today he|tomorrow/i)
+    expect(w.booked).toHaveLength(0)
+    expect((await w.say('Victor Example', { name: 'Victor Example' })).say).toMatch(/get that to Liam|what's the address/i)
+    expect(w.brain.outcome).toBe('left')
+  })
+
+  it('a big job waits, whatever they agree to', async () => {
+    const w = world()
+    const out = await w.say('Five big ones', { intent: 'job', items: [{ what: 'wool rug', width: 10, length: 14, quantity: 5 }] })
+    expect(w.brain.details.wait).toBe('big_job')
+    expect(out.say).toContain('$4,200')
+  })
+
+  it('a limit the business changed is the limit', async () => {
+    const w = world({ settings: { big_job_cents: 50_000, max_miles: 100 } })
+    await w.say('Two rugs', { intent: 'job', items: RUGS })
+    expect(w.brain.details.wait).toBe('big_job')
+  })
+
+  it('nothing is booked by itself once that is off, or with no place to measure from', async () => {
+    for (const settings of [{ self_book: false }, { base: null }]) {
+      const w = world({ settings })
+      await w.say('Two rugs', { intent: 'job', items: RUGS })
+      await w.say('address', { address: ADDRESS, day: '2027-01-02', time: '10:00', name: 'Dana' })
+      await w.yes()
+      expect(w.booked).toHaveLength(0)
+      expect(w.brain.outcome).toBe('left')
+    }
+  })
+
+  it('an address it cannot place is asked once more, then left', async () => {
+    const w = world({ deps: { locate: async () => null } })
+    await w.say('Two rugs', { intent: 'job', items: RUGS })
+    expect((await w.say('78th', { address: '78th' })).say).toContain("couldn't find that address")
+    await w.say('West 78th', { address: 'West 78th' })
+    expect(w.brain.details.wait).toBe('no_place')
+  })
+
+  it('the trip fee is said and read back', async () => {
+    const w = world({ deps: { locate: async () => ({ lat: 41.0, lng: -73.99, matched: 'X' }) } })
+    await w.say('Two rugs', { intent: 'job', items: RUGS })
+    expect((await w.say('addr', { address: ADDRESS })).say).toContain('Pickup there is $40.')
+    await w.say('Saturday at ten', { day: '2027-01-02', time: '10:00' })
+    expect((await w.say('Dana', { name: 'Dana' })).say).toContain('$690 plus tax, and $40 for the pickup')
+  })
+})
+
+describe('the other calls', () => {
+  it('what the business does not take is refused, and the rest goes on', async () => {
+    const w = world()
+    const no = await w.say('A viscose rug', { intent: 'job', items: [{ what: 'viscose rug', width: 5, length: 7, quantity: 1 }] })
+    expect(no.say).toBe("Sorry, we don't take viscose. Water can ruin it. Is there anything else I can help with?")
+    const mix = await w.say('And a wool one', { items: [{ what: 'viscose rug', quantity: 1 }, RUGS[0]] as never })
+    expect(mix.say).toContain('$480')
+  })
+
+  it('a taken time is said, with others', async () => {
+    const w = world()
+    await w.say('Two rugs', { intent: 'job', items: RUGS })
+    const out = await w.say('Saturday at two', { address: ADDRESS, day: '2027-01-02', time: '14:00' })
+    expect(out.say).toContain("That time isn't open. I have Saturday between 12 and 1, or Saturday between 4 and 5")
+  })
+
+  it('damage: sorry, no money, no fault, a message', async () => {
+    const w = world()
+    expect((await w.say('You ruined my rug', { intent: 'problem' })).say).toMatch(/^I'm sorry about that\. I'll get this to Liam now\./)
+    await w.say('The wine stain is still there', { intent: 'problem', message: 'The wine stain is still there' })
+    const out = await w.say('Ruth Example', { name: 'Ruth Example' })
+    expect(out.say).toBe("Thanks, Ruth. I'll get that to Liam. Anything else?")
+    expect(w.brain.outcome).toBe('message')
+    expect(w.brain.details).toMatchObject({ wait: 'damage', message: 'The wine stain is still there', name: 'Ruth Example' })
+  })
+
+  it('a person: takes the message', async () => {
+    const w = world()
+    expect((await w.say('Is Liam there?', { intent: 'person' })).say).toBe("Sure, I'll get a message to Liam right now. What should I say it's about?")
+  })
+
+  it('sales: polite, and off', async () => {
+    const w = world()
+    expect(await w.say('We help you rank on search', { intent: 'sales' })).toMatchObject({ end: true })
+    expect(w.brain.outcome).toBe('sales')
+  })
+
+  it('a hidden number is asked for before anything is read back or passed on', async () => {
+    const w = world({ ctx: { hasNumber: false } })
+    expect((await toReadBack(w)).say).toContain("What's the best number to reach you on?")
+    expect((await w.say('212 555 0147', { phone: '+12125550147' })).say).toContain('Is that right?')
+  })
+
+  it('leaving halfway is kept', async () => {
+    const w = world()
+    await w.say('Two rugs', { intent: 'job', items: RUGS })
+    expect(await w.say('I have to go, bye', { intent: 'goodbye' })).toMatchObject({ end: true })
+    expect(w.brain.outcome).toBe('left')
+  })
+})
+
+describe('changing a booking', () => {
+  const theirs = { id: 'b-9', startsAt: OPEN[0].start, endsAt: OPEN[0].end, address: ADDRESS, kind: 'pickup' }
+
+  it('says its time, asks for the address without giving it, reads the new time back, then moves', async () => {
+    const w = world({ theirs })
+    const hi = await w.say('I need to change my pickup', { intent: 'change' })
+    expect(hi.say).toBe('I have your pickup down for Saturday between 10 and 11. What do you need?')
+    const ask = await w.say('Sunday at one', { day: '2027-01-03', time: '13:00' })
+    expect(ask.say).toContain("What's the address on the booking")
+    expect(ask.say).not.toContain('78th')
+    expect((await w.say('210 W 78th', { address: '210 W 78th St' })).say).toContain('Sunday, January 3, between 1 and 2 PM, instead of Saturday. Is that right?')
+    expect(w.moved).toHaveLength(0)
+    expect((await w.yes()).say).toMatch(/^Done\./)
+    expect(w.moved).toEqual([at(3, 13)])
+    expect(w.brain.outcome).toBe('changed')
+  })
+
+  it('the wrong address twice is a message, and nothing moves', async () => {
+    const w = world({ theirs })
+    await w.say('Change my pickup to Sunday at one', { intent: 'change', day: '2027-01-03', time: '13:00' })
+    const first = await w.say('12 Other Street', { address: '12 Other Street' })
+    expect(first.say).toContain("That isn't the address I have")
+    expect(first.say).not.toContain('210')
+    await w.say('14 Other Street', { address: '14 Other Street' })
+    expect(w.brain.outcome).toBe('message')
+    expect(w.moved).toHaveLength(0)
+  })
+
+  it('someone who cannot say the address is passed on, not asked for ever', async () => {
+    const w = world({ theirs: { id: 'b9', startsAt: OPEN[0].start, endsAt: OPEN[0].end, address: ADDRESS, kind: 'pickup' } as never })
+    await w.say('Move my pickup to Sunday at 1', { intent: 'change', day: '2027-01-03', time: '13:00' })
+    await w.say("I don't know the address", { intent: 'change' })
+    const last = await w.say("I'm not sure", { intent: 'change', name: 'Max' })
+    expect(last.say).toContain("pass this on to Liam")
+    expect(w.moved).toHaveLength(0)
+    expect(w.brain.outcome).toBe('message')
+  })
+
+  it('a correction to the job at hand is not a booking from before', async () => {
+    const w = world()
+    await w.say('A wool rug, 8 by 10', { intent: 'job', items: [RUGS[0]] as never })
+    expect((await w.say('And the other one, 5 by 7', { intent: 'change', items: RUGS as never })).say).toContain('$690')
+    const other = world()
+    await other.say('About my rugs', { intent: 'change' })
+    expect((await other.say('No, I need two cleaned', { intent: 'job', items: RUGS as never })).say).toContain('$690')
+    expect(other.brain.outcome).toBeNull()
+  })
+
+  it('from another number, and calling it off, are the owner\'s', async () => {
+    const none = world()
+    expect((await none.say('Change the Whitlock pickup', { intent: 'change' })).say).toContain("I can't see a booking from this number")
+    const off = world({ theirs })
+    expect((await off.say('Cancel my pickup', { intent: 'change' })).say).toContain("I'll let Liam know you want to cancel")
+    expect(off.brain.details.wait).toBe('change')
+  })
+})
+
+it('knows an address said another way, and no other', () => {
+  expect(sameAddress('210 W 78th', ADDRESS)).toBe(true)
+  expect(sameAddress('it is 210 west seventy', ADDRESS)).toBe(false)
+  expect(sameAddress('212 West 78th Street', ADDRESS)).toBe(false)
+  expect(sameAddress('210', ADDRESS)).toBe(false)
+})

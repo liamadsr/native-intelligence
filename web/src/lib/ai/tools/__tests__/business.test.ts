@@ -137,6 +137,19 @@ describe("the owner's own move or cancel of a booking (issue #11's follow-up)", 
     ])
   })
 
+  it('corrects what the agent got wrong on a call: the address, the things and their price, and texts nobody', async () => {
+    seed()
+    db.tables.workspace = [{ id: WS, settings: { calls: { prices: [{ what: 'Wool rug', cents: 600, per: 'sqft' }] } } }]
+    db.tables.customer_call = [{ id: 'c-1', workspace_id: WS, user_id: 'user-owner', kind: 'customer', booking_id: BOOKING, started_at: '2026-11-01T12:00:00Z', details: { name: 'Lee Park', address: '9 Old Street', items: [] } }]
+    expect(await run('user-sam', 'fix_booking', { booking_id: BOOKING, address: '4 New Street' })).toMatchObject({ success: false, code: 'NOT_ALLOWED' })
+    expect(await run('user-owner', 'fix_booking', { booking_id: BOOKING })).toMatchObject({ success: false, code: 'NOTHING_TO_FIX' })
+    expect(await run('user-owner', 'fix_booking', { booking_id: BOOKING, address: '4 New Street', items: [{ what: 'wool rug', width: 8, length: 10, quantity: 1 }] })).toMatchObject({ success: true, status: 'fixed', address: '4 New Street', total_cents: 48000, customer_told: false })
+    expect(customerRows(db.tables)[0]).toMatchObject({ address: '4 New Street', state: 'confirmed' })
+    expect(db.sms).toHaveLength(0)
+    db.tables.customer_call = []
+    expect(await run('user-owner', 'fix_booking', { booking_id: BOOKING, address: '5 New Street' })).toMatchObject({ success: false, code: 'NOT_FROM_A_CALL' })
+  })
+
   it('never in an unattended run, never for a plain member, and the start is a local time', async () => {
     seed()
     const unattended = createBusinessTools('user-owner', {} as never, WS, { unattended: true }) as unknown as Record<string, Exec & { inputSchema: { safeParse: (v: unknown) => { success: boolean } } }>

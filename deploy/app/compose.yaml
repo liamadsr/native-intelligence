@@ -199,8 +199,8 @@ services:
         limits:
           memory: 6g
 
-  # The same server. /api/inngest and the live calls (/api/calls/live and
-  # /api/calls/meeting/status) are routed to it (proxy/Caddyfile).
+  # The same server. /api/inngest and the live calls (/api/calls/live,
+  # /api/account/calls/try and /api/calls/meeting/status) are routed to it (proxy/Caddyfile).
   worker:
     <<: *next
     command: [worker]

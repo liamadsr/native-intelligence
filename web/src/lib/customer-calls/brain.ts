@@ -98,6 +98,7 @@ export class CallBrain {
   private theirsKnown = false
   private theirsProven = false
   private triedTheirs = 0
+  private askedTheirs = 0
   private asking: 'message' | null = null
 
   constructor(
@@ -130,10 +131,10 @@ export class CallBrain {
    */
   async next(heard: Heard, ms: number, words: string, saidSince: (ms: number) => boolean): Promise<Step> {
     const yes = this.heardYes(heard, words)
-    if (heard.name) this.details.name = heard.name
+    if (heard.name && !sameWords(heard.name, this.details.name)) this.details.name = heard.name.replace(/[.,]+$/, '')
     if (heard.phone) this.details.phone = heard.phone
 
-    if (heard.intent === 'sales' && this.outcome === null && !this.details.items.length) {
+    if (heard.intent === 'sales' && this.outcome !== 'booked' && this.outcome !== 'changed' && !this.details.items.length) {
       this.outcome = 'sales'
       return { say: "Thanks, we're not interested. Please take this number off your list. Bye.", end: true }
     }
@@ -141,8 +142,25 @@ export class CallBrain {
 
     if (heard.intent === 'problem') return this.message(heard, 'damage')
     if (heard.intent === 'person') return this.message(heard, 'wants_person')
-    if (heard.intent === 'question') return this.message(heard, 'question')
-    if (heard.intent === 'change' && this.topic !== 'change') {
+    // In the middle of a job a question is noted, and the job goes on.
+    const aside = this.topic === 'job' && this.outcome === null && this.details.items.length > 0 && !this.asking
+    if (aside && this.details.total_cents !== null && /\b(price|rate|total|cost|how much|discount|cheaper|better|less|deal|expensive|high|lot)\b|\$/i.test(words) && !heard.items && !yes) {
+      return this.goOn(`It's ${money(this.details.total_cents)}${this.ctx.settings.plus_tax ? ' plus tax' : ''}, and I can't change the price.`)
+    }
+    if (heard.intent === 'question') {
+      if (!aside) return this.message(heard, 'question')
+      if (heard.message) this.details.message = heard.message
+      return this.goOn(`I don't have that one, so I'll ask ${this.ctx.owner}.`)
+    }
+    // "The other one" about the job at hand is a correction, not a booking from before.
+    const fromBefore = heard.intent === 'change' && !(this.topic === 'job' && this.details.items.length)
+    if (this.topic === 'change' && heard.intent === 'job' && !this.theirs) {
+      this.topic = 'job'
+      this.outcome = null
+      this.details.wait = null
+      this.details.message = null
+    }
+    if (fromBefore && this.topic !== 'change') {
       this.topic = 'change'
       this.asking = null
     }
@@ -191,6 +209,11 @@ export class CallBrain {
     return { say }
   }
 
+  /** Say this, then ask again for what the job still needs. */
+  private goOn(first: string): Step {
+    return { say: `${first} ${this.asked ? this.asked.split(/(?<=[.?!])\s+/).at(-1) : ''}`.trim() }
+  }
+
   private goodbye(): Step {
     const name = this.details.name?.split(' ')[0]
     // Hung up on the way to a booking: what they gave is the owner's to pick up.
@@ -230,7 +253,7 @@ export class CallBrain {
     const say: string[] = []
 
     if (heard.items) d.items = heard.items
-    if (heard.address && heard.address !== d.address) d.address = heard.address
+    if (heard.address && !sameWords(heard.address, d.address)) d.address = heard.address.replace(/[.,\s]+$/, '')
 
     // What the business doesn't take is said, and leaves the job.
     const refused = [...new Set(d.items.map((i) => neverTaken(i.what, settings.never)).filter((n): n is string => n !== null))]
@@ -480,6 +503,8 @@ export class CallBrain {
     if (!this.want.day && !this.slot && !this.offered.length) return this.ask(`${hello}What do you need?`)
     const wait = this.timeWait()
     if (wait) return toOwner(`That's ${wait === 'too_soon' ? 'too soon' : 'further ahead than I can book'}, so I'll ask ${owner}.`)
+    // Someone who can't say the address is passed on, not asked for ever.
+    if (!this.theirsProven && ++this.askedTheirs > 2) return toOwner(`I can't change it without the address, so I'll pass this on to ${owner}.`)
     if (!this.theirsProven) return this.ask(`${hello}${this.triedTheirs ? "That isn't the address I have. What's" : "What's"} the address on the booking, so I know I have the right one?`)
     if (!this.slot) {
       const picked = await this.pick([])
@@ -515,6 +540,9 @@ export class CallBrain {
     return this.readBack(key, `${dayWords(slot.start, timeZone, true)}, ${betweenWords(slot.start, slot.end, timeZone, true)}, instead of ${dayWords(this.theirs.startsAt, timeZone)}.`, ms, [])
   }
 }
+
+/** The same words, whatever the commas: said again, not changed. */
+const sameWords = (a: string, b: string | null) => !!b && a.toLowerCase().replace(/[^a-z0-9]+/g, '') === b.toLowerCase().replace(/[^a-z0-9]+/g, '')
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 

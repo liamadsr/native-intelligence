@@ -140,7 +140,7 @@ export interface BookingChangeDeps {
 const refuse = (code: string, error: string): ToolOutput => ({ success: false, code, error })
 
 /** The workspace's owner or an admin: they answer its customers. Null when they may; else the refusal. Throws on a failed read. */
-async function managerRefusal(supabase: SupabaseClient, workspaceId: string, userId: string, verb: string): Promise<ToolOutput | null> {
+export async function managerRefusal(supabase: SupabaseClient, workspaceId: string, userId: string, verb: string): Promise<ToolOutput | null> {
   const { data, error } = await supabase.from('member').select('role').eq('workspace_id', workspaceId).eq('user_id', userId).maybeSingle<{ role: string | null }>()
   if (error) throw new Error(`member read failed: ${error.message}`)
   if (!data) return refuse('NOT_A_MEMBER', 'Not a workspace member.')

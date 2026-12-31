@@ -476,7 +476,7 @@ intent:
 - "question": they ask something about the business that is not a price or a time for a job.
 - "sales": they are selling something to the business, or it is a recording or a survey.
 - "goodbye": they are done, with nothing else needed.
-- "none": nothing of the above: a greeting, a sound, small talk.
+- "none": nothing of the above: a greeting, a sound, small talk, or only asking whether they talk to a real person.
 name: the caller's own name, as they give it.
 address: where the job is, as one line: number, street, apartment, town, state, ZIP, as far as they gave it. When they add a missing part (a ZIP, an apartment) to an address already known, give the whole line.
 phone: a phone number they give to be reached on.

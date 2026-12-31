@@ -58,6 +58,7 @@ const NEVER: Array<[string, HardLimit]> = [
   ['ask_agent', 'irreversible'],
   ['cancel_booking', 'irreversible'],
   ['move_booking', 'irreversible'],
+  ['fix_booking', 'irreversible'],
 ]
 
 describe('never, whatever the record says', () => {

@@ -344,6 +344,7 @@ const TOOL_LABELS: Record<string, string> = {
   find_booking_slots: 'Find booking slots',
   list_bookings: 'List bookings',
   move_booking: 'Move booking',
+  fix_booking: 'Fix booking',
   cancel_booking: 'Cancel booking',
   send_quote: 'Send quote',
   book_quote: 'Book quote',

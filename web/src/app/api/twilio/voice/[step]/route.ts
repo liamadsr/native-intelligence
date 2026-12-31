@@ -27,7 +27,7 @@ export async function POST(request: Request, { params: route }: { params: Promis
     const call = await readCall(db, id)
     // The call it names is the call it is.
     if (!call || call.call_sid !== params.CallSid) return xmlResponse(HANGUP)
-    if (step === 'after') return xmlResponse(await afterDial(db, call))
+    if (step === 'after') return xmlResponse(await afterDial(db, call, params.DialCallStatus ?? ''))
     if (step === 'code') return xmlResponse(await takeCode(db, call, `${params.SpeechResult ?? ''} ${params.Digits ?? ''}`))
     return xmlResponse(await takeWords(db, call, params.SpeechResult ?? ''))
   } catch (err) {

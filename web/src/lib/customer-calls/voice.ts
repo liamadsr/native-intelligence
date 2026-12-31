@@ -159,9 +159,11 @@ async function overLimits(db: SupabaseClient, a: { settings: CallSettings; load:
 }
 
 /** The voice's leg is over, or never picked up: hang up, or play the plain message. */
-export async function afterDial(db: SupabaseClient, call: CallRow): Promise<string> {
-  // Still ringing: nobody ever talked to them.
-  if (call.state !== 'ringing') return twiml('<Hangup/>')
+export async function afterDial(db: SupabaseClient, call: CallRow, dialStatus: string): Promise<string> {
+  // They were put through, or it is over: nothing more to play.
+  if (call.state === 'ended' || (call.state === 'live' && dialStatus === 'completed')) return twiml('<Hangup/>')
+  // Accepted too late: the caller is ours again, and that voice's end no longer closes the call.
+  if (call.state === 'live') await patchCall(db, call.id, { state: 'ringing', session_id: null }, ['live'])
   return plainTwiml(await businessName(db, call.workspace_id), call.id)
 }
 

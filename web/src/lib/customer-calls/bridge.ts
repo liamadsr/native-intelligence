@@ -26,6 +26,8 @@ import { hearCaller, type Heard, type HearInput } from './understand'
 export const SILENT_MS = 12_000
 /** How often what was said is saved while they talk (the strip on Leads reads it, and a lost call keeps it). */
 const SAVE_MS = 4_000
+/** A listening step that failed this fast is tried once more. */
+const RETRY_WITHIN_MS = 5_000
 /** A goodbye that was never heard ends the call anyway. */
 const GOODBYE_MAX_MS = 12_000
 
@@ -102,7 +104,10 @@ export async function runCustomerCall(args: { sessionId: string; call: CallRow; 
     const ms = transcript.lastCallerEndMs() ?? 0
     let heard: Heard
     try {
-      heard = await hear({ userId: setup.business.ownerUserId, workspaceId: setup.business.workspaceId, today, known: brain.known(), asked: brain.asked, before: turns(), words })
+      const input: HearInput = { userId: setup.business.ownerUserId, workspaceId: setup.business.workspaceId, today, known: brain.known(), asked: brain.asked, before: turns(), words }
+      const asked = now()
+      // A garbled answer is worth one more try while they still wait; a slow one isn't.
+      heard = await hear(input).catch((err) => (now() - asked < RETRY_WITHIN_MS ? hear(input) : Promise.reject(err)))
     } catch (err) {
       console.warn(`[customer-call] call=${call.id} not understood: ${err instanceof Error ? err.name : 'error'}`)
       return { kind: 'notice', text: TROUBLE, outcome: 'not_understood' }
@@ -137,7 +142,7 @@ export async function runCustomerCall(args: { sessionId: string; call: CallRow; 
     const size = list.reduce((n, t) => n + t.text.length, 0)
     if (size !== saved) {
       saved = size
-      void save(db, call.id, { turns: list, details: brain.details }, ['live']).catch(() => {})
+      void save(db, call.id, { turns: list, details: brain.details }, ['live'], call.session_id).catch(() => {})
     }
   }
   const stop = (deps.every ?? startTimer)(tick, Math.min(SAVE_MS, 1_000))

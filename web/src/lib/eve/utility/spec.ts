@@ -471,7 +471,7 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
   // words to what they say about the job. Someone is waiting on the line, so it
   // is quick or not at all.
   customer_call: {
-    surface: 'drafting',
+    surface: 'customer_call',
     feature: 'customer_call',
     requiredParams: [],
     systemPrompt: () => CUSTOMER_CALL_PROMPT,

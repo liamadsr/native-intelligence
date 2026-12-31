@@ -74,6 +74,7 @@ const IRREVERSIBLE_TOOLS: ReadonlySet<string> = new Set([
   'ask_agent',
   'cancel_booking',
   'move_booking',
+  'fix_booking',
   'cancel_offered_meeting',
   'complete_job',
 ])
