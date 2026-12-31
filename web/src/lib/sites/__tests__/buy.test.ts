@@ -33,7 +33,7 @@ let base: Seller
 let over: Partial<Seller>
 /** Every hold there ever was, and what became of it. */
 let holds: Map<string, { cents: number; state: 'held' | 'taken' | 'gone' }>
-let cardSays: 'yes' | 'card' | 'bank' | 'no-card' | 'away'
+let cardSays: 'yes' | 'card' | 'bank' | 'no-card' | 'away' | 'lost'
 let deps: BuyDeps
 const tell = vi.fn(async (..._: unknown[]) => undefined)
 const said = () => tell.mock.calls.map((c) => (c[1] as { text: string }).text)
@@ -62,12 +62,16 @@ beforeEach(() => {
     card: async () => (cardSays === 'no-card' ? null : 'Visa ending 4242'),
     hold: async ({ cents, key }) => {
       if (cardSays === 'away') throw new Error('no answer')
-      if (cardSays !== 'yes') return { ok: false, why: cardSays }
-      if (!holds.has(key)) holds.set(key, { cents, state: 'held' })
+      if (cardSays !== 'yes' && cardSays !== 'lost') return { ok: false, why: cardSays }
+      // Stripe refuses a key it knows when anything about the request changed, and a later run never asks quite the same.
+      if (holds.has(key)) throw new Error('that key was used')
+      holds.set(key, { cents, state: 'held' })
+      if (cardSays === 'lost') throw new Error('no answer')
       return { ok: true, id: key, card: 'Visa ending 4242' }
     },
     take: async (id) => { const h = holds.get(id)!; if (h.state === 'gone') return null; h.state = 'taken'; return { receipt: 'https://receipts.example/1' } },
     letGo: async (id) => { const h = holds.get(id); if (h?.state === 'held') h.state = 'gone' },
+    find: async (_, key) => (holds.has(key) && holds.get(key)!.state !== 'gone' ? key : null),
   }
   deps = { now: () => clock, tell, seller: () => ({ ...base, ...over }), cards: () => cards, unpaid: async () => false, own: { now: () => clock, tell, ready: () => true, send: async () => undefined, certificates: () => null, ask: async () => [], rdap: async () => null } }
 })
@@ -81,7 +85,7 @@ describe('the button', () => {
     expect(shop.state.names[NAME]).toMatchObject({ owner, locked: true, lines: [{ type: 'CNAME', host: 'www', value: 'sites.sites.test' }, { type: 'A', host: '', value: '203.0.113.10' }] })
     expect(await own()).toMatchObject({ renewCents: 2199, renew: true, card: 'Visa ending 4242' })
     expect(await getDomainOf(db, SITE)).toMatchObject({ host: `www.${NAME}`, proofCode: null })
-    expect(said().at(-1)).toContain('name.com emailed alex@mail.example. Press the link in it by January 14')
+    expect(said().at(-1)).toContain('name.com sent its owner an email. Press the link in it by January 14')
     expect(tables.customer_domain_order[0]).toMatchObject({ agreement: AGREEMENT.version, agreed_at: new Date(T0).toISOString(), user_id: ANA })
   })
   it('pressed twice, or at once, buys once', async () => {
@@ -187,13 +191,33 @@ describe('when something stops half way', () => {
     expect(taken()).toEqual([1399])
   })
   it('a press nobody could answer is not bought behind their back', async () => {
-    cardSays = 'away'
-    expect(await buy()).toMatchObject({ order: { state: 'holding' } })
-    cardSays = 'yes'
-    await later(5 * 60_000)
-    expect(tables.customer_domain_order[0]).toMatchObject({ state: 'failed' })
-    expect([heldNow(), shop.state.sold.length]).toEqual([0, 0])
+    for (const how of ['away', 'lost'] as const) {
+      cardSays = how
+      expect(await buy()).toMatchObject({ order: { state: 'holding' } })
+      cardSays = 'yes'
+      await later(5 * 60_000)
+      expect(tables.customer_domain_order.at(-1)).toMatchObject({ state: 'holding' })
+      await later(6 * 60_000)
+      expect(tables.customer_domain_order.at(-1)).toMatchObject({ state: 'failed', why: 'silent' })
+      expect([heldNow(), shop.state.sold.length]).toEqual([0, 0])
+    }
+    expect(await buy()).toMatchObject({ order: { state: 'done' } })
   })
+  it('a name another business has from us is never taken for this purchase', async () => {
+    await buy({ name: 'slow-fernhill.com' })
+    shop.state.names['slow-fernhill.com'] = { owner, key: 'theirs', lines: [], code: 'x', expiresAt: new Date(T0 + 365 * DAY).toISOString(), locked: true, lockedUntil: null, confirmed: true }
+    tables.customer_domain.push({ name: 'slow-fernhill.com', workspace_id: 'another', site_id: null, user_id: null, owner: {}, registered_at: new Date(T0).toISOString(), expires_at: new Date(T0 + 365 * DAY).toISOString(), renew_cents: 2199, renew: true, told: {}, left_at: null, next_check_at: null })
+    await later(5 * 60_000)
+    expect(tables.customer_domain_order[0]).toMatchObject({ state: 'failed', why: 'taken' })
+    expect([taken(), heldNow()]).toEqual([[], 0])
+  })
+})
+
+it('never puts the owner’s street, phone or email in a message: those reach the model', async () => {
+  await buy()
+  for (let i = 0; i < 17; i++) await later(DAY)
+  expect(said().length).toBeGreaterThan(3)
+  for (const v of [owner.email, owner.phone, owner.street]) expect(said().join()).not.toContain(v)
 })
 
 describe('through its years', () => {
@@ -247,6 +271,49 @@ describe('through its years', () => {
     expect(taken()).toEqual([1399, 2199])
     expect((await own()).renewWhy).toBeNull()
   })
+  it('a card that works again is tried at once, also on the last day', async () => {
+    await buy(); confirm()
+    cardSays = 'card'
+    await to(RENEWS() + DAY)
+    cardSays = 'yes'
+    expect(await actOnHeld(db, await own(), ANA, { do: 'card' }, deps)).toMatchObject({ ok: true })
+    await later(60_000)
+    expect(taken()).toEqual([1399, 2199])
+  })
+  it('a renewal whose card never answered isn’t paid after they turned it off', async () => {
+    await buy(); confirm()
+    await to(RENEWS() - DAY)
+    cardSays = 'lost'
+    await to(RENEWS() + 60_000)
+    cardSays = 'yes'
+    await actOnHeld(db, await own(), ANA, { do: 'renewal', on: false }, deps)
+    await later(DAY)
+    expect([taken(), heldNow()]).toEqual([[1399], 0])
+  })
+  it('a yes given while it is being looked after isn’t put off', async () => {
+    await buy(); confirm()
+    const look = base.held
+    over.held = async (n) => { await actOnHeld(db, await own(), ANA, { do: 'card' }, { ...deps, now: () => clock + 1 }); return look(n) }
+    clock += DAY
+    await lookAfter(db, NAME, deps)
+    expect((await own()).nextCheckAt).toBe(new Date(clock + 1).toISOString())
+  })
+  it('without an account here, its owner hears by email, and somebody here when that fails', async () => {
+    const { captureMessage } = await import('@sentry/nextjs')
+    await buy(); confirm()
+    const mail = vi.fn(async (_: { to: string; html: string }) => ({ error: null as unknown }))
+    deps.mail = mail as never
+    Object.assign(tables.customer_domain[0], { workspace_id: null, site_id: null, user_id: null })
+    tell.mockClear()
+    await to(RENEWS() + DAY)
+    expect(mail.mock.calls.map((c) => c[0].to)).toEqual(Array(mail.mock.calls.length).fill(owner.email))
+    expect(mail.mock.calls.at(-1)![0].html).toContain('there’s no card on file')
+    expect(tell).not.toHaveBeenCalled()
+    vi.mocked(captureMessage).mockClear()
+    mail.mockResolvedValue({ error: 'no' })
+    await to(T0 + 366 * DAY)
+    expect(captureMessage).toHaveBeenCalled()
+  })
   it('no answer to a renewal never renews twice', async () => {
     await buy(); confirm()
     await to(RENEWS() - DAY)
@@ -262,8 +329,12 @@ describe('through its years', () => {
     await to(T0 + 367 * DAY)
     expect(taken()).toEqual([1399])
     expect(said()).toEqual([expect.stringContaining('because renewal is off'), expect.stringContaining('You can get it back for $21.99')])
-    expect(await actOnHeld(db, await own(), ANA, { do: 'get-back', cents: 2199 }, deps)).toMatchObject({ ok: true })
-    expect(taken()).toEqual([1399, 2199])
+    shop.state.prices[NAME] = [1399, 2499]
+    expect(await actOnHeld(db, await own(), ANA, { do: 'get-back', cents: 2199 }, deps)).toMatchObject({ ok: false })
+    expect(await own()).toMatchObject({ renewCents: 2199, askedCents: 2499 })
+    expect(await actOnHeld(db, await own(), ANA, { do: 'get-back', cents: 2499 }, deps)).toMatchObject({ ok: true })
+    expect(taken()).toEqual([1399, 2499])
+    expect(await own()).toMatchObject({ renewCents: 2499, askedCents: null })
   })
   it('stopping the plan takes nothing away', async () => {
     await buy(); confirm()
@@ -343,7 +414,8 @@ describe('names and prices', () => {
     expect(whatIsMissing(body({ zip: '' }).error!)).toBe('Check the state and ZIP code. The registry needs it.')
     expect(whatIsMissing(body({ phone: 'x' }).error!)).toContain('phone number')
     expect(body({ street: '<b>x</b> street' }).success).toBe(false)
-    expect(body({ country: 'DE', state: '', zip: '' }).success).toBe(true)
+    expect(body({ country: 'DE', state: '', zip: '' }).success).toBe(false)
+    expect(body({ country: 'DE', state: 'Berlin', zip: '10115' }).success).toBe(true)
   })
   it('shows an address and its owner only to who may change the website', async () => {
     await buy()
@@ -380,10 +452,21 @@ describe('name.com', () => {
     expect(await api().look(['a.com', 'b.com', 'c.com', 'd.com'])).toEqual([{ name: 'a.com', first: 1399, renew: 2199, state: 'free' }, expect.objectContaining({ state: 'special' }), expect.objectContaining({ state: 'taken' }), expect.objectContaining({ state: 'taken' })])
   })
   it('changes only the lines in the way', async () => {
-    answers.set(`GET domains/${NAME}/records`, () => Response.json({ records: [{ id: 1, type: 'A', host: '', answer: '1.2.3.4' }, { id: 2, type: 'MX', host: '', answer: 'mail.example.' }, { id: 3, type: 'CNAME', host: 'www', answer: 'sites.sites.test.' }] }))
+    answers.set(`GET domains/${NAME}/records`, () => Response.json({ records: [{ id: 1, type: 'A', host: '', answer: '192.0.2.4' }, { id: 2, type: 'MX', host: '', answer: 'mail.example.' }, { id: 3, type: 'CNAME', host: 'www', answer: 'sites.sites.test.' }] }))
     for (const p of [`DELETE domains/${NAME}/records/1`, `POST domains/${NAME}/records`]) answers.set(p, () => Response.json({}))
     await api().setLines(NAME, [{ type: 'CNAME', host: 'www', value: 'sites.sites.test' }, { type: 'A', host: '', value: '203.0.113.10' }])
     expect(asked.map((a) => a.method)).toEqual(['GET', 'DELETE', 'POST'])
+  })
+  it('reads the order of this purchase, not one of the same name from before', async () => {
+    answers.set(`GET orders?domainName=${NAME}`, () => Response.json({ orders: [{ id: 1, status: 'failed', createDate: '2026-01-01T00:00:00Z' }] }))
+    expect(await api().order(NAME, new Date(T0).toISOString())).toBe('none')
+    expect(await api().order(NAME, '2026-01-01T00:01:00Z')).toBe('failed')
+  })
+  it('says why an email isn’t sent again', async () => {
+    const at = (reg: object) => answers.set(`GET domains/${NAME}`, () => Response.json({ contacts: { registrant: reg } }))
+    at({}); expect(await api().sendAgain(NAME)).toBe('no')
+    at({ verificationId: 7 })
+    for (const [status, out] of [[429, 'recent'], [200, 'sent']] as const) { answers.set('POST contacts/verify/7:resend', () => Response.json({}, { status })); expect(await api().sendAgain(NAME)).toBe(out) }
   })
   it('never says what was sent when it fails', async () => {
     await expect(api().setOwner(NAME, owner)).rejects.toThrow(/^name\.com answered 404 to POST domains\/…:setContacts$/)

@@ -50,7 +50,7 @@ export function HeldAsk({ held: h, canChange, inFront, onView, onPlans }: HeldPr
   const card = () => void openCardPage().then((ok) => ok || onPlans())
   if (h.ranOut)
     return (
-      <NoteCard warn title={`${h.name} ran out on ${dayOf(h.expiresAt)}`} actions={h.canGetBack && <><Pill disabled={busy} onClick={() => void act({ do: 'get-back', cents: h.renewCents }, 'It’s being renewed.')}>Get it back for {money(h.renewCents)}</Pill><Pill variant="secondary" onClick={card}>Use another card</Pill></>}>
+      <NoteCard warn title={`${h.name} ran out on ${dayOf(h.expiresAt)}`} actions={h.canGetBack && <><Pill disabled={busy} onClick={() => void act({ do: 'get-back', cents: h.askedCents ?? h.renewCents }, 'It’s being renewed.')}>Get it back for {money(h.askedCents ?? h.renewCents)}</Pill><Pill variant="secondary" onClick={card}>Use another card</Pill></>}>
         {h.canGetBack ? `You can get it back until ${dayOf(h.backUntil)}. Your website is at the free address.` : 'It can’t be had back here any more. Your website is at the free address. Write to support if you need it.'}
       </NoteCard>
     )
@@ -193,7 +193,7 @@ export function HeldPage(props: HeldProps) {
           <p className="mb-2">Links, business cards and email that use this address stop working with it.</p>
           <dl>
             <Row label={dayOf(h.expiresAt, true)} value={`The address stops.${h.used ? ` Your website goes back to ${free}.` : ''}`} />
-            <Row label={`Until ${dayOf(h.backUntil, true)}`} value={`You can still get it back for ${money(h.renewCents)}.`} />
+            <Row label={`Until ${dayOf(h.backUntil, true)}`} value={`You can still get it back for ${money(h.askedCents ?? h.renewCents)}, or what a year costs then.`} />
             <Row label="After that" value="Getting it back costs much more, and soon anyone can buy it." />
           </dl>
         </AskCard>

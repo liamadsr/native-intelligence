@@ -60,9 +60,12 @@ export function nameComSeller(opts: { user: string; token: string; fetch?: typeo
     },
     register: ({ name, owner, cents: price, key }) =>
       buy('domains', { domain: { domainName: name, contacts: everyContact(owner), privacyEnabled: true, autorenewEnabled: false, locked: true }, purchasePrice: price / 100, purchaseType: 'registration', years: 1 }, { 'X-Idempotency-Key': key }),
-    async order(name) {
+    async order(name, since) {
       const json = await must('GET', `orders?domainName=${encodeURIComponent(name)}`)
-      const orders = (Array.isArray(json.orders) ? (json.orders as Json[]) : []).sort((a, b) => Number(b.id) - Number(a.id))
+      const orders = (Array.isArray(json.orders) ? (json.orders as Json[]) : [])
+        // One from before is another purchase of the same name. Ten minutes, for clocks that differ.
+        .filter((o) => !at(o.createDate) || Date.parse(at(o.createDate)!) > Date.parse(since) - 10 * 60_000)
+        .sort((a, b) => Number(b.id) - Number(a.id))
       if (!orders.length) return 'none'
       const status = String(orders[0].status ?? orders[0].orderStatus)
       return status === 'success' ? 'done' : status === 'failed' ? 'failed' : 'open'
@@ -73,8 +76,9 @@ export function nameComSeller(opts: { user: string; token: string; fetch?: typeo
       if (status === 404) return null
       const expiresAt = at(json.expireDate)
       if (status >= 300 || !expiresAt) throw new Error(`name.com answered ${status} to a look at a name`)
+      // Country endings (.co) have no email to confirm, says docs.name.com.
       const owner = ((json.contacts as Json | undefined)?.registrant ?? {}) as Json
-      return { expiresAt, locked: json.locked !== false, lockedUntil: at(json.transferLockExpiresAt), confirmed: owner.isVerified === true }
+      return { expiresAt, locked: json.locked !== false, lockedUntil: at(json.transferLockExpiresAt), confirmed: owner.isVerified === true || /\.[a-z]{2}$/.test(name) }
     },
     async setOwner(name, owner) {
       await must('POST', `${path(name)}:setContacts`, { contacts: everyContact(owner) })
@@ -90,8 +94,11 @@ export function nameComSeller(opts: { user: string; token: string; fetch?: typeo
     async sendAgain(name) {
       const { contacts } = await must('GET', path(name))
       const id = ((contacts as Json | undefined)?.registrant as Json | undefined)?.verificationId
-      if (!id) return false
-      return (await must('POST', `contacts/verify/${encodeURIComponent(String(id))}:resend`, {})).sent !== false
+      if (!id) return 'no'
+      const { status, json } = await call('POST', `contacts/verify/${encodeURIComponent(String(id))}:resend`, {})
+      if (status === 429) return 'recent'
+      if (status >= 300) throw new Error(`name.com answered ${status} to sending an email again`)
+      return json.sent === false ? 'recent' : 'sent'
     },
     async setLines(name, lines) {
       const json = await must('GET', `${path(name)}/records`)

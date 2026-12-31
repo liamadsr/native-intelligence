@@ -71,6 +71,8 @@ create table if not exists public.customer_domain (
   left_at timestamptz,
   connected_at timestamptz,
   told jsonb not null default '{}'::jsonb,
+  -- Their last yes to another try: a new one starts, also on a day one failed already.
+  retry_at timestamptz,
   busy_until timestamptz,
   next_check_at timestamptz,
   created_at timestamptz not null default now(),

@@ -106,7 +106,7 @@ export function madeUpSeller(store: MadeUpStore = inFile(), now: () => number = 
       }),
     setLocked: async (name, locked) => change((s) => void (mine(s, name).locked = locked)),
     code: async (name) => mine(store.read(), name).code,
-    sendAgain: async (name) => change((s) => (s.mails.push(mine(s, name).owner.email), true)),
+    sendAgain: async (name) => change((s) => (s.mails.push(mine(s, name).owner.email), 'sent' as const)),
     setLines: async (name, lines) => change((s) => void (mine(s, name).lines = [...lines])),
   }
 }

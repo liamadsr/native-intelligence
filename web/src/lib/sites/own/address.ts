@@ -21,6 +21,7 @@ import { fetchPublicPage } from '@/lib/link-preview/safe-fetch'
 import { notifyOwner } from '@/lib/website/approval'
 import { hostingReady, siteHosting, sitesDomain } from '../hosting'
 import type { NameLine, SiteHosting } from '../hosting/types'
+import { boughtHere } from '../buy/store'
 import { domainOf } from '../old/proof'
 import { addProof, getOld, listPages } from '../old/store'
 import { whereItWent } from '../old/went'
@@ -247,6 +248,9 @@ export async function checkOwn(db: SupabaseClient, site: CustomerSite, seenDomai
     const kept = await save({ ...patch, state: 'broken', why, next_check_at: new Date(now + 6 * HOUR).toISOString() })
     if (!kept || kept === 'taken') return no(MOVED)
     await syncNames(db, site, kept, deps)
+    // One bought here has messages of its own (../buy/held.ts), and its lines are put back by us.
+    const bought = await boughtHere(db, domain.host)
+    if (bought && why !== 'certificate') return { ok: true, domain: kept }
     const what = { expired: `it ran out${kept.registrar ? ` at ${kept.registrar}` : ''}. Renew it there.`, lines: `its lines${kept.linesAt ? ` at ${kept.linesAt}` : ''} lead somewhere else now. Open the Website page to see what they should be.`, certificate: 'its secure connection doesn’t work. We keep trying to set it up again.' }[why]
     await tellOwner(db, site, `${domain.host} stopped working: ${what} People can still use your free address.`, `own-broken-${site.id}-${at.slice(0, 10)}`, deps)
     return { ok: true, domain: kept }
@@ -336,7 +340,7 @@ export async function checkOwn(db: SupabaseClient, site: CustomerSite, seenDomai
     // Two days on, nobody is sent to the old website any more: also not by the name without www.
     const all = linesFor(name, to, seen, null).every((l) => l.ok)
     const move = all && !domain.saidStopAt && !!domain.onAt && now - Date.parse(domain.onAt) > 2 * DAY && (await linksOf(db, domain, await liveContent(db, site))).length > 0
-    if (move) await tellOwner(db, site, `${domain.host} has worked for two days, so you can stop paying for the old website. Keep paying for the address itself${domain.registrar ? ` at ${domain.registrar}` : ''}. If your email is with the same company as the old website, ask them first.`, `own-stop-${site.id}-${domain.host}`, deps)
+    if (move) await tellOwner(db, site, `${domain.host} has worked for two days, so you can stop paying for the old website. ${(await boughtHere(db, domain.host)) ? 'The address itself is paid here.' : `Keep paying for the address itself${domain.registrar ? ` at ${domain.registrar}` : ''}.`} If your email is with the same company as the old website, ask them first.`, `own-stop-${site.id}-${domain.host}`, deps)
     return keep({ why: null, broken_at: null, ...(move ? { said_stop_at: at } : {}), next_check_at: all ? nextLook(domain, false, now) : nextLook({ ...domain, state: 'waiting' }, false, now) })
   }
   // Only what a visitor gets counts as working.

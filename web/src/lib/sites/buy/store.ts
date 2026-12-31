@@ -38,7 +38,7 @@ const toOrder = (r: Row): Order => ({
 export type OrderPatch = Partial<{ state: Order['state']; why: OrderWhy | null; payment_id: string | null; card: string | null; receipt_url: string | null; asked_at: string | null; busy_until: string | null; seen_at: string }>
 
 /** `open`: this name is being bought or renewed already. */
-export async function insertOrder(db: SupabaseClient, row: { key: string; kind: Order['kind']; workspace_id: string | null; site_id: string | null; user_id: string | null; name: string; cents: number; renew_cents: number; owner: Owner; renew: boolean; agreement?: string; agreed_at?: string; before?: string }): Promise<Order | 'open'> {
+export async function insertOrder(db: SupabaseClient, row: { key: string; kind: Order['kind']; workspace_id: string | null; site_id: string | null; user_id: string | null; name: string; cents: number; renew_cents: number; owner: Owner; renew: boolean; agreement?: string; agreed_at?: string; before?: string; asked_at: string }): Promise<Order | 'open'> {
   const { data, error } = await db.from('customer_domain_order').insert(row).select(ORDER).single()
   if (error?.code === '23505') return 'open'
   if (error || !data) throw fail('order not saved', error ?? { message: 'no row' })
@@ -60,8 +60,10 @@ export async function updateOrder(db: SupabaseClient, order: Pick<Order, 'id' | 
   if (error) throw fail('order not saved', error)
   return data ? toOrder(data as unknown as Row) : null
 }
+/** Longer than the slowest answers of the card and the seller together, so nobody takes over from a worker that is still waiting. */
+export const CLAIM_MS = 10 * 60_000
 /** One worker at a time. False: somebody is at it. */
-export async function claimRow(db: SupabaseClient, table: 'customer_domain_order' | 'customer_domain', key: string, now: number, ms = 3 * 60_000): Promise<boolean> {
+export async function claimRow(db: SupabaseClient, table: 'customer_domain_order' | 'customer_domain', key: string, now: number, ms = CLAIM_MS): Promise<boolean> {
   const id = table === 'customer_domain' ? 'name' : 'id'
   // Not an `or` on the update: PostgREST can test that once more on the changed row, and says nothing was claimed.
   const seen = await db.from(table).select('busy_until').eq(id, key).maybeSingle<{ busy_until: string | null }>()
@@ -127,14 +129,16 @@ export interface Held {
   leftAt: string | null
   connectedAt: string | null
   told: Record<string, string>
+  retryAt: string | null
+  nextCheckAt: string | null
 }
-const HELD = 'name, workspace_id, site_id, user_id, owner, registered_at, expires_at, renew_cents, asked_cents, renew, renew_why, card, confirm_by, confirmed_at, locked_until, leaving_until, left_at, connected_at, told'
+const HELD = 'name, workspace_id, site_id, user_id, owner, registered_at, expires_at, renew_cents, asked_cents, renew, renew_why, card, confirm_by, confirmed_at, locked_until, leaving_until, left_at, connected_at, told, retry_at, next_check_at'
 const toHeld = (r: Row): Held => ({
   name: r.name as string, workspaceId: text(r.workspace_id), siteId: text(r.site_id), userId: text(r.user_id), owner: (r.owner ?? {}) as Owner, registeredAt: r.registered_at as string, expiresAt: r.expires_at as string,
   renewCents: r.renew_cents as number, askedCents: (r.asked_cents as number | null) ?? null, renew: r.renew !== false, renewWhy: text(r.renew_why) as OrderWhy | null, card: text(r.card), confirmBy: text(r.confirm_by), confirmedAt: text(r.confirmed_at),
-  lockedUntil: text(r.locked_until), leavingUntil: text(r.leaving_until), leftAt: text(r.left_at), connectedAt: text(r.connected_at), told: (r.told ?? {}) as Record<string, string>,
+  lockedUntil: text(r.locked_until), leavingUntil: text(r.leaving_until), leftAt: text(r.left_at), connectedAt: text(r.connected_at), told: (r.told ?? {}) as Record<string, string>, retryAt: text(r.retry_at), nextCheckAt: text(r.next_check_at),
 })
-export type HeldPatch = Partial<{ owner: Owner; expires_at: string; renew_cents: number; asked_cents: number | null; renew: boolean; renew_why: OrderWhy | null; card: string | null; user_id: string; confirm_by: string | null; confirmed_at: string | null; locked_until: string | null; leaving_until: string | null; left_at: string; connected_at: string | null; told: Record<string, string>; busy_until: string | null; next_check_at: string }>
+export type HeldPatch = Partial<{ owner: Owner; expires_at: string; renew_cents: number; asked_cents: number | null; renew: boolean; renew_why: OrderWhy | null; card: string | null; user_id: string; confirm_by: string | null; confirmed_at: string | null; locked_until: string | null; leaving_until: string | null; left_at: string; connected_at: string | null; told: Record<string, string>; retry_at: string; busy_until: string | null; next_check_at: string }>
 
 /** Written once: what is there already stays, so a second run changes nothing. */
 export async function insertHeld(db: SupabaseClient, row: { name: string; workspace_id: string | null; site_id: string | null; user_id: string | null; seller: string; registered_at: string; renew_cents: number; expires_at: string } & Omit<HeldPatch, 'user_id'>): Promise<Held> {
@@ -153,6 +157,11 @@ export async function getHeld(db: SupabaseClient, name: string): Promise<Held | 
   if (error) throw fail('address read failed', error)
   return data ? toHeld(data as unknown as Row) : null
 }
+/** Whether `www.` and this name was bought here, and still is in our account. */
+export const boughtHere = async (db: SupabaseClient, host: string): Promise<boolean> => {
+  const held = await getHeld(db, host.replace(/^www\./, ''))
+  return !!held && !held.leftAt
+}
 /** The newest address a business has from us. */
 export async function heldOf(db: SupabaseClient, workspaceId: string): Promise<Held | null> {
   const { data, error } = await db.from('customer_domain').select(HELD).eq('workspace_id', workspaceId).is('left_at', null).order('registered_at', { ascending: false }).limit(1).maybeSingle()
@@ -163,6 +172,13 @@ export async function updateHeld(db: SupabaseClient, name: string, patch: HeldPa
   const { data, error } = await db.from('customer_domain').update({ ...patch, updated_at: new Date().toISOString() }).eq('name', name).select(HELD).maybeSingle()
   if (error) throw fail('address not saved', error)
   return data ? toHeld(data as unknown as Row) : null
+}
+/** When to look again, unless the owner asked for a look while this one was going on. */
+export async function lookedAt(db: SupabaseClient, name: string, seen: string | null, next: string): Promise<void> {
+  const change = db.from('customer_domain').update({ next_check_at: next }).eq('name', name)
+  const { error } = await (seen ? change.eq('next_check_at', seen) : change.is('next_check_at', null))
+  if (error) console.warn('[domains] next look not saved:', error.message)
+  await freeRow(db, 'customer_domain', name)
 }
 export async function heldDue(db: SupabaseClient, nowIso: string, limit = 50): Promise<string[]> {
   const { data, error } = await db.from('customer_domain').select('name').is('left_at', null).lte('next_check_at', nowIso).order('next_check_at').limit(limit)

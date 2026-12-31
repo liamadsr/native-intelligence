@@ -90,7 +90,7 @@ export function sitesDb(tables: Tables = {}) {
   const defaults: Record<string, () => Record<string, unknown>> = { customer_site: () => ({ status: 'new', told: [], draft: null, draft_hash: null, making: null, live_version_id: null, publishing_at: null, updated_at: new Date().toISOString() }),
     customer_site_domain: () => ({ state: 'waiting', why: null, seen: {}, mail: null, links: {}, next_check_at: null, updated_at: new Date().toISOString() }),
     customer_domain_order: () => ({ state: 'holding', why: null, payment_id: null, card: null, receipt_url: null, before: null, asked_at: null, seen_at: null, busy_until: null, updated_at: new Date().toISOString() }),
-    customer_domain: () => ({ asked_cents: null, renew: true, renew_why: null, card: null, confirm_by: null, confirmed_at: null, locked_until: null, leaving_until: null, left_at: null, connected_at: null, told: {}, busy_until: null, next_check_at: null }),
+    customer_domain: () => ({ asked_cents: null, renew: true, renew_why: null, card: null, confirm_by: null, confirmed_at: null, locked_until: null, leaving_until: null, left_at: null, connected_at: null, told: {}, retry_at: null, busy_until: null, next_check_at: null }),
     customer_site_import: () => ({ found: null, chosen: null, run_id: null, started_at: null, retry_at: null, tries: 0, code: null, updated_at: new Date().toISOString() }) }
   const from = db.from.bind(db)
   db.from = ((table: string) => {

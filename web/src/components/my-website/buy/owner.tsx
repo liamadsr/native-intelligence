@@ -21,7 +21,7 @@ export const ownerAddress = (o: Owner) => [o.street, o.city, [o.state, o.zip].fi
 /** The first part that still needs something, or null when the registry has all it asks for. */
 export function missing(o: Owner): Part | null {
   if (!o.first.trim() || !o.last.trim()) return 'name'
-  if (!o.street.trim() || !o.city.trim() || (o.country === 'US' && (!o.state.trim() || !o.zip.trim()))) return 'address'
+  if (!o.street.trim() || !o.city.trim() || !o.state.trim() || !o.zip.trim()) return 'address'
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email)) return 'email'
   return o.phone.replace(/\D/g, '').length >= 8 ? null : 'phone'
 }
@@ -56,7 +56,7 @@ export function OwnerDialog({ part, owner, note, onClose, onSave }: { part: Part
           {p.fields.map((f) => (
             <label key={f.key} className={f.half ? 'min-w-[140px] flex-1 text-[13px]' : 'w-full text-[13px]'}>
               <span className="mb-1 block text-muted-foreground">{f.label}{f.optional ? ' (if there is one)' : ''}</span>
-              <Input value={now[f.key]} type={f.type ?? 'text'} autoComplete={f.auto} maxLength={f.key === 'country' ? 2 : 120} required={!f.optional && !((f.key === 'state' || f.key === 'zip') && now.country !== 'US')} onChange={(e) => setNow({ ...now, [f.key]: e.target.value })} />
+              <Input value={now[f.key]} type={f.type ?? 'text'} autoComplete={f.auto} maxLength={f.key === 'country' ? 2 : 120} required={!f.optional} onChange={(e) => setNow({ ...now, [f.key]: e.target.value })} />
             </label>
           ))}
           <Pill type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Pill>

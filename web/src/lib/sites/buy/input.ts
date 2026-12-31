@@ -5,7 +5,7 @@ import { normalizeE164 } from '@/lib/twilio/phone'
 const line = (max: number, min = 1) => z.string().trim().min(min).max(max).regex(/^[^\p{Cc}<>]*$/u)
 /** Said in words when something is missing: the registry refuses half an address. */
 export const OwnerBody = z.object({
-  first: line(60), last: line(60), company: line(120, 0), street: line(120, 3), city: line(80), state: line(60, 0), zip: line(20, 0),
+  first: line(60), last: line(60), company: line(120, 0), street: line(120, 3), city: line(80), state: line(60), zip: line(20),
   country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/),
   email: z.string().trim().toLowerCase().email().max(200),
   phone: z.string().max(40).transform((v, ctx) => {

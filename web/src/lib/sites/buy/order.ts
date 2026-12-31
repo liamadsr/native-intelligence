@@ -4,7 +4,8 @@
  * after any step (a crash, a seller that doesn't answer), and the next run
  * goes on from there:
  *
- *   holding      the card is asked. The same key asked again is the same hold.
+ *   holding      the card is asked, once. When that stops half way the order
+ *                ends: the hold is found and comes off, and they press again.
  *   registering  the seller is asked. Without an answer we look whether the
  *                name is ours; after a day the hold comes off, and we are told.
  *   done         the address is theirs and paid.
@@ -16,6 +17,8 @@
 import * as Sentry from '@sentry/nextjs'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { lacksPaidSeat } from '@/lib/billing/free-account.server'
+import { sendEmail } from '@/lib/email'
+import { escapeHtml } from '@/lib/email/plain-text-to-html'
 import { notifyOwner } from '@/lib/website/approval'
 import { connectOwn, targets, type OwnDeps } from '../own/address'
 import { askedFor, getDomainOf } from '../own/store'
@@ -23,7 +26,7 @@ import { getSiteById, withOwner } from '../store'
 import { SITE_NOTE_KIND, type CustomerSite } from '../types'
 import { madeUpCards, stripeCards, type Cards } from './cards'
 import { seller, type AtSeller, type Seller } from './seller'
-import { claimRow, countBought, countTried, freeRow, getOrder, heldOf, insertHeld, insertOrder, lastBuy, openOrders, orderByKey, updateHeld, updateOrder, type Held, type Order } from './store'
+import { CLAIM_MS, claimRow, countBought, countTried, freeRow, getHeld, getOrder, heldOf, insertHeld, insertOrder, lastBuy, openOrders, orderByKey, updateHeld, updateOrder, type Held, type Order } from './store'
 import { AGREEMENT, DAY, dayOf, isSold, type Found, type OrderWhy, type Owner } from './types'
 
 export interface BuyDeps {
@@ -31,6 +34,7 @@ export interface BuyDeps {
   cards?: () => Cards
   now?: () => number
   tell?: typeof notifyOwner
+  mail?: typeof sendEmail
   own?: OwnDeps
   unpaid?: typeof lacksPaidSeat
   connect?: typeof connectOwn
@@ -51,10 +55,19 @@ export function alarm(what: string, name: string, err?: unknown): void {
   console.error(`[domains] LOOK AT THIS: ${what} (${name})`, err instanceof Error ? err.message : (err ?? ''))
   Sentry.captureMessage(`Domains: ${what}`, { level: 'error', extra: { name } })
 }
-export async function tellFor(db: SupabaseClient, at: { siteId: string | null; workspaceId: string | null; userId: string | null }, text: string, key: string, deps: BuyDeps): Promise<void> {
+/**
+ * In their chat, by text or by push, as they chose. When their account here is
+ * gone, by email: the address is still theirs. The chat's words reach the
+ * model, so they never hold the owner's street, phone or email.
+ */
+export async function tellFor(db: SupabaseClient, at: { name: string; owner: Owner; siteId: string | null; workspaceId: string | null; userId: string | null }, text: string, key: string, deps: BuyDeps): Promise<void> {
   const site = at.siteId ? await getSiteById(db, at.siteId) : null
   const userId = site ? (await withOwner(db, site)).ownerUserId : at.userId
-  if (!userId || !at.workspaceId) return
+  if (!userId || !at.workspaceId) {
+    const sent = at.owner.email ? await (deps.mail ?? sendEmail)({ to: at.owner.email, subject: `About ${at.name}`, html: `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p><p>You don’t have a Native Intelligence account for this address any more. It’s still yours: answer this email, and we do what you need with it.</p>` }).catch((error: unknown) => ({ error })) : { error: 'no email' }
+    if (sent.error) alarm('its owner couldn’t be told something', at.name)
+    return
+  }
   await (deps.tell ?? notifyOwner)(db, { kind: SITE_NOTE_KIND, userId, workspaceId: at.workspaceId, text, key }).catch((err: unknown) => console.warn('[domains] owner not told:', err instanceof Error ? err.message : err))
 }
 
@@ -97,7 +110,7 @@ export async function press(db: SupabaseClient, site: CustomerSite, userId: stri
   if (found.state !== 'free') return { ok: false, why: found.state === 'taken' ? 'taken' : 'special', found, error: found.state === 'taken' ? 'Somebody just registered that name. You haven’t paid anything.' : 'This name has a special price. We don’t sell those.' }
   if (found.first !== p.first || found.renew !== p.renewCents) return { ok: false, why: 'price', found, error: 'The price changed while you looked. Nothing was bought.' }
 
-  const order = await insertOrder(db, { key: p.key, kind: 'buy', workspace_id: site.workspaceId, site_id: site.id, user_id: userId, name: p.name, cents: p.first, renew_cents: p.renewCents, owner: p.owner, renew: p.renew, agreement: p.agreed, agreed_at: new Date(now).toISOString() })
+  const order = await insertOrder(db, { key: p.key, kind: 'buy', workspace_id: site.workspaceId, site_id: site.id, user_id: userId, name: p.name, cents: p.first, renew_cents: p.renewCents, owner: p.owner, renew: p.renew, agreement: p.agreed, agreed_at: new Date(now).toISOString(), asked_at: new Date(now).toISOString() })
   if (order === 'open') {
     const twin = await orderByKey(db, p.key)
     if (twin) return { ok: true, order: twin }
@@ -105,17 +118,17 @@ export async function press(db: SupabaseClient, site: CustomerSite, userId: stri
     const last = await lastBuy(db, site.workspaceId)
     return last && (last.state === 'holding' || last.state === 'registering') ? { ok: false, error: `${last.name} is being registered for you right now. Load the page again to see it.` } : { ok: false, why: 'taken', error: 'That name is being registered right now.' }
   }
-  await run(db, order.id, deps, true)
+  await run(db, order.id, deps, { present: true })
   return { ok: true, order: (await getOrder(db, order.id)) ?? order }
 }
 
-/** Takes an order as far as it goes now. `present`: the person is there, so their bank may be asked as for a purchase of theirs. */
-export async function run(db: SupabaseClient, id: string, deps: BuyDeps = {}, present = false): Promise<void> {
+/** Takes an order as far as it goes now. `fresh`: it was made just now, by who calls. `present`: the person is there, so their bank may be asked as for a purchase of theirs. */
+export async function run(db: SupabaseClient, id: string, deps: BuyDeps = {}, fresh?: { present: boolean }): Promise<void> {
   const s = sellerOf(deps)
   if (!s || !(await claimRow(db, 'customer_domain_order', id, nowOf(deps)))) return
   try {
     const order = await getOrder(db, id)
-    if (order?.state === 'holding') await hold(db, order, s, deps, present)
+    if (order?.state === 'holding') await (fresh ? hold(db, order, s, deps, fresh.present) : stopped(db, order, s, deps))
     else if (order?.state === 'registering') await settle(db, order, s, deps)
   } catch (err) {
     console.error(`[domains] order ${id} stopped for now:`, err instanceof Error ? err.message : err)
@@ -124,16 +137,21 @@ export async function run(db: SupabaseClient, id: string, deps: BuyDeps = {}, pr
   }
 }
 
+/** It stopped while the card was asked. Never on from here: they were told nothing worked, or have changed their mind since. The hold comes off, if there is one. */
+async function stopped(db: SupabaseClient, order: Order, s: Seller, deps: BuyDeps): Promise<void> {
+  // An answer may still be on its way.
+  if (nowOf(deps) - Date.parse(order.askedAt ?? order.createdAt) < CLAIM_MS) return
+  const cards = cardsOf(deps, s)
+  const id = order.userId ? await cards.find(order.userId, order.id) : null
+  if (id) await cards.letGo(id)
+  await updateOrder(db, order, { state: 'failed', why: 'silent', payment_id: id })
+}
+
 async function hold(db: SupabaseClient, order: Order, s: Seller, deps: BuyDeps, present: boolean): Promise<void> {
   const cards = cardsOf(deps, s)
   if (!order.userId) return void (await updateOrder(db, order, { state: 'failed', why: 'no-card' }))
   const held = await cards.hold({ userId: order.userId, cents: order.cents, key: order.id, what: `${order.name}, one year`, present })
   if (!held.ok) return void (await updateOrder(db, order, { state: 'failed', why: held.why }))
-  // The press was a while ago and stopped here: they have been told nothing worked. Don't buy behind their back.
-  if (!present && order.kind === 'buy') {
-    await cards.letGo(held.id)
-    return void (await updateOrder(db, order, { state: 'failed', why: 'silent', payment_id: held.id }))
-  }
   const next = await updateOrder(db, order, { state: 'registering', payment_id: held.id, card: held.card, asked_at: new Date(nowOf(deps)).toISOString() })
   if (!next) return cards.letGo(held.id)
   const got = next.kind === 'buy' ? await s.register({ name: next.name, owner: next.owner, cents: next.cents, key: next.id }) : await s.renew({ name: next.name, cents: next.cents })
@@ -145,7 +163,7 @@ async function hold(db: SupabaseClient, order: Order, s: Seller, deps: BuyDeps, 
 async function settle(db: SupabaseClient, order: Order, s: Seller, deps: BuyDeps): Promise<void> {
   const now = nowOf(deps)
   const at = await s.held(order.name)
-  const status = order.kind === 'buy' ? await s.order(order.name) : null
+  const status = order.kind === 'buy' ? await s.order(order.name, order.askedAt ?? order.createdAt) : null
   const ours = order.kind === 'buy' ? !!at && status !== 'open' && status !== 'failed' : !!at && !!order.before && Date.parse(at.expiresAt) > Date.parse(order.before) + 30 * DAY
   if (at && ours) return finish(db, order, s, at, deps)
   if (status === 'failed' && !at) return over(db, order, s, 'refused', deps)
@@ -178,19 +196,26 @@ async function finish(db: SupabaseClient, order: Order, s: Seller, at: AtSeller,
       renew_cents: order.renewCents, renew: order.renew, card: order.card, owner: order.owner, locked_until: at.lockedUntil,
       confirm_by: at.confirmed ? null : new Date(now + CONFIRM_DAYS * DAY).toISOString(), next_check_at: new Date(now + 10 * 60_000).toISOString(),
     })
-  } else held = await updateHeld(db, order.name, { expires_at: at.expiresAt, renew_why: null, asked_cents: null, card: order.card })
+    // Our account there holds everybody's: this one was another business's all along.
+    if (held.workspaceId !== order.workspaceId) return over(db, order, s, 'taken', deps)
+  } else {
+    // What they paid is what they agreed to. A cheaper year doesn't lower that.
+    const have = await getHeld(db, order.name)
+    held = await updateHeld(db, order.name, { expires_at: at.expiresAt, renew_why: null, asked_cents: null, card: order.card, renew_cents: Math.max(order.cents, have?.renewCents ?? 0) })
+  }
   let paid = order.paymentId ? await cards.take(order.paymentId) : null
   if (!paid && order.userId) {
     // The hold ran out before we got here. It is theirs, and they agreed to this price.
-    const late = await cards.hold({ userId: order.userId, cents: order.cents, key: `${order.id}-late`, what: `${order.name}, one year`, present: false })
-    paid = late.ok ? await cards.take(late.id) : null
+    const key = `${order.id}-late`
+    const late = (await cards.find(order.userId, key)) ?? (await cards.hold({ userId: order.userId, cents: order.cents, key, what: `${order.name}, one year`, present: false }).then((h) => (h.ok ? h.id : null)))
+    paid = late ? await cards.take(late) : null
   }
   if (!paid) alarm('registered, and the money wasn’t there', order.name)
   await updateOrder(db, order, { state: 'done', why: null, receipt_url: paid?.receipt ?? null })
   if (!held) return
   if (order.kind === 'renew') return tellFor(db, held, `${order.name} is renewed until ${dayOf(at.expiresAt, true)}.`, `domain-renewed-${order.id}`, deps)
   await putOnSite(db, held, s, deps).catch((err: unknown) => console.warn('[domains] not on the website yet:', err instanceof Error ? err.message : err))
-  await tellFor(db, held, `${order.name} is yours.${held.confirmBy ? `\nOne thing is left, and only you can do it: name.com emailed ${order.owner.email}. Press the link in it by ${dayOf(held.confirmBy)}, or the address stops.` : ''}`, `domain-yours-${order.id}`, deps)
+  await tellFor(db, held, `${order.name} is yours.${held.confirmBy ? `\nOne thing is left: name.com sent its owner an email. Press the link in it by ${dayOf(held.confirmBy)}, or the address stops.` : ''}`, `domain-yours-${order.id}`, deps)
 }
 
 /** The website goes on the address: our two lines at the seller, and the same way as one they brought. False: another one of theirs is in use. */

@@ -10,7 +10,7 @@ import type { Did } from '../own/address'
 import { getDomainOf } from '../own/store'
 import { alarm, nowOf, run, sellerOf, tellFor, putOnSite, type BuyDeps } from './order'
 import type { Seller } from './seller'
-import { claimRow, getHeld, heldDue, insertOrder, orderByKey, updateHeld, type Held, type HeldPatch } from './store'
+import { claimRow, getHeld, heldDue, insertOrder, lookedAt, orderByKey, updateHeld, type Held, type HeldPatch } from './store'
 import { BACK_DAYS, DAY, dayOf, money, renewalDay, type OrderWhy, type Owner } from './types'
 
 /** Unlocked for a move, it locks again by itself. */
@@ -24,13 +24,15 @@ export async function lookAfter(db: SupabaseClient, name: string, deps: BuyDeps 
   const now = nowOf(deps)
   if (!s || !(await claimRow(db, 'customer_domain', name, now))) return
   let next = new Date(now + DAY).toISOString()
+  let seen: string | null = null
   try {
+    seen = (await getHeld(db, name))?.nextCheckAt ?? null
     next = (await step(db, name, s, now, deps)) ?? next
   } catch (err) {
     console.error(`[domains] ${name} not looked after:`, err instanceof Error ? err.message : err)
     next = new Date(now + DAY / 24).toISOString()
   } finally {
-    await updateHeld(db, name, { next_check_at: next, busy_until: null })
+    await lookedAt(db, name, seen, next)
   }
 }
 
@@ -60,14 +62,14 @@ async function step(db: SupabaseClient, name: string, s: Seller, now: number, de
   // Its lines are ours to keep: when they went wrong, they are put back.
   const domain = held.siteId ? await getDomainOf(db, held.siteId) : null
   const wrong = domain?.host === `www.${name}` && domain.state === 'broken' && Date.parse(held.expiresAt) > now
-  if (held.siteId && (!held.connectedAt || wrong)) await putOnSite(db, held, s, deps).catch((err: unknown) => console.warn(`[domains] ${name} not on the website yet:`, err instanceof Error ? err.message : err))
+  if (held.siteId && (!held.connectedAt || wrong)) await putOnSite(db, held, s, deps).catch((err: unknown) => (wrong ? alarm('its lines are wrong and couldn’t be put back', name, err) : console.warn(`[domains] ${name} not on the website yet:`, err instanceof Error ? err.message : err)))
 
   if (held.confirmBy) {
     const left = Math.ceil((Date.parse(held.confirmBy) - now) / DAY)
     // Day 1, 7 and 13 of 15, then the day it stopped.
     const what = left <= 0 ? 'confirm-over' : left <= 2 ? 'confirm-13' : left <= 8 ? 'confirm-7' : left <= 14 ? 'confirm-1' : null
-    if (what === 'confirm-over') await say(what, `${name} has stopped, because nobody confirmed the email. Press the link name.com sent to ${held.owner.email}, and it comes back within a few hours.`)
-    else if (what) await say(what, `Press the link name.com sent to ${held.owner.email} by ${dayOf(held.confirmBy)}, or ${name} stops. On the Website page you can have it sent again.`)
+    if (what === 'confirm-over') await say(what, `${name} has stopped, because nobody confirmed the email. Press the link in the email name.com sent its owner, and it comes back within a few hours.`)
+    else if (what) await say(what, `Press the link in the email name.com sent the owner of ${name} by ${dayOf(held.confirmBy)}, or the address stops. On the Website page you see which email that is, and can have it sent again.`)
   }
 
   if (held.leavingUntil && Date.parse(held.leavingUntil) < now) {
@@ -80,7 +82,10 @@ async function step(db: SupabaseClient, name: string, s: Seller, now: number, de
   const renews = Date.parse(renewalDay(held.expiresAt))
   if (expires < now) {
     if (now > expires + GONE_DAYS * DAY) return save({ left_at: new Date(now).toISOString() }).then(() => undefined)
-    await say(`out-${year}`, `${name} ran out on ${dayOf(held.expiresAt)}. Your website is at the free address. You can get it back for ${money(held.renewCents)} until ${dayOf(new Date(expires + BACK_DAYS * DAY).toISOString())}, on the Website page.`)
+    // What a year costs now: nobody is shown a price they can't have.
+    const back = await s.renewPrice(name).catch(() => held!.askedCents ?? held!.renewCents)
+    if (back !== (held.askedCents ?? held.renewCents)) await save({ asked_cents: back === held.renewCents ? null : back })
+    await say(`out-${year}`, `${name} ran out on ${dayOf(held.expiresAt)}. Your website is at the free address. You can get it back for ${money(back)} until ${dayOf(new Date(expires + BACK_DAYS * DAY).toISOString())}, on the Website page.`)
     return
   }
   if (!held.renew) {
@@ -112,11 +117,11 @@ async function step(db: SupabaseClient, name: string, s: Seller, now: number, de
 /** Pays and renews one more year. Null when that worked; `open` while the seller hasn't answered. */
 export async function renewNow(db: SupabaseClient, held: Held, cents: number, day: string, present: boolean, deps: BuyDeps): Promise<OrderWhy | 'open' | null> {
   // One try a day for one year: two runs at once find the same order.
-  const key = `renew-${held.name}-${held.expiresAt.slice(0, 10)}-${day}${present ? `-${nowOf(deps)}` : ''}`
-  const made = await insertOrder(db, { key, kind: 'renew', workspace_id: held.workspaceId, site_id: held.siteId, user_id: held.userId, name: held.name, cents, renew_cents: cents, owner: held.owner, renew: true, before: held.expiresAt })
+  const key = `renew-${held.name}-${held.expiresAt.slice(0, 10)}-${day}${present ? `-${nowOf(deps)}` : held.retryAt ? `-${Date.parse(held.retryAt)}` : ''}`
+  const made = await insertOrder(db, { key, kind: 'renew', workspace_id: held.workspaceId, site_id: held.siteId, user_id: held.userId, name: held.name, cents, renew_cents: cents, owner: held.owner, renew: true, before: held.expiresAt, asked_at: new Date(nowOf(deps)).toISOString() })
   const order = made === 'open' ? await orderByKey(db, key) : made
   if (!order) return 'open'
-  if (made !== 'open') await run(db, order.id, deps, present)
+  if (made !== 'open') await run(db, order.id, deps, { present })
   const now = await orderByKey(db, key)
   if (now?.state === 'done') return null
   if (now?.state !== 'failed') return 'open'
@@ -151,18 +156,18 @@ export async function actOnHeld(db: SupabaseClient, held: Held, userId: string, 
   const soon = new Date(now).toISOString()
   switch (a.do) {
     case 'renewal':
-      await updateHeld(db, held.name, { renew: a.on, ...(a.on ? { user_id: userId, next_check_at: soon } : { renew_why: null }) })
+      await updateHeld(db, held.name, { renew: a.on, ...(a.on ? { user_id: userId, retry_at: soon, next_check_at: soon } : { renew_why: null }) })
       return YES
     case 'renew-price': {
       if (held.askedCents !== a.cents) return no('The price changed. Look at it again.')
-      await updateHeld(db, held.name, { renew_cents: a.cents, asked_cents: null, renew: true, user_id: userId, next_check_at: soon })
+      await updateHeld(db, held.name, { renew_cents: a.cents, asked_cents: null, renew: true, user_id: userId, retry_at: soon, next_check_at: soon })
       return YES
     }
     case 'get-back': {
       if (Date.parse(held.expiresAt) > now) return no('It hasn’t run out.')
       const price = await s.renewPrice(held.name)
       if (price !== a.cents) {
-        await updateHeld(db, held.name, { renew_cents: price })
+        await updateHeld(db, held.name, { asked_cents: price })
         return no(`It costs ${money(price)} now. Nothing was charged.`)
       }
       const mine = (await updateHeld(db, held.name, { user_id: userId, renew: true })) ?? held
@@ -170,7 +175,11 @@ export async function actOnHeld(db: SupabaseClient, held: Held, userId: string, 
       return why === null || why === 'open' ? YES : no(why === 'card' || why === 'bank' ? 'Your card didn’t go through. Nothing was charged.' : why === 'no-card' ? 'There’s no card on file. Add one first.' : 'name.com couldn’t renew it. Nothing was charged.')
     }
     case 'send-again':
-      return (await s.sendAgain(held.name)) ? YES : no('It was sent a few minutes ago. Look in your spam folder too.')
+      switch (await s.sendAgain(held.name)) {
+        case 'sent': return YES
+        case 'recent': return no('It was sent a few minutes ago. Look in your spam folder too.')
+        default: return no('name.com has no email to send for it right now. If you pressed the link already, press “I pressed it”.')
+      }
     case 'confirmed': {
       const at = await s.held(held.name)
       if (!at?.confirmed) return no('name.com hasn’t seen it yet. That can take a few minutes.')
@@ -199,7 +208,7 @@ export async function actOnHeld(db: SupabaseClient, held: Held, userId: string, 
       return (await putOnSite(db, held, s, deps)) ? YES : no('Your website uses another address. Stop using that one first.')
     case 'card':
       // They changed it at Stripe: try again now, not tomorrow.
-      await updateHeld(db, held.name, { user_id: userId, renew_why: null, next_check_at: soon })
+      await updateHeld(db, held.name, { user_id: userId, renew_why: null, retry_at: soon, next_check_at: soon })
       return YES
   }
 }

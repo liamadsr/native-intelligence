@@ -31,8 +31,8 @@ export interface Seller {
   renewPrice(name: string): Promise<number>
   /** `key`: the same press asked again is the same purchase. */
   register(args: { name: string; owner: Owner; cents: number; key: string }): Promise<Answer>
-  /** How the purchase of a name stands: open until the registry said yes. */
-  order(name: string): Promise<'open' | 'done' | 'failed' | 'none'>
+  /** How the purchase of a name we asked for at `since` stands: open until the registry said yes. */
+  order(name: string, since: string): Promise<'open' | 'done' | 'failed' | 'none'>
   renew(args: { name: string; cents: number }): Promise<Answer>
   /** Null: this name isn't in our account (any more). */
   held(name: string): Promise<AtSeller | null>
@@ -40,8 +40,8 @@ export interface Seller {
   setLocked(name: string, locked: boolean): Promise<void>
   /** The code another company asks for. */
   code(name: string): Promise<string>
-  /** The confirmation email once more. False: it was sent just now. */
-  sendAgain(name: string): Promise<boolean>
+  /** The confirmation email once more. recent: it was sent just now. no: there is nothing to confirm there. */
+  sendAgain(name: string): Promise<'sent' | 'recent' | 'no'>
   setLines(name: string, lines: readonly SellerLine[]): Promise<void>
 }
 

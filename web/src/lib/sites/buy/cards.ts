@@ -12,19 +12,25 @@ export type Hold = { ok: true; id: string; card: string } | { ok: false; why: Ex
 export interface Cards {
   /** "Visa ending 4242", or null without one. */
   card(userId: string): Promise<string | null>
-  /** `key`: the same hold asked again is the same hold. Throws when nobody can say whether it was made. */
+  /** Asked once for one key: Stripe refuses a key whose details changed, and the card may have. Throws when nobody can say whether it was made. */
   hold(args: { userId: string; cents: number; key: string; what: string; present: boolean }): Promise<Hold>
   /** Null: the hold is gone. */
   take(id: string): Promise<{ receipt: string | null } | null>
   letGo(id: string): Promise<void>
+  /** A hold made under this key whose answer never reached us. Null: there is none, or it is off already. */
+  find(userId: string, key: string): Promise<string | null>
 }
 
 const label = (c: { brand?: string; last4?: string } | null | undefined) => (c?.last4 ? `${(c.brand ?? 'card').replace(/^./, (x) => x.toUpperCase())} ending ${c.last4}` : 'Your card')
 
 export function stripeCards(stripe: Pick<Stripe, 'customers' | 'subscriptions' | 'paymentMethods' | 'paymentIntents'> = getStripe()): Cards {
-  const find = async (userId: string): Promise<{ customer: string; method: Stripe.PaymentMethod } | null> => {
+  const account = async (userId: string): Promise<{ stripe_customer_id: string; stripe_subscription_id: string | null } | null> => {
     const { data, error } = await getServiceClient().from('subscriptions').select('stripe_customer_id, stripe_subscription_id').eq('user_id', userId).not('stripe_customer_id', 'is', null).order('created_at', { ascending: false }).limit(1).maybeSingle<{ stripe_customer_id: string; stripe_subscription_id: string | null }>()
     if (error) throw new Error(`card not looked up: ${error.message}`)
+    return data
+  }
+  const find = async (userId: string): Promise<{ customer: string; method: Stripe.PaymentMethod } | null> => {
+    const data = await account(userId)
     if (!data) return null
     const customer = await stripe.customers.retrieve(data.stripe_customer_id, { expand: ['invoice_settings.default_payment_method'] })
     if (customer.deleted) return null
@@ -68,6 +74,12 @@ export function stripeCards(stripe: Pick<Stripe, 'customers' | 'subscriptions' |
       const now = await stripe.paymentIntents.retrieve(id)
       if (now.status !== 'canceled' && now.status !== 'succeeded') await stripe.paymentIntents.cancel(id)
     },
+    // The list, not the search: what was made a moment ago is in it.
+    async find(userId, key) {
+      const data = await account(userId)
+      const all = data ? (await stripe.paymentIntents.list({ customer: data.stripe_customer_id, limit: 100 })).data : []
+      return all.find((i) => i.metadata?.ni === 'domain' && i.metadata.order === key && i.status !== 'canceled')?.id ?? null
+    },
   }
 }
 
@@ -77,4 +89,5 @@ export const madeUpCards: Cards = {
   hold: async ({ what, key }) => (what.includes('nocard-') ? { ok: false, why: 'card' } : { ok: true, id: `made-up-${key}`, card: 'Visa ending 4242' }),
   take: async () => ({ receipt: null }),
   letGo: async () => undefined,
+  find: async () => null,
 }

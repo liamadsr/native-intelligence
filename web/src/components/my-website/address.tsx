@@ -205,14 +205,16 @@ function Own({ d, site, canChange, busy, act }: { d: DomainView; site: Site; can
         {d.why === 'certificate' ? (
           <Say>The secure connection of {d.host} doesn’t work. We keep trying to set it up again. People can still use the free address.</Say>
         ) : d.why === 'expired' && !proof ? (
-          <Say>{d.host} ran out{d.registrar ? ` at ${d.registrar.name}` : ''}{d.expiresAt ? ` on ${onDay(d.expiresAt)}` : ''}. Renew it there. People can still use the free address.</Say>
+          <Say>{d.host} ran out{d.registrar ? ` at ${d.registrar.name}` : ''}{d.expiresAt ? ` on ${onDay(d.expiresAt)}` : ''}. {d.bought ? 'The owner can get it back here.' : 'Renew it there.'} People can still use the free address.</Say>
+        ) : d.bought ? (
+          <Say>{d.host} leads somewhere else now. It was bought here, so we put it right ourselves. People can still use the free address.</Say>
         ) : (
           <>
             <Say>{d.host} leads somewhere else now. At {at}, change {what}{proof ? '. The TXT line shows that it’s still yours' : ' back'}. People can still use the free address.</Say>
             <Lines lines={d.lines} />
           </>
         )}
-        {canChange && (
+        {canChange && !d.bought && (
           <div className="mt-1 flex flex-wrap gap-2">
             {open(d.why === 'expired' ? d.registrar : d.linesAt)}
             <Pill variant="secondary" disabled={busy} onClick={() => void act({ do: 'check' })}>{d.why === 'expired' ? 'I renewed it' : 'Check now'}</Pill>
@@ -308,6 +310,7 @@ export interface SiteAddressProps {
 const ENDED: Record<string, (name: string, price: string) => string> = {
   taken: () => 'Somebody just registered that name. You haven’t paid anything.',
   refused: (_, price) => `name.com couldn’t register it. The ${price} hold is off your card.`,
+  price: (_, price) => `Its price changed at that moment, so nothing was bought. The ${price} hold is off your card.`,
   silent: (_, price) => `name.com didn’t answer, so the ${price} hold is off your card.`,
 }
 
