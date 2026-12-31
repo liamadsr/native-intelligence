@@ -9,7 +9,7 @@ import {dragMotionCrop,dragMotionFrame,primaryPreviewCropRect,resetMotionCrop,se
 
 type Mode={kind:'frame';part:FrameGesture}|{kind:'crop';part:CropGesture};
 type ActiveGesture={pointerId:number;element:HTMLElement;projectId:string;clipId:string;target:string;frame:number;mode:Mode;startX:number;startY:number;lastX:number;lastY:number;shellWidth:number;shellHeight:number;cropDx:number;cropDy:number;base:EditorMotion};
-type Props={project:EditorProject;frame:number;previewWidth:number;selectedLayerId:string;enabled:boolean;disabled:boolean;select:(clipId:string,layerId:string)=>void;change:(fn:(project:EditorProject)=>EditorProject)=>void;beginEdit:()=>void;endEdit:(cancel:boolean)=>void};
+type Props={project:EditorProject;frame:number;previewWidth:number;selectedLayerId:string;enabled:boolean;disabled:boolean;select:(clipId:string,layerId:string)=>void;change:(fn:(project:EditorProject)=>EditorProject)=>void;beginEdit:()=>void;endEdit:(cancel:boolean)=>void;/** Only the clip's own picture, only its crop (the Overview's clip card): no toolbar, no frame. */cropOnly?:boolean};
 const arrow=(key:string)=>key==='ArrowLeft'?[-1,0]:key==='ArrowRight'?[1,0]:key==='ArrowUp'?[0,-1]:key==='ArrowDown'?[0,1]:null;
 const visualFor=(motion:EditorMotion,target:string):MotionVisual|undefined=>target==='primary'?motion.primary:motion.layers.find(layer=>layer.id===target)?.visual;
 function legacyPane(project:EditorProject,assetWidth:number,assetHeight:number):PixelRect{
@@ -18,8 +18,8 @@ function legacyPane(project:EditorProject,assetWidth:number,assetHeight:number):
  return{x:(width-w)/2,y:(height-h)/2,width:w,height:h};
 }
 
-export function PreviewMotionControls({project,frame,previewWidth,selectedLayerId,enabled,disabled,select,change,beginEdit,endEdit}:Props){
- const [cropMode,setCropMode]=useState(false),[toolbarHost,setToolbarHost]=useState<HTMLElement|null>(null),gesture=useRef<ActiveGesture|null>(null);
+export function PreviewMotionControls({project,frame,previewWidth,selectedLayerId,enabled,disabled,select,change,beginEdit,endEdit,cropOnly=false}:Props){
+ const [cropping,setCropMode]=useState(false),cropMode=cropOnly||cropping,[toolbarHost,setToolbarHost]=useState<HTMLElement|null>(null),gesture=useRef<ActiveGesture|null>(null);
  useEffect(()=>{setToolbarHost(document.getElementById('preview-motion-toolbar-slot'));},[]);
  const scheduled=scheduleProject(project).find(item=>frame>=item.startFrame&&frame<item.startFrame+item.durationFrames);
  const clip=scheduled?.clip,clipFrame=scheduled?frame-scheduled.startFrame:0;
@@ -83,7 +83,7 @@ export function PreviewMotionControls({project,frame,previewWidth,selectedLayerI
  if(scheduled?.asset.width&&scheduled.asset.height){const pane=primaryRect(legacyPane(project,scheduled.asset.width,scheduled.asset.height),evaluated.primary,output.width,output.height);regions.push(['primary','Primary recording',evaluated.primary,pane,0,null]);}
  for(const layer of evaluated.layers){const region=outputRect(layer.visual,output.width,output.height);regions.push([layer.id,layer.name,layer.visual,region,layer.zIndex,layer]);}
  return <div className="preview-motion-controls" aria-label="On-preview motion controls">
-  {regions.filter(([, ,item])=>item.opacity>.01).map(([target,name,item,region,z,layer])=>{
+  {regions.filter(([target, ,item])=>item.opacity>.01&&(!cropOnly||target==='primary')).map(([target,name,item,region,z,layer])=>{
    const pixel={x:region.x*scale,y:region.y*scale,width:region.width*scale,height:region.height*scale};
    const mode:Mode=cropMode&&target===selectedLayerId?{kind:'crop',part:'pan'}:{kind:'frame',part:'move'};
    const handlers={onPointerDown:(event:React.PointerEvent<HTMLElement>)=>start(event,target,mode),onKeyDown:(event:React.KeyboardEvent)=>nudge(event,target,mode),onClick:()=>select(clip.id,target),...pointer};
@@ -94,9 +94,9 @@ export function PreviewMotionControls({project,frame,previewWidth,selectedLayerI
    return <button key={target} className="preview-motion-hit" style={style} aria-label={`${cropMode&&target===selectedLayerId?'Pan crop in':'Move'} ${name} on preview`} title={cropMode&&target===selectedLayerId?'Drag to pan source crop':'Drag to move frame; arrows nudge'} {...handlers}/>;
   })}
   {selectedRect&&<div className={`preview-motion-edit-frame ${cropMode?'cropping':''}`} style={{left:selectedRect.x,top:selectedRect.y,width:selectedRect.width,height:selectedRect.height}}>
-   <span className="preview-motion-frame-name">{selected?.name??'Primary recording'} · {cropMode?'source crop':'frame before tilt'}</span>
+   <span className="preview-motion-frame-name" hidden={cropOnly}>{selected?.name??'Primary recording'} · {cropMode?'source crop':'frame before tilt'}</span>
    {cropMode?(['left','right','top','bottom'] as const).map(part=><button key={part} className={`preview-motion-handle crop-${part}`} disabled={!editable||!canCrop} aria-label={`Crop ${selected?.name??'primary recording'} ${part} edge`} title={`Drag to crop ${part}; arrows nudge`} onPointerDown={event=>start(event,selectedLayerId,{kind:'crop',part})} onKeyDown={event=>nudge(event,selectedLayerId,{kind:'crop',part})} {...pointer}/>):(['nw','ne','sw','se'] as const).map(part=><button key={part} className={`preview-motion-handle resize-${part}`} disabled={!editable} aria-label={`Resize ${selected?.name??'primary recording'} ${part} corner`} title="Drag to resize; arrows nudge" onPointerDown={event=>start(event,selectedLayerId,{kind:'frame',part})} onKeyDown={event=>nudge(event,selectedLayerId,{kind:'frame',part})} {...pointer}/>)}
   </div>}
-  {toolbarHost?createPortal(<div className="preview-motion-toolbar"><span title={cropMode?'Drag the image to pan; drag an edge to crop.':'Drag a window to move; corners resize its frame before tilt.'}>{cropMode?'Drag image or edge · source crop':'Drag window or corner · frame before tilt'}</span>{!cropMode?<span className="preview-motion-curve-hint" title="Animated positions move the whole curve without changing its timing or shape">Curves move together</span>:null}<button disabled={!editable||!canCrop} aria-pressed={cropMode} onClick={()=>setCropMode(value=>!value)}>{cropMode?'Done cropping':'Crop video'}</button>{cropMode?<button disabled={!editable} onClick={()=>change(value=>{if(value.id!==project.id)return value;const current=value.clips.find(item=>item.id===clip.id);return current?setClipMotion(value,clip.id,resetMotionCrop(current.motion,selectedLayerId)):value;})}>Reset crop</button>:null}</div>,toolbarHost):null}
+  {toolbarHost&&!cropOnly?createPortal(<div className="preview-motion-toolbar"><span title={cropMode?'Drag the image to pan; drag an edge to crop.':'Drag a window to move; corners resize its frame before tilt.'}>{cropMode?'Drag image or edge · source crop':'Drag window or corner · frame before tilt'}</span>{!cropMode?<span className="preview-motion-curve-hint" title="Animated positions move the whole curve without changing its timing or shape">Curves move together</span>:null}<button disabled={!editable||!canCrop} aria-pressed={cropMode} onClick={()=>setCropMode(value=>!value)}>{cropMode?'Done cropping':'Crop video'}</button>{cropMode?<button disabled={!editable} onClick={()=>change(value=>{if(value.id!==project.id)return value;const current=value.clips.find(item=>item.id===clip.id);return current?setClipMotion(value,clip.id,resetMotionCrop(current.motion,selectedLayerId)):value;})}>Reset crop</button>:null}</div>,toolbarHost):null}
  </div>;
 }

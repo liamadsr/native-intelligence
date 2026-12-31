@@ -12,13 +12,13 @@ import {
   Component, Download, Eraser, Eye, File, FileText, Film, Folder, Frame, GalleryHorizontalEnd, Grid2x2Plus, Hand, History,
   House, Image, Keyboard, Layers, LayoutGrid, LayoutPanelLeft, Lock, Magnet, Mic, MousePointer2, Music, MoreHorizontal, PanelLeft, PanelRight,
   Pause, Pencil, Play, Plus, Presentation, RefreshCw, Redo2, RotateCcw, Save, ScanEye, Scissors, ScrollText, Search, Settings2, Share2, Slash, Slice, UnfoldHorizontal,
-  Sparkles, Spline, StepBack, StepForward, Trash2, Type, Undo2, Users, Video, Volume2, WandSparkles, Webcam, X, ZoomIn,
+  Crop, VolumeX, RectangleHorizontal, ChevronUp, Coins, Info, ArrowUpRight, Sparkles, Spline, StepBack, StepForward, Trash2, Type, Undo2, Users, Video, Volume2, WandSparkles, Webcam, X, ZoomIn,
   type LucideIcon,
 } from 'lucide-react';
 
 const ICONS = {
   // The app's chrome.
-  plus: Plus, close: X, check: Check, more: MoreHorizontal, chevron: ChevronDown, chevronRight: ChevronRight,
+  plus: Plus, close: X, check: Check, more: MoreHorizontal, chevron: ChevronDown, chevronRight: ChevronRight, chevronUp: ChevronUp, cost: Coins, info: Info, open: ArrowUpRight,
   undo: Undo2, redo: Redo2, save: Save, trash: Trash2, refresh: RefreshCw, replay: RotateCcw, settings: Settings2,
   history: History, search: Search, lock: Lock, download: Download, export: Download, shareLink: Share2,
   arrowLeft: ArrowLeft, arrowRight: ArrowRight, swap: ArrowLeftRight,
@@ -28,8 +28,8 @@ const ICONS = {
   // The inspector, the side panel on the right: the Browser's icon, mirrored.
   inspector: PanelRight,
   // Things in a video.
-  folder: Folder, file: File, image: Image, clip: Film, type: Type, transcript: FileText, keyboard: Keyboard,
-  audio: Volume2, sound: Music, background: Frame, cursor: MousePointer2, zoom: ZoomIn, motion: Spline,
+  folder: Folder, file: File, image: Image, clip: Film, type: Type, transcript: FileText, page: FileText, keyboard: Keyboard,
+  audio: Volume2, muted: VolumeX, crop: Crop, shape: RectangleHorizontal, sound: Music, background: Frame, cursor: MousePointer2, zoom: ZoomIn, motion: Spline,
   presenter: Webcam, agent: Sparkles, components: Component, layout: LayoutPanelLeft,
   // Recording.
   record: CircleSmall, screen: AppWindow, mic: Mic, camera: Video, prompter: ScrollText, share: MonitorUp, slides: Presentation,

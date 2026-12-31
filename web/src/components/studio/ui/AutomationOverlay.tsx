@@ -3,10 +3,10 @@ import { curveValue, erasePoints, normalizePoints, simplifyPoints, spliceCurve, 
 
 export type AutomationTool = 'pointer' | 'pencil' | 'line' | 'eraser';
 export const automationTools: { id: AutomationTool; label: string; key: string; help: string }[] = [
-  { id: 'pointer', label: 'Pointer', key: 'V', help: 'Click to add a point · drag points to shape · double-click a point to delete' },
-  { id: 'pencil', label: 'Pencil', key: 'P', help: 'Draw the curve freehand' },
-  { id: 'line', label: 'Line', key: 'L', help: 'Drag to draw a straight ramp' },
-  { id: 'eraser', label: 'Eraser', key: 'E', help: 'Drag across points (or click one) to remove them' },
+  { id: 'pointer', label: 'Move points', key: 'V', help: 'Click to add a point · drag points to shape · double-click a point to delete' },
+  { id: 'pencil', label: 'Draw', key: 'P', help: 'Draw the curve freehand' },
+  { id: 'line', label: 'Straight line', key: 'L', help: 'Drag to draw a straight ramp' },
+  { id: 'eraser', label: 'Rub out', key: 'E', help: 'Drag across points (or click one) to remove them' },
 ];
 
 /** Line colour per main-picture parameter, so each curve reads as itself: the Studio's categorical hues (studio.css `--st-hue-*`), which follow the app's theme. */

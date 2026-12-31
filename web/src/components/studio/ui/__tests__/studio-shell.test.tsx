@@ -81,12 +81,12 @@ async function mount() {
 }
 const main = () => host!.querySelector<HTMLElement>('main.app')!
 const editor = () => main().querySelector<HTMLElement>(':scope > .app-main')!
-const rail = () => main().querySelector<HTMLElement>(':scope > .studio-top > nav[data-studio-rail]')!
+const rail = () => main().querySelector<HTMLElement>('[data-studio-rail]')!
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => {}) }
 /** The editor's More menu (its own header outside a card), and one of its items. */
 async function more(label: string) {
-  await act(async () => host!.querySelector<HTMLButtonElement>('.app-header .hdr-more')!.click())
-  const item = [...host!.querySelectorAll<HTMLButtonElement>('.hdr-menu [role="menuitem"]')].find(b => b.textContent?.startsWith(label))
+  await act(async () => { host!.querySelector<HTMLButtonElement>('.app-header .hdr-more')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(b => b.textContent?.startsWith(label))
   expect(item, label).toBeDefined()
   await act(async () => item!.click())
   await settle()
@@ -99,19 +99,33 @@ const reachable = (within: HTMLElement) => [...within.querySelectorAll<HTMLEleme
 describe('the Studio’s shell', () => {
   it('puts a video’s page tabs first in the row and the reading order, before the editor', async () => {
     await mount()
-    // The tab row comes first, and the page tabs first in it after the Browser's toggle.
-    expect(main().firstElementChild).toBe(rail().parentElement)
-    expect(rail().previousElementSibling?.querySelector('[aria-label="Browser"]')).not.toBeNull()
+    expect(main().firstElementChild).toBe(rail())
     expect(before(rail(), editor())).toBe(true)
-    expect([...rail().querySelectorAll<HTMLElement>('[data-rail-item]')].map(b => b.textContent)).toEqual(['Script', 'Cast', 'Storyboard', 'Edit'])
-    // The Edit page's side panels open and close from the tab row, each on its panel's side, not from the header
-    // (Liam, 11-24: there they were "easy to miss"): the Browser's before the tabs, the inspector's after them.
-    const row = [...rail().parentElement!.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))
-    expect(row[0]).toBe('Browser')
-    expect(row.at(-1)).toBe('Inspector')
-    expect(host!.querySelector('.app-header [aria-label="Browser"], .app-header [aria-label="Inspector"]')).toBeNull()
+    expect([...rail().querySelectorAll<HTMLElement>('[data-rail-item]')].map(b => b.dataset.railItem)).toEqual(['overview', 'storyboard', 'cast', 'edit'])
+    // It opens on its Overview, whatever tab it was left on (the design, 12-30).
+    expect(rail().querySelector('[aria-selected="true"]')!.textContent).toBe('Overview')
     expect(editor().hasAttribute('inert')).toBe(false)
     expect(reachable(editor()).length).toBeGreaterThan(0)
+  }, SLOW)
+
+  it('holds one thing in the right column: its details, then the timeline’s settings; Close and another tab give the chat back', async () => {
+    await mount()
+    const settings = () => [...document.querySelectorAll('[data-page-settings] h2')].map(h => h.textContent)
+    const press = async (selector: string) => { await act(async () => document.querySelector<HTMLButtonElement>(selector)!.click()); await settle() }
+    expect(settings()).toEqual([])
+    await press('[data-studio-panel="details"]')
+    expect(settings()[0]).toBe('Details')
+    await press('[data-rail-item="edit"]')
+    await press('[data-studio-panel="settings"]')
+    expect(document.querySelectorAll('[data-page-settings]')).toHaveLength(1)
+    await press('[data-studio-panel="media"]')
+    expect(settings()[0]).toBe('Your media')
+    expect(document.querySelectorAll('[data-page-settings]')).toHaveLength(1)
+    await press('[data-page-settings-close]')
+    expect(settings()).toEqual([])
+    await press('[data-studio-panel="settings"]')
+    await press('[data-rail-item="overview"]')
+    expect(settings()).toEqual([])
   }, SLOW)
 
   it('the Studio’s home: a page after the editor in the reading order, no tabs, the editor and its header inert and hidden meanwhile; back to the video, all reachable again', async () => {
@@ -120,7 +134,7 @@ describe('the Studio’s shell', () => {
     const chooser = page()!
     expect(chooser).not.toBeNull()
     // No tab row on the home: only a video has pages.
-    expect(main().querySelector('.studio-top')).toBeNull()
+    expect(main().querySelector('[data-studio-rail]')).toBeNull()
     // The covered editor (skipped), then the page.
     expect(before(editor(), chooser)).toBe(true)
     expect(editor().hasAttribute('inert')).toBe(true)
@@ -206,12 +220,12 @@ describe('the Studio in a card', () => {
     await vi.waitFor(() => { if (!trail.querySelector('[data-studio-crumb="project"]')) throw new Error('no project yet') }, { timeout: 20_000 })
     await settle()
     expect(crumbs()).toEqual(['Fernhill spring', 'Fernhill spring teaser'])
-    expect(onPlace).toHaveBeenLastCalledWith({ videoId: ID, title: project.title, page: 'edit', studioProject: { id: 'camp-fernhill', title: 'Fernhill spring' } })
+    expect(onPlace).toHaveBeenLastCalledWith({ videoId: ID, title: project.title, page: 'overview', studioProject: { id: 'camp-fernhill', title: 'Fernhill spring' } })
     // The project's place: its page.
     await act(async () => trail.querySelector<HTMLButtonElement>('[data-studio-crumb="project"]')!.click())
     await vi.waitFor(() => { if (!host!.querySelector('.project-page .project-section')) throw new Error('no project page yet') }, { timeout: 10_000 })
     await settle()
-    expect(main().querySelector('.studio-top')).toBeNull()
+    expect(main().querySelector('[data-studio-rail]')).toBeNull()
     expect(crumbs()).toEqual(['Fernhill spring'])
     expect(trail.querySelector('[aria-label="Studio project name: Fernhill spring. Rename"]')).not.toBeNull()
     expect(right.querySelector('[data-studio-new="video"]')!.textContent).toBe('New video')
@@ -220,8 +234,6 @@ describe('the Studio in a card', () => {
     expect(host!.querySelector('.project-page h1')).toBeNull()
     expect(host!.querySelector('.project-count')!.textContent).toBe('1 video')
     expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ page: 'project', studioProject: { id: 'camp-fernhill', title: 'Fernhill spring' } }))
-    // A level up from the video: never remembered as the video's own page.
-    expect(localStorage.getItem(`ni:studio:page.${ID}`)).toBe('edit')
     // The card's title still goes back to the Studio's home, which takes the whole header: the project's name and its
     // New video go with its page.
     await act(async () => back!.go())
@@ -239,7 +251,7 @@ describe('the Studio in a card', () => {
     await vi.waitFor(() => { if (!host!.querySelector('.project-page .project-section')) throw new Error('no project page yet') }, { timeout: 20_000 })
     await settle()
     expect(crumbs()).toEqual(['Fernhill spring'])
-    expect(main().querySelector('.studio-top')).toBeNull()
+    expect(main().querySelector('[data-studio-rail]')).toBeNull()
     // The video the Studio opened on before the project's page came up is not a place of the card's.
     expect(onPlace.mock.calls.map(([where]) => where.page)).toEqual(['project'])
     expect(onPlace).toHaveBeenCalledWith(expect.objectContaining({ page: 'project', studioProject: { id: 'camp-fernhill', title: 'Fernhill spring' } }))
@@ -252,7 +264,7 @@ describe('the Studio in a card', () => {
     await vi.waitFor(() => { if (!page()) throw new Error('no home yet') }, { timeout: 20_000 })
     await settle()
     expect(host!.querySelector('.project-page')).toBeNull()
-    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ videoId: ID, page: 'edit' }))
+    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ videoId: ID, page: 'overview' }))
   }, SLOW)
 
   it('a video remembered on its Studio project’s page (before the page moved a level up) opens on its own page', async () => {
@@ -263,8 +275,8 @@ describe('the Studio in a card', () => {
     await vi.waitFor(() => { if (!trail.querySelector('[data-studio-crumb="project"]')) throw new Error('no project yet') }, { timeout: 20_000 })
     await settle()
     expect(host!.querySelector('.project-page')).toBeNull()
-    expect(main().querySelector('.studio-top [aria-current="page"]')!.textContent).toBe('Edit')
-    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ videoId: ID, page: 'edit' }))
+    expect(main().querySelector('[data-studio-rail] [aria-selected="true"]')!.textContent).toBe('Overview')
+    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ videoId: ID, page: 'overview' }))
   }, SLOW)
 
   it('a lone video asked for on a Studio project’s page opens on its own first page instead', async () => {
@@ -273,7 +285,7 @@ describe('the Studio in a card', () => {
     await vi.waitFor(() => { if (!trail.querySelector('.hdr-title')) throw new Error('not open yet') }, { timeout: 20_000 })
     await settle()
     expect(host!.querySelector('.project-page')).toBeNull()
-    expect(main().querySelector('.studio-top [aria-current="page"]')!.textContent).toBe('Edit')
+    expect(main().querySelector('[data-studio-rail] [aria-selected="true"]')!.textContent).toBe('Overview')
   }, SLOW)
 })
 

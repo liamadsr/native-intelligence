@@ -1,55 +1,16 @@
 import type { InspectorTab } from './Inspector';
 
 /**
- * The inspector, the side panel on the right of the preview, opens and closes like the Browser on its left: a toggle
- * in the preview's toolbar (⌥⌘0), remembered on this computer, closed until the person opens it. The strip of tab
- * icons beside it stays: an icon opens the panel on its tab, and the icon of the tab already showing closes it.
+ * What the Studio puts in the app's one right column, in the chat's place (the design, 12-30: "the right column holds
+ * one thing at a time: the chat, or the settings of what's picked"). Close, Esc or a tab of the column gives the chat back.
  *
- * What the person picks on the timeline or the picture still chooses which tab the panel shows, but never opens a
- * closed panel: it opens only when the person asks (the toggle, an icon, the ⋯ menu's Cursor, a layer just added).
+ *   details, cost   the video's facts and charges (any tab)
+ *   scene, cast     the scene or the cast member picked
+ *   settings        the Timeline's settings: of the picked thing, else the tab last used (⌥⌘0)
+ *   media           the Timeline's own files (⌥⌘B)
  */
+export type StudioPanel = 'details' | 'cost' | 'scene' | 'cast' | 'settings' | 'media';
 
-/** Where the panel's open state is kept. Under `ni:studio:`, so signing out clears it with the Studio's other keys. */
-export const inspectorOpenKey = 'ni:studio:inspector.open';
-
-/** Remembered open, or closed: a fresh browser, private mode or a storage error all start closed. */
-export function rememberedInspectorOpen(storage: Pick<Storage, 'getItem'> | null | undefined): boolean {
-  try { return storage?.getItem(inspectorOpenKey) === 'true'; } catch { return false; }
-}
-
-export function rememberInspectorOpen(storage: Pick<Storage, 'setItem'> | null | undefined, open: boolean): void {
-  try { storage?.setItem(inspectorOpenKey, String(open)); } catch { /* private mode */ }
-}
-
-/** The tabs along the inspector's top, in their order (a tab shows its pane; the header's toggle opens and closes the
- * panel). Cursor is not one: it lives in the ⋯ menu. */
-export const railTabs = ['background', 'clip', 'motion', 'presenter', 'zoom', 'audio', 'transcript'] as const satisfies readonly InspectorTab[];
-export type RailTab = (typeof railTabs)[number];
-
-export interface InspectorPanel { open: boolean; tab: InspectorTab }
-
-/** The person asked for this tab (the ⋯ menu's Cursor, a layer just added): the panel opens on it. */
-export function showInspectorTab(panel: InspectorPanel, tab: InspectorTab = panel.tab): InspectorPanel {
-  return { open: true, tab };
-}
-
-/** Something picked on the timeline or the picture chose this tab: the panel shows it when it is open, and stays as it is. */
-export function selectInspectorTab(panel: InspectorPanel, tab: InspectorTab): InspectorPanel {
-  return { open: panel.open, tab };
-}
-
-/** Whether a strip icon reads as pressed: only while the panel is open and showing its tab (not a picked layer or beat). */
-export const railTabActive = (panel: InspectorPanel, tab: RailTab, showsTab = true) => showsTab && panel.open && panel.tab === tab;
-
-/** The two side panels: the Browser on the left of the preview, the inspector on its right. */
-export type SidePanel = 'browser' | 'inspector';
-
-/**
- * Both panels are open and the editor has no room left for them and a usable preview (studio.css lets each give up
- * width first): the one opened earlier closes, so the one just asked for stays. Unknown (both remembered open from
- * an earlier visit): the Browser closes.
- */
-export function sidePanelToClose(open: Record<SidePanel, boolean>, overflowing: boolean, lastOpened: SidePanel | null): SidePanel | null {
-  if (!open.browser || !open.inspector || !overflowing) return null;
-  return lastOpened === 'browser' ? 'inspector' : 'browser';
-}
+/** The settings' tabs in their order, and every tab by its name. Zoom has no chip: a picked zoom opens it. */
+export const panelTabs = ['background', 'clip', 'motion', 'presenter', 'audio', 'cursor', 'transcript'] as const satisfies readonly InspectorTab[];
+export const panelWords: Record<InspectorTab, string> = { background: 'Look', clip: 'Clip', motion: 'Motion', presenter: 'Camera', zoom: 'Zoom', audio: 'Sound', cursor: 'Cursor', transcript: 'Words' };

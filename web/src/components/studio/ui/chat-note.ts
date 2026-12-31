@@ -67,7 +67,8 @@ function picksOf(s: EditorChatState, p: EditorProject): StudioPick[] {
     const beat = p.storyboard?.beats.find(b => b.id === id); if (!beat) continue;
     add({ k: 'beat', id: beat.id, ...(words(beat.label, 60) ? { label: words(beat.label, 60) } : {}), ...at(fps, beat.startFrame, beat.startFrame + beat.durationFrames) });
   }
-  if (s.page === 'edit') {
+  // The Overview picks a clip and a zoom as the Timeline does.
+  if (s.page === 'edit' || s.page === 'overview') {
     const schedule = scheduleProject(p);
     const clip = s.selectedIds.length ? p.clips.find(c => c.id === s.selectedIds[0]) : undefined;
     if (clip && s.selectedMotionLayerId !== 'primary') {
@@ -100,7 +101,7 @@ export function editorChatNote(s: EditorChatState): StudioNote | null {
   const p = s.project;
   if (!p) return null;
   const note: StudioNote = { v: { id: p.id, title: words(p.title, 120) ?? 'Untitled video' }, page: s.page };
-  if (s.page === 'edit') {
+  if (s.page === 'edit' || s.page === 'overview') {
     const t = seconds(s.frame / p.output.fps);
     if (t !== null) note.t = t;
     note.fmt = formatOf(p);

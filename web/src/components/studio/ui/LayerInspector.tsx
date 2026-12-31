@@ -4,8 +4,9 @@ import { Icon } from './icons';
 import { request } from './client';
 import type { EditorProject } from '@/lib/studio/engine/contracts';
 import { FontPicker } from './FontPicker';
-import { weightNumber, animationPresets, ParticleFormSchema, layerKindInfo, layerParamInfo, setLayerLane, textLooks, type AnimationPreset, type EditorLayer, type LayerStyle, type TextLook } from '@/lib/studio/engine/layers';
+import { weightNumber, animationPresets, ParticleFormSchema, layerKindInfo, layerParamInfo, setLayerLane, type AnimationPreset, type EditorLayer, type LayerStyle } from '@/lib/studio/engine/layers';
 import { Slider, StudioSelect } from './controls';
+import { lookLabels, lookNames, lookStyle } from './text-looks';
 import { layerTitle, layerTone } from './LayerLanes';
 
 const presetLabels: Record<AnimationPreset, string> = { none: 'None', fade: 'Fade', pop: 'Pop', 'slide-up': 'Slide up', 'slide-down': 'Slide down', 'slide-left': 'Slide from right', 'slide-right': 'Slide from left',
@@ -14,7 +15,6 @@ const presetLabels: Record<AnimationPreset, string> = { none: 'None', fade: 'Fad
 const perUnit = ['typewriter', 'words', 'chars', 'streak', 'scatter'];
 const presetsFor = (kind: EditorLayer['kind'], side: 'enter' | 'exit') => animationPresets.filter(preset =>
   (kind === 'text' || !perUnit.includes(preset)) && (kind === 'arrow' || preset !== 'draw') && (side === 'enter' || !['typewriter', 'words', 'draw', 'chars', 'scatter'].includes(preset)));
-const lookLabels: Record<TextLook, string> = { impact: 'Impact', title: 'Title', caption: 'Caption', label: 'Label', pill: 'Pill', subtitle: 'Subtitle', hero: 'Hero', gradient: 'Gradient', statement: 'Statement', editorial: 'Editorial', neon: 'Neon', kicker: 'Kicker' };
 const list = (value: string) => value.split('\n').map(item => item.trim()).filter(Boolean).slice(0, 12);
 
 /** Everything about one layer on one page: what it says, how it looks, where it sits, and how it comes in and out. */
@@ -43,7 +43,7 @@ export function LayerInspector({ project, layerId, change, close }: { project: E
       <button onClick={remove} title="Delete this layer">Delete</button><button onClick={close} aria-label="Close layer settings" title="Close"><Icon name="close"/></button></div>
     {layer.kind === 'text' ? <section><h3>Text</h3>
       <textarea value={s.text ?? ''} rows={3} aria-label="Layer text" onChange={e => style({ text: e.target.value || ' ', ...(s.wordFrames && e.target.value.trim().split(/\s+/).length !== s.wordFrames.length ? { wordFrames: undefined } : {}) })} />
-      <div className="layer-looks">{(Object.keys(textLooks) as TextLook[]).map(look => <button key={look} className={`look-${look}`} onClick={() => { const preset: LayerStyle = textLooks[look]; style({ ...preset, background: preset.background, stroke: preset.stroke, strokeWidth: preset.strokeWidth ?? 0, accent: preset.accent, uppercase: preset.uppercase ?? false, radius: preset.radius }); }}>{lookLabels[look]}</button>)}</div>
+      <div className="layer-looks">{lookNames.map(look => <button key={look} className={`look-${look}`} onClick={() => style(lookStyle(look))}>{lookLabels[look]}</button>)}</div>
       <div className="layer-row"><label className="field-label">Font<FontPicker value={s.font ?? 'sans'} onPick={font => style({ font })} onInfo={setFontInfo} /></label>
         <label className="field-label">Shadow<StudioSelect aria-label="Shadow" value={s.shadow === true ? 'soft' : s.shadow || 'none'} onChange={v => style({ shadow: v === 'none' ? undefined : v as LayerStyle['shadow'] })}><option value="none">None</option><option value="soft">Soft</option><option value="lifted">Lifted</option><option value="glow">Glow</option><option value="hard">Hard</option></StudioSelect></label>
         <label className="field-label">Case<StudioSelect aria-label="Case" value={s.uppercase ? 'upper' : 'as-typed'} onChange={v => style({ uppercase: v === 'upper' })}><option value="as-typed">As typed</option><option value="upper">UPPER</option></StudioSelect></label></div>

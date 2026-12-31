@@ -24,6 +24,7 @@ import { ContextMenuProvider } from './ui/ContextMenu'
 import { setStudioRoot, setStudioWorkspace, studioFileBase } from './studio-env'
 import './ui/studio.css'
 import './ui/studio-shell.css'
+import './ui/studio-next.css'
 
 class Recover extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null }
@@ -37,9 +38,9 @@ class Recover extends React.Component<{ children: React.ReactNode }, { error: Er
     if (!this.state.error) return this.props.children
     return (
       <div className="studio-recover">
-        <h2>Something in the Studio broke</h2>
+        <h2>Studio stopped for a moment</h2>
         <p>
-          Your work is saved. Open it again to carry on. If it keeps happening, tell the agent this line:{' '}
+          Your work is saved. Open it again to carry on. If it keeps happening, tell your agent this line:{' '}
           <code>{String(this.state.error.message).slice(0, 300)}</code>
         </p>
         <button className="primary" onClick={() => this.setState({ error: null })}>
@@ -61,6 +62,8 @@ export interface StudioRootProps {
   page?: StudioPage
   /** The Studio project to open on, its own page (a link to one Studio project); instead of `videoId`. */
   studioProjectId?: string | null
+  /** The Studio's card is the page in front (its settings may stand in the app's right column). */
+  front?: boolean
   /** Which request `videoId`, `page` and `studioProjectId` are: a new number asks again, even for the same place (the Studio may have moved away since). */
   ask?: number
   /** Told which video is open and on which page, whenever that changes, and the Studio project it is in once known (none: a lone video). */
@@ -72,7 +75,7 @@ export interface StudioRootProps {
   onLive?: (link: EditorChatLink | null) => void
 }
 
-export default function StudioRoot({ workspaceId, videoId, page, studioProjectId, ask, onPlace, onLive }: StudioRootProps) {
+export default function StudioRoot({ workspaceId, videoId, page, studioProjectId, ask, front, onPlace, onLive }: StudioRootProps) {
   // Set while rendering, before the editor's first read of a media address.
   setAssetBase(studioFileBase(workspaceId))
   setStudioWorkspace(workspaceId)
@@ -81,7 +84,7 @@ export default function StudioRoot({ workspaceId, videoId, page, studioProjectId
     <div ref={rootRef} className="ni-studio ni-studio-root" data-studio-root="">
       <Recover key={workspaceId}>
         <ContextMenuProvider>
-          <App key={workspaceId} openVideoId={videoId ?? null} openPage={page} openStudioProjectId={studioProjectId ?? null} openAsk={ask} onPlace={onPlace} onLive={onLive} />
+          <App key={workspaceId} openVideoId={videoId ?? null} openPage={page} openStudioProjectId={studioProjectId ?? null} openAsk={ask} front={front} onPlace={onPlace} onLive={onLive} />
         </ContextMenuProvider>
       </Recover>
     </div>

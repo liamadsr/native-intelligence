@@ -1,10 +1,12 @@
-import { studioPortal, studioKeys, studioCan, fitMenu } from '../studio-env';
+import { studioPortal, studioKeys, studioCan } from '../studio-env';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useCallback, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { EditorProject, EditorZoom, MotionLayer, MotionTrack } from '@/lib/studio/engine/contracts';
 import { scheduleProject, projectDuration, splitClip, type ScheduledClip } from '@/lib/studio/engine/timeline';
 import { clipTrim, editZoom as shiftedZoom, keyboardMarkers, zoomBounds, type ZoomEditMode } from '@/lib/studio/engine/interaction';
-import { IconButton, Waveform, StudioSelect } from './controls';
+import { StudioSelect, Waveform } from './controls';
+import { useFramePicture } from './frame-pictures';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Icon } from './icons';
 import { emptyTimelineFrame } from './timeline-input';
 import { cleanupWords, deleteTimelineRanges, type TranscriptRow } from '@/lib/studio/engine/transcript';
@@ -22,7 +24,7 @@ import { AudioLanes } from './AudioLanes';
 import { rulerTicks } from '@/lib/studio/engine/ruler-ticks';
 import { itemKey, marqueeItems, moveItems, pickItems, snapDelta, splitItem, timelineSpans, type PickMode, type TimelineItem } from '@/lib/studio/engine/timeline-selection';
 import { LayoutLane } from './LayoutLane';
-import { StoryboardHead, StoryboardLane } from './Storyboard';
+import { StoryboardLane } from './Storyboard';
 import { SoundMenu } from './SoundMenu';
 import { MotionCheck, ReviewVideo } from './MotionCheck';
 import { ComponentsGallery } from './ComponentsGallery';
@@ -30,7 +32,7 @@ import { useLiveFrame } from './live-frame';
 import { lanePoints, paramInfo, setLanePoints, transitionKinds, type AutomationParam, type TransitionKind } from '@/lib/studio/engine/automation';
 import { applyOps, type OpCall } from '@/lib/studio/engine/ops';
 import { layerKindInfo, type LayerKind } from '@/lib/studio/engine/layers';
-import { availableShotSources, clipView, layoutPresetOf, layoutPresets, setLayoutForClips } from '@/lib/studio/engine/shots';
+import { availableShotSources } from '@/lib/studio/engine/shots';
 import { useContextMenu, type MenuItem } from './ContextMenu';
 import type { InspectorTab } from './Inspector';
 import { removeAudioSegment } from '@/lib/studio/engine/audio-segments';
@@ -44,7 +46,7 @@ type Gesture = {pointerId:number; target:HTMLElement; x:number; width:number; du
 const signed=(frames:number,fps:number)=>`${frames<0?'−':'+'}${secondsLabel(Math.abs(frames)/fps)}`;
 /** A new id for the piece a cut makes. */
 const cutId=()=>`cut${Date.now().toString(36)}${Math.random().toString(36).slice(2,8)}`;
-export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recording=false, project, frame, selectedIds, selectedZoom, selectClip, selectZoom, seek, split, remove, append, reorder, addZoom, editZoom, editClip, beginEdit, endEdit, disabled, words, selectedWordIds, selectWord, deleteWords, selectedMotionLayerId, selectedMotionTrackId, selectMotion, editMotion, editMotionLayer, onTyping, setShot, cleanUp, punchIn, automationView, toggleAutomation, beforeServerEdit, afterServerEdit, changeProject, selectedLayerId=null, selectLayer, notify, selectedItems=[], selectItems, selectMixed, shuttle, keysAllowed, playPause, showInspector}: {
+export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recording=false, project, frame, selectedIds, selectedZoom, selectClip, selectZoom, seek, split, remove, append, reorder, addZoom, openMedia, editZoom, editClip, beginEdit, endEdit, disabled, words, selectedWordIds, selectWord, deleteWords, selectedMotionLayerId, selectedMotionTrackId, selectMotion, editMotion, editMotionLayer, onTyping, setShot, cleanUp, punchIn, automationView, toggleAutomation, beforeServerEdit, afterServerEdit, changeProject, selectedLayerId=null, selectLayer, notify, selectedItems=[], selectItems, selectMixed, shuttle, keysAllowed, playPause, showInspector}: {
   /** Open the inspector (on `tab`, or the one it has) when an action's next step is there: a layer just added, a layout's sources. */
   showInspector?: (tab?: InspectorTab) => void;
   /** Multi-selection of audio segments and layers (Delete removes them all; dragging one moves them together). */
@@ -66,7 +68,7 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
   words:TranscriptRow[]; selectedWordIds:string[]; selectWord:(id:string,multiple:boolean,range:boolean)=>void; deleteWords:()=>void;
   project: EditorProject; frame: number; selectedIds: string[]; selectedZoom: string | null; selectClip: (id: string, multiple: boolean) => void;
   selectZoom: (clipId: string, id: string) => void; seek: (frame: number) => void; split: (all?: boolean) => void; remove: () => void; append: () => void;
-  reorder: (id: string, target: string) => void; addZoom: () => void;
+  reorder: (id: string, target: string) => void; addZoom: () => void; /** Open the video's own files in the right column (Add › From your media). */ openMedia?: () => void;
   editZoom:(clipId:string,zoom:EditorZoom)=>void; editClip:(clipId:string,start:number,end:number)=>void; beginEdit:()=>void; endEdit:(cancel:boolean)=>void; disabled:boolean;
   selectedMotionLayerId:string;selectedMotionTrackId:string|null;selectMotion:(clipId:string,layerId:string,trackId:string|null)=>void;editMotion:(clipId:string,track:MotionTrack)=>void;editMotionLayer:(clipId:string,layerId:string,mode:'move'|'start'|'end',delta:number)=>void;
   onTyping?:(action:'apply'|'all'|'reset'|'remove',id:string,rate:number)=>void;
@@ -154,19 +156,17 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
   const HEAD=0; // headers live in their own fixed column, outside the scrolling lanes
   const laneRect=()=>{const b=area.current?.getBoundingClientRect();return b?{left:b.left+HEAD,width:Math.max(1,b.width-HEAD)}:null;};
   const [trackParams,setTrackParams]=useState<TrackParams>(defaultTrackParams);
-  const [tool,setTool]=useState<AutomationTool>('pointer'),[menu,setMenu]=useState<'add'|'transition'|'layout'|'view'|null>(null),[componentsOpen,setComponentsOpen]=useState(false),[componentsStale,setComponentsStale]=useState(0),[sub,setSub]=useState<'overlay'|'transition'|null>(null);
-  useEffect(()=>{if(menu!=='add')setSub(null);},[menu]);
+  const [tool,setTool]=useState<AutomationTool>('pointer'),[checks,setChecks]=useState({motion:0,sound:0,review:0}),[componentsOpen,setComponentsOpen]=useState(false),[componentsStale,setComponentsStale]=useState(0),[sub,setSub]=useState<'overlay'|'transition'|null>(null);
   // The ruler's width, for marks that never touch at any size or zoom (ruler-ticks.ts).
   const [rulerEl,setRulerEl]=useState<HTMLDivElement|null>(null),[rulerWidth,setRulerWidth]=useState(0);
   useLayoutEffect(()=>{if(!rulerEl)return;const measure=()=>setRulerWidth(rulerEl.getBoundingClientRect().width);measure();if(typeof ResizeObserver==='undefined')return;const observer=new ResizeObserver(measure);observer.observe(rulerEl);return()=>observer.disconnect();},[rulerEl]);
-  useEffect(()=>{if(!menu)return;const close=(event:PointerEvent)=>{if(!(event.target as HTMLElement).closest('.tl-menu'))setMenu(null);};window.addEventListener('pointerdown',close);return()=>window.removeEventListener('pointerdown',close);},[menu]);
   // Automation tools from the keyboard while Automation is on: V pointer, P pencil, L line, E eraser.
   useEffect(()=>{if(!automationView)return;const key=(event:KeyboardEvent)=>{const target=event.target as HTMLElement;if(event.metaKey||event.ctrlKey||event.altKey||target.closest('input,textarea,select,[role=combobox],[contenteditable=true]'))return;
     const picked=automationTools.find(item=>item.key.toLowerCase()===event.key.toLowerCase());if(picked){event.preventDefault();setTool(picked.id);}};studioKeys.addEventListener('keydown',key);return()=>studioKeys.removeEventListener('keydown',key);},[automationView]);
   /** Run editing commands (the same ones the agent uses) at the playhead. */
   const run=(calls:OpCall[],message:string)=>{if(!changeProject)return null;try{const {project:next,results}=applyOps(project,calls);changeProject(()=>next);notify?.(message);return results;}catch(error){notify?.(error instanceof Error?error.message:String(error),true);return null;}};
   const at=+(frame/fps).toFixed(3);
-  const addLayer=(kind:LayerKind|'kinetic')=>{setMenu(null);
+  const addLayer=(kind:LayerKind|'kinetic')=>{
     const call:OpCall|null=kind==='text'?{op:'add_text',args:{text:'Your headline',at,duration:3,look:'title'}}:kind==='kinetic'?{op:'add_kinetic_captions',args:{}}
       :kind==='arrow'?{op:'add_arrow',args:{x:0.6,y:0.55,at,duration:2.5}}
       :kind==='notification'?{op:'add_notification',args:{app:'Messages',title:'New message',text:'This is amazing!',icon:'💬',at,duration:3}}
@@ -181,17 +181,13 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
     if(!call){notify?.('Ask the agent to add an image layer. It needs a picture from your media',true);return;}
     const results=run([call],kind==='kinetic'?'Word-by-word captions added from the transcript':`${layerKindInfo[kind].label} added at the playhead · edit it in the inspector`);
     const added=results?.[0] as {id?:string;ids?:string[]}|undefined;if(added?.id){selectLayer?.(added.id);showInspector?.();}};
-  const addTransitionHere=(kind:TransitionKind)=>{setMenu(null);
+  const addTransitionHere=(kind:TransitionKind)=>{
     if(run([{op:'add_transition',args:{at,kind}}],`${transitionKinds.find(item=>item.id===kind)!.label} added at the playhead · it's editable automation on the picture`)){
       const shown:AutomationParam=kind==='zoom-punch'?'zoom':kind.startsWith('whip-left')||kind==='whip-right'?'shiftX':kind.startsWith('whip')?'shiftY':kind==='blur'?'blur':kind==='spin'?'rotate':'opacity';
       setTrackParams(current=>({...current,video:shown}));}};
   const pictureParam=(trackParams.video??'zoom') as AutomationParam|'off',audioParam=trackParams.audio??'volume';
   // Layouts act on the selected clips, or on the clip under the playhead.
-  const layoutTargets=selectedIds.length?selectedIds:[schedule.find(s=>frame>=s.startFrame&&frame<s.startFrame+s.durationFrames)?.clip.id].filter((id):id is string=>!!id);
-  const layoutSources=availableShotSources(project),layoutClip=project.clips.find(c=>c.id===layoutTargets[0]),currentLayout=layoutClip?layoutPresetOf(clipView(layoutClip)):'single';
-  const applyLayout=(presetId:string)=>{setMenu(null);if(!changeProject||!layoutTargets.length)return;
-    try{const next=setLayoutForClips(project,layoutTargets,presetId);changeProject(()=>next);showInspector?.('clip');notify?.(`${layoutPresets.find(item=>item.id===presetId)!.label} · pick sources and order in the inspector`);}
-    catch(error){notify?.(error instanceof Error?error.message:String(error),true);}};
+  const layoutSources=availableShotSources(project);
   /** Every track shares one height; a track the person dragged taller keeps its own (remembered on this computer). */
   const [trackHeights,setTrackHeights]=useState<TrackHeights>(()=>{try{return JSON.parse(localStorage.getItem('ni:studio:trackHeights')??'{}') as TrackHeights;}catch{return{};}});
   const setTrackHeight=useCallback((key:string,height:number|null)=>setTrackHeights(current=>{const next={...current};if(height===null)delete next[key];else next[key]=Math.round(height);try{localStorage.setItem('ni:studio:trackHeights',JSON.stringify(next));}catch{/* per-viewer convenience only */}return next;}),[]);
@@ -371,11 +367,11 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
       if(!(selectedIds.length===1&&selectedIds[0]===id))selectClip(id,false);
       // Each item acts on this clip, whatever the selection was when the menu opened.
       const at=project.clips.findIndex(c=>c.id===id),inside=frame>s.startFrame&&frame<s.startFrame+s.durationFrames,edit=(fn:(p:EditorProject)=>EditorProject)=>()=>changeProject?.(fn);
-      openMenu(e,[{label:'Split at playhead',hint:'⌘B',run:edit(p=>bladeClips(p,frame,[id]).project),disabled:!inside||!changeProject},
-        {label:'Trim start to playhead',hint:'⌥[',run:edit(p=>trimToFrame(p,'start',frame,id)),disabled:!inside||!changeProject},{label:'Trim end to playhead',hint:'⌥]',run:edit(p=>trimToFrame(p,'end',frame,id)),disabled:!inside||!changeProject},
-        {label:'Add zoom at playhead',run:()=>addZoom(),disabled:!inside},{separator:true},
+      openMenu(e,[{label:'Split here',hint:'⌘B',run:edit(p=>bladeClips(p,frame,[id]).project),disabled:!inside||!changeProject},
+        {label:'Trim the start to here',hint:'⌥[',run:edit(p=>trimToFrame(p,'start',frame,id)),disabled:!inside||!changeProject},{label:'Trim the end to here',hint:'⌥]',run:edit(p=>trimToFrame(p,'end',frame,id)),disabled:!inside||!changeProject},
+        {label:'Zoom in here',run:()=>addZoom(),disabled:!inside},...(s.asset.hasAudio&&changeProject?[{label:s.clip.audio.muted?'Turn its sound on':'Mute',run:edit(p=>({...p,clips:p.clips.map(c=>c.id===id?{...c,audio:{...c.audio,muted:!c.audio.muted}}:c)}))}]:[]),{separator:true},
         {label:'Move earlier',run:()=>reorder(id,project.clips[at-1]!.id),disabled:at<=0},{label:'Move later',run:()=>reorder(id,project.clips[at+1]!.id),disabled:at>=project.clips.length-1},{separator:true},
-        {label:'Delete clip',danger:true,run:changeProject?edit(p=>rippleDelete(p,[id])):()=>remove(),disabled:project.clips.length<2,hint:'⌫'}]);return;}
+        {label:'Delete',danger:true,run:changeProject?edit(p=>rippleDelete(p,[id])):()=>remove(),disabled:project.clips.length<2,hint:'⌫'}]);return;}
     const key=itemEl?.dataset.item;
     if(key?.startsWith('layer:')&&changeProject){const id=key.slice(6),layer=(project.layers??[]).find(l=>l.id===id);if(!layer)return;
       if(selectItems){if(!selectedItems.some(i=>itemKey(i)===key))pick({kind:'layer',id},'only');}else selectLayer?.(id);
@@ -389,63 +385,48 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
       if(selectItems&&!selectedItems.some(i=>itemKey(i)===key))pick({kind:'audio',trackId,segmentId},'only');
       openMenu(e,[{label:'Go to start',run:()=>seek(segment.startFrame)},{separator:true},
         {label:'Delete',danger:true,hint:'⌫',run:()=>{changeProject(p=>removeAudioSegment(p,trackId,segmentId));if(selectItems)selectItems(selectedItems.filter(i=>itemKey(i)!==key));}}]);return;}
-    if(changeProject)openMenu(e,[{label:'Add text at playhead',run:()=>addLayer('text')},{label:'Add zoom at playhead',run:()=>addZoom()}]);
+    if(changeProject)openMenu(e,[{label:'Add text here',run:()=>addLayer('text')},{label:'Zoom in here',run:()=>addZoom()}]);
   };
   const seekPointer = (e: React.PointerEvent) => { const box = laneRect(); if (box) seek(Math.max(0, Math.min(total - 1, Math.round((e.clientX - box.left) / box.width * duration)))); };
   return <section ref={rootRef} className={`timeline ${automationView?'automation-on':''}`}  aria-label="Editing timeline" style={{['--lane-scale' as string]:laneScale,['--track-h' as string]:`${TRACK_HEIGHT}px`}}>{trackHeightCss?<style>{trackHeightCss}</style>:null}<div className="timeline-toolbar">
         {/* One row in clear groups (Liam, 11-24: "it's too hectic lets have clear dropdown with clean groupings"): the
-            tools; delete; everything that adds to the video in one Add menu, grouped; Punch in; and on the
-            right, View (what the timeline shows) and its zoom. */}
-        <div className="button-row">
-          {selectItems&&changeProject?<div className="tl-tools" role="toolbar" aria-label="Edit tools">{editTools.map(item=><button key={item.id} aria-pressed={editTool===item.id} aria-label={item.label} onClick={()=>setEditTool(item.id)} title={`${item.label} (${item.keys}): ${item.help}`}><EditToolIcon tool={item.id}/></button>)}<button className="tl-snap" aria-pressed={snapOn} aria-label="Snapping" onClick={()=>setSnapOn(v=>!v)} title={`Snapping (N or S) is ${snapOn?"on":"off"}: moves and trims snap to the playhead, markers, clip edges and the edges of other items`}><EditToolIcon tool="snap"/></button></div>:null}
-          {/* No Split button: the Blade tool cuts where it's clicked, and Split at playhead is in the timeline's right-click
-              menu (Liam, 11-24: "are these two button the same if so lets remove the scissors"). */}
-          <IconButton icon="trash" label={selectedItems.length?`Delete ${selectedItems.length} selected item${selectedItems.length===1?"":"s"}`:selectedLayerId?"Delete selected layer":selectedBeatIds.length?"Delete selected beats":selectedZoom?"Delete selected zoom":"Delete selected clips"} onClick={remove} disabled={!!selectedWordIds.length||!selectedItems.length&&!selectedLayerId&&!selectedBeatIds.length&&!selectedZoom&&(!selectedIds.length || selectedIds.length >= project.clips.length)}/>
-          {changeProject?<div className="tl-menu">
-            <button aria-expanded={menu==='add'} disabled={disabled} onClick={()=>setMenu(menu==='add'?null:'add')} title="Add media, text, an overlay, a zoom, a transition or a component at the playhead"><Icon name="plus" size={14}/>Add<Icon name="chevron" size={14}/></button>
-            {menu==='add'?<div className="tl-menu-list tl-mac" role="menu" ref={fitMenu}>
-              <MenuRow label="Video, audio or image…" help="From your files, added at the end" onSelect={()=>{setMenu(null);append();}}/>
-              <div role="separator" className="tl-sep"/>
-              <MenuRow label="Text" help="A headline that blurs in. Pick a look and an animation in the inspector" onSelect={()=>addLayer('text')}/>
-              <MenuRow label="Word-by-word captions" help={words.length?'Big TikTok-style captions from what you said':'Transcribe first'} disabled={!words.length} onSelect={()=>addLayer('kinetic')}/>
-              <SubMenu label="Overlay" open={sub==='overlay'} onOpen={()=>setSub('overlay')} onClose={()=>setSub(v=>v==='overlay'?null:v)}>
-                {(['notification','card','chips','particles','waveform','icons','ring','background','box','highlight','arrow','spotlight','blur'] as const).map(kind=><MenuRow key={kind} label={layerKindInfo[kind].label} help={layerKindInfo[kind].help} onSelect={()=>addLayer(kind)}/>)}
-              </SubMenu>
-              <div role="separator" className="tl-sep"/>
-              <MenuRow label="Zoom in here" help="A smooth zoom at the playhead, editable on the Zoom lane" onSelect={()=>{setMenu(null);addZoom();}}/>
-              <SubMenu label="Transition" open={sub==='transition'} onOpen={()=>setSub('transition')} onClose={()=>setSub(v=>v==='transition'?null:v)}>
-                {transitionKinds.map(item=><MenuRow key={item.id} label={item.label} help={item.help} onSelect={()=>addTransitionHere(item.id)}/>)}
-              </SubMenu>
-              {studioCan('productUi')?<><div role="separator" className="tl-sep"/>
-                <MenuRow label="Components…" end={componentsStale?`${componentsStale} to update`:undefined} help={componentsStale?`${componentsStale} filmed layer${componentsStale===1?'':'s'} to update`:"Your product's real interface, filmed from its code on your Mac"} onSelect={()=>{setMenu(null);setComponentsOpen(true);}}/></>:null}
-            </div>:null}
-          </div>:<><button onClick={append}><Icon name="plus" size={14}/>Add media</button><button onClick={addZoom} disabled={disabled} title="Zoom in at the playhead (editable on the Zoom automation lane)"><Icon name="zoom" size={14}/>Add zoom</button></>}
-          {punchIn?<button className="timeline-punch" disabled={disabled} onClick={punchIn} title={selectedWordIds.length?'Record a new take that replaces the highlighted words':'Record a new take and insert it at the playhead'}><span className="rec-dot" />Punch in</button>:null}
-          {changeProject&&layoutSources.length>1?<div className="tl-menu"><button aria-expanded={menu==='layout'} disabled={disabled||!layoutTargets.length} onClick={()=>setMenu(menu==='layout'?null:'layout')} title="Show several sources at once: side by side, stacked, picture-in-picture or a grid"><Icon name="layout" size={14}/>Layout<Icon name="chevron" size={14}/></button>{menu==='layout'?<div className="tl-menu-list tl-mac" role="menu" ref={fitMenu}>
-  {layoutPresets.map(item=><MenuRow key={item.id} role="menuitemradio" checked={currentLayout===item.id} label={item.label} help={item.id==='single'?'Just the main source':item.id==='grid'?'Three or four sources':item.id==='pip'?'Main source full, another in a corner':'Two sources'} onSelect={()=>applyLayout(item.id)}/>)}
-</div>:null}</div>:null}
-          {changeProject&&studioCan('sound')?<SoundMenu projectId={project.id} at={at} disabled={disabled} notify={notify}/>:null}{changeProject&&studioCan('motionCheck')?<MotionCheck projectId={project.id} disabled={disabled} notify={notify}/>:null}{changeProject&&studioCan('review')?<ReviewVideo projectId={project.id} disabled={disabled} notify={notify} seek={seconds=>seek(Math.round(seconds*fps))}/>:null}{automationView?<div className="auto-tools" role="toolbar" aria-label="Automation tools">{automationTools.map(item=><button key={item.id} aria-pressed={tool===item.id} aria-label={item.label} onClick={()=>setTool(item.id)} title={`${item.label} (${item.key}): ${item.help}`}><ToolIcon tool={item.id}/></button>)}</div>:null}
-        </div>
-        <div className="timeline-word-tools">
-          {cleanUp&&cleanupIds.size?<button className="timeline-cleanup" disabled={disabled} onClick={cleanUp} title="Cut filler words (um, uh, like, you know) and stutters from the whole video"><Icon name="cleanup" size={14}/>Clean up · {cleanupIds.size}</button>:null}
-          {selectedWordIds.length?<button onClick={deleteWords} disabled={disabled||uncertain} title={uncertain?'Retranscribe incomplete timing before making word cuts':'Cuts linked footage and audio; Undo restores'}>Delete {selectedWords.length} word{selectedWords.length===1?'':'s'}</button>:null}
-          <div className="tl-menu tl-menu-end">
-            <button aria-expanded={menu==='view'} onClick={()=>setMenu(menu==='view'?null:'view')} title="What the timeline shows"><Icon name="layout" size={14}/>View<Icon name="chevron" size={14}/></button>
-            {menu==='view'?<div className="tl-menu-list tl-mac" role="menu" ref={fitMenu}>
-              {toggleAutomation?<MenuRow role="menuitemcheckbox" checked={!!automationView} label="Automation" end="⇧A" help="Every track gets a curve; pick what it controls in the track's header" onSelect={()=>{setMenu(null);toggleAutomation();}}/>:null}
-              <MenuRow role="menuitemcheckbox" checked={showEmptyTracks} label="Empty tracks" help="Show the tracks with nothing on them yet" onSelect={()=>{setMenu(null);finish(true);setShowEmptyTracks(value=>!value);}}/>
-              {curveCount?<><div role="separator" className="tl-sep"/>
-                <div className="tl-mac-label" role="presentation">Animation curves</div>
-                <MenuRow role="menuitemradio" checked={!allCurves} label="Selected object" help="Only the curves of what you selected" onSelect={()=>{setMenu(null);finish(true);setAllCurves(false);}}/>
-                <MenuRow role="menuitemradio" checked={allCurves} label="All curves" help="Every animated object's curves" onSelect={()=>{setMenu(null);finish(true);setAllCurves(true);}}/></>:null}
-            </div>:null}
-          </div>
-          {/* The timeline's zoom, without its "Zoom" word (Liam, 11-24: "just the title that said zoom not the entire
-              component"): Fit, 2×, 4× … say what it is; its name is the tooltip and the accessible label. */}
-          <label className="timeline-density" title="Timeline zoom · pinch or ⌘-swipe left/right to zoom time · ⌘-swipe up/down to make lanes taller · ⌘←/→ and ⌘↑/↓ from the keyboard"><StudioSelect aria-label="Timeline zoom" value={Math.round(density*10)/10} onChange={v => {finish(true);scrollStart.current=(scroll.current?.scrollLeft??0)/density;setDensity(Number(v));}}>{[...new Set([1,2,4,8,16,32,64,Math.round(density*10)/10])].sort((a,b)=>a-b).map(value=><option key={value} value={value}>{value===1?'Fit':`${value}×`}</option>)}</StudioSelect></label>
+            tools; snapping and delete; what adds to the video; what checks it; and at the right what the timeline shows. */}
+        <div className="sx-tools">
+          {selectItems&&changeProject?<><div className="sx-toolset" role="toolbar" aria-label="Edit tools">{editTools.map(item=><button type="button" className="sx-ib" key={item.id} aria-pressed={editTool===item.id} aria-label={item.label} onClick={()=>setEditTool(item.id)} title={`${item.label} (${item.keys}): ${item.help}`}><EditToolIcon tool={item.id}/></button>)}</div><span className="sx-div"/>
+          <button type="button" className="sx-ib" aria-pressed={snapOn} aria-label="Snapping" onClick={()=>setSnapOn(v=>!v)} title={`Snap to edges (N or S) is ${snapOn?"on":"off"}: what you move and trim catches the playhead, markers and the edges of other things`}><EditToolIcon tool="snap"/></button></>:null}
+          <button type="button" className="sx-ib" aria-label="Delete what’s picked" title={selectedIds.length>=project.clips.length&&!selectedItems.length&&!selectedLayerId&&!selectedBeatIds.length&&!selectedZoom?'A video keeps at least one clip.':'Delete what’s picked (⌫)'} onClick={remove} disabled={!!selectedWordIds.length||!selectedItems.length&&!selectedLayerId&&!selectedBeatIds.length&&!selectedZoom&&(!selectedIds.length || selectedIds.length >= project.clips.length)}><Icon name="trash"/></button><span className="sx-div"/>
+          {changeProject?<DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="sx-b is-sm" disabled={disabled}><Icon name="plus"/>Add</button></DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="top" className="min-w-56">
+              <DropdownMenuItem onSelect={()=>addLayer('text')}>Text</DropdownMenuItem>
+              <DropdownMenuItem disabled={!words.length} title={words.length?undefined:'It needs the words first: Settings, then Words'} onSelect={()=>addLayer('kinetic')}>Captions, word by word</DropdownMenuItem>
+              <DropdownMenuSub><DropdownMenuSubTrigger>Something on top</DropdownMenuSubTrigger><DropdownMenuSubContent>{topThings.map(([kind,label])=><DropdownMenuItem key={kind} title={layerKindInfo[kind].help} onSelect={()=>addLayer(kind)}>{label}</DropdownMenuItem>)}</DropdownMenuSubContent></DropdownMenuSub>
+              <DropdownMenuItem onSelect={()=>addZoom()}>Zoom in here</DropdownMenuItem>
+              <DropdownMenuSub><DropdownMenuSubTrigger>Transition here</DropdownMenuSubTrigger><DropdownMenuSubContent>{transitionKinds.map(item=><DropdownMenuItem key={item.id} title={item.help} onSelect={()=>addTransitionHere(item.id)}>{transitionWords[item.id]??item.label}</DropdownMenuItem>)}</DropdownMenuSubContent></DropdownMenuSub>
+              <DropdownMenuSeparator/>
+              {openMedia?<DropdownMenuItem onSelect={openMedia}>From your media</DropdownMenuItem>:null}
+              {studioCan('productUi')?<DropdownMenuItem onSelect={()=>setComponentsOpen(true)}>Your product’s screens{componentsStale?<DropdownMenuShortcut>{componentsStale} to update</DropdownMenuShortcut>:null}</DropdownMenuItem>:null}
+              <DropdownMenuItem onSelect={append}>A file from your computer</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+            :<><button type="button" className="sx-b is-sm" onClick={append}><Icon name="plus"/>Add media</button><button type="button" className="sx-b is-sm is-quiet" onClick={addZoom} disabled={disabled}><Icon name="zoom"/>Zoom in here</button></>}
+          {punchIn?<button type="button" className="sx-b is-sm is-quiet" disabled={disabled} onClick={punchIn} title={selectedWordIds.length?'Record again over the words you picked':'Record something new at the playhead'}><Icon name="record"/>Record here</button>:null}
+          {changeProject&&studioCan('sound')?<SoundMenu projectId={project.id} at={at} disabled={disabled} notify={notify} listenAsk={checks.sound}/>:null}
+          {changeProject&&(studioCan('motionCheck')||studioCan('review')||studioCan('sound'))?<DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="sx-b is-sm is-quiet" disabled={disabled}><Icon name="check"/>Check</button></DropdownMenuTrigger><DropdownMenuContent align="start" side="top" className="min-w-64">
+            {studioCan('motionCheck')?<CheckRow label="How it moves" help="Looks for jumps and moves that fight" run={()=>setChecks(c=>({...c,motion:c.motion+1}))}/>:null}
+            {studioCan('sound')?<CheckRow label="How it sounds" help="Listens for clashes and quiet words" run={()=>setChecks(c=>({...c,sound:c.sound+1}))}/>:null}
+            {studioCan('review')?<CheckRow label="The whole video" help="Goes through it scene by scene" run={()=>setChecks(c=>({...c,review:c.review+1}))}/>:null}</DropdownMenuContent></DropdownMenu>:null}
+          {changeProject&&studioCan('motionCheck')?<MotionCheck projectId={project.id} ask={checks.motion} notify={notify}/>:null}{changeProject&&studioCan('review')?<ReviewVideo projectId={project.id} ask={checks.review} notify={notify} seek={seconds=>seek(Math.round(seconds*fps))}/>:null}
+          {automationView?<><span className="sx-div"/><div className="sx-toolset auto-tools" role="toolbar" aria-label="Curve tools">{automationTools.map(item=><button type="button" className="sx-ib" key={item.id} aria-pressed={tool===item.id} aria-label={item.label} onClick={()=>setTool(item.id)} title={`${item.label} (${item.key}): ${item.help}`}><ToolIcon tool={item.id}/></button>)}</div></>:null}
+          {selectedWordIds.length?<button type="button" className="sx-b is-sm" onClick={deleteWords} disabled={disabled||uncertain} title={uncertain?'The timing of these words isn’t sure. Read the words again first':'Cuts the picture and the sound under them. Undo brings them back'}>Delete {selectedWords.length} word{selectedWords.length===1?'':'s'}</button>:null}
+          <span className="sx-push"/>
+          <DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="sx-b is-sm is-quiet" title="What the timeline shows">View</button></DropdownMenuTrigger><DropdownMenuContent align="end" side="top" className="min-w-60">
+            <DropdownMenuRadioGroup value={showEmptyTracks?'every':'used'} onValueChange={v=>{finish(true);setShowEmptyTracks(v==='every');}}><DropdownMenuRadioItem value="used">Scenes, words and clips</DropdownMenuRadioItem><DropdownMenuRadioItem value="every">Every row, empty ones too</DropdownMenuRadioItem></DropdownMenuRadioGroup>
+            {toggleAutomation?<><DropdownMenuSeparator/><DropdownMenuCheckboxItem checked={!!automationView} onCheckedChange={()=>toggleAutomation()}>Curves you can draw<DropdownMenuShortcut>⇧A</DropdownMenuShortcut></DropdownMenuCheckboxItem></>:null}
+            {curveCount?<><DropdownMenuSeparator/><DropdownMenuLabel>Movement on the clips</DropdownMenuLabel><DropdownMenuRadioGroup value={allCurves?'all':'picked'} onValueChange={v=>{finish(true);setAllCurves(v==='all');}}><DropdownMenuRadioItem value="picked">Of what’s picked</DropdownMenuRadioItem><DropdownMenuRadioItem value="all">All of it</DropdownMenuRadioItem></DropdownMenuRadioGroup></>:null}
+          </DropdownMenuContent></DropdownMenu>
+          {/* How close the timeline looks: Fit, 2×, 4× … say what it is; its name is the tooltip and the accessible label. */}
+          <label className="timeline-density" title="How close the timeline looks. Pinch, or ⌘ and swipe left or right · ⌘ and swipe up or down for taller rows · ⌘←/→ and ⌘↑/↓ on the keyboard"><StudioSelect aria-label="Timeline zoom" value={Math.round(density*10)/10} onChange={v => {finish(true);scrollStart.current=(scroll.current?.scrollLeft??0)/density;setDensity(Number(v));}}>{[...new Set([1,2,4,8,16,32,64,Math.round(density*10)/10])].sort((a,b)=>a-b).map(value=><option key={value} value={value}>{value===1?'Fit':`${value}×`}</option>)}</StudioSelect></label>
         </div>
         {changeProject&&studioCan('productUi')?<ComponentsGallery projectId={project.id} at={at} disabled={disabled} notify={notify} beforeEdit={beforeServerEdit} afterEdit={afterServerEdit} trigger={false} open={componentsOpen} onOpenChange={setComponentsOpen} onStale={setComponentsStale}/>:null}
-      </div><div className="timeline-track-area"><div className="track-heads-col" onWheel={e=>{const box=scroll.current;if(box&&!e.ctrlKey&&!e.metaKey)box.scrollTop+=e.deltaY;}}>{area.current!==undefined?<TrackHeads custom={selectBeats?{storyboard:<StoryboardHead project={project} selected={selectedBeatIds} record={recordBeats} change={changeProject} recording={recording} beforeServerEdit={beforeServerEdit} afterServerEdit={afterServerEdit}/>}:undefined} area={area} project={project} schedule={schedule} frame={frame} automationView={!!automationView} params={trackParams} setParams={setTrackParams} change={changeProject} heights={trackHeights} setHeight={setTrackHeight} laneScale={laneScale} selectedLayerId={selectedLayerId} selectLayer={selectLayer} layoutKey={`${project.storyboard?.beats.length??0}:${automationView}:${showEmptyTracks}:${showLayers}:${project.audioTracks.length}:${laneScale}:${words.length>0}:${(project.layers??[]).map(layer=>layer.id).join(',')}`}/>:null}</div><div className="timeline-scroll" ref={scroll} onPointerEnter={()=>{hovering.current=true;}} onPointerLeave={()=>{hovering.current=false;}}><div ref={area} role="group" aria-label="Timeline lanes" tabIndex={0} onContextMenu={laneMenu} className={`timeline-lanes tool-${spaceHeld?'hand':editTool}${panning?' panning':''}`} style={{position:'relative',width:`${density*100}%`,minWidth:'100%'}} onPointerDownCapture={toolPointerDown} onPointerMove={e=>{if(editTool==="blade"){const box=laneRect();if(box){setBladeX(bladeAt(e.clientX,box)/duration*100);setBladeOnRuler(!!(e.target as HTMLElement).closest('.timeline-ruler'));}}}} onPointerLeave={()=>setBladeX(null)} onPointerDown={e=>{if(e.button!==0||gesture.current||disabled)return;const target=e.target as HTMLElement;if(target.closest('button,input,select,textarea,[role=button],[role=slider],[draggable=true],.zoom-block,.trim-handle'))return;const box=laneRect()!,destination=emptyTimelineFrame(e.clientX,box.left,box.width,duration);if(destination!==null){e.preventDefault();e.currentTarget.focus({preventScroll:true});if(selectItems&&editTool==="select")startMarquee(e,destination);else seek(destination);}}}><div ref={setRulerEl} data-head="ruler" className="timeline-ruler" role="slider" aria-label="Playhead" aria-valuemin={0} aria-valuemax={total - 1} aria-valuenow={frame} aria-valuetext={secondsLabel(frame / fps)} aria-orientation="horizontal" tabIndex={0} onKeyDown={(e) => {
+      </div><div className="timeline-track-area"><div className="track-heads-col" onWheel={e=>{const box=scroll.current;if(box&&!e.ctrlKey&&!e.metaKey)box.scrollTop+=e.deltaY;}}>{area.current!==undefined?<TrackHeads custom={selectBeats?{storyboard:<div className="th-row"><span className="th-name">Scenes</span></div>}:undefined} area={area} project={project} schedule={schedule} frame={frame} automationView={!!automationView} params={trackParams} setParams={setTrackParams} change={changeProject} heights={trackHeights} setHeight={setTrackHeight} laneScale={laneScale} selectedLayerId={selectedLayerId} selectLayer={selectLayer} layoutKey={`${project.storyboard?.beats.length??0}:${automationView}:${showEmptyTracks}:${showLayers}:${project.audioTracks.length}:${laneScale}:${words.length>0}:${(project.layers??[]).map(layer=>layer.id).join(',')}`}/>:null}</div><div className="timeline-scroll" ref={scroll} onPointerEnter={()=>{hovering.current=true;}} onPointerLeave={()=>{hovering.current=false;}}><div ref={area} role="group" aria-label="Timeline lanes" tabIndex={0} onContextMenu={laneMenu} className={`timeline-lanes tool-${spaceHeld?'hand':editTool}${panning?' panning':''}`} style={{position:'relative',width:`${density*100}%`,minWidth:'100%'}} onPointerDownCapture={toolPointerDown} onPointerMove={e=>{if(editTool==="blade"){const box=laneRect();if(box){setBladeX(bladeAt(e.clientX,box)/duration*100);setBladeOnRuler(!!(e.target as HTMLElement).closest('.timeline-ruler'));}}}} onPointerLeave={()=>setBladeX(null)} onPointerDown={e=>{if(e.button!==0||gesture.current||disabled)return;const target=e.target as HTMLElement;if(target.closest('button,input,select,textarea,[role=button],[role=slider],[draggable=true],.zoom-block,.trim-handle'))return;const box=laneRect()!,destination=emptyTimelineFrame(e.clientX,box.left,box.width,duration);if(destination!==null){e.preventDefault();e.currentTarget.focus({preventScroll:true});if(selectItems&&editTool==="select")startMarquee(e,destination);else seek(destination);}}}><div ref={setRulerEl} data-head="ruler" className="timeline-ruler" role="slider" aria-label="Playhead" aria-valuemin={0} aria-valuemax={total - 1} aria-valuenow={frame} aria-valuetext={secondsLabel(frame / fps)} aria-orientation="horizontal" tabIndex={0} onKeyDown={(e) => {
     let destination: number | undefined;
     if(e.key==='Home')destination=0;
     else if(e.key==='End')destination=total-1;
@@ -457,13 +438,13 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
   }} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); seekPointer(e); }} onPointerMove={(e) => { if(e.currentTarget.hasPointerCapture(e.pointerId)) seekPointer(e); }}>{rulerTicks(duration / fps, rulerWidth).map(tick => <span className="ruler-mark" key={tick.seconds} style={{left:`${tick.seconds / (duration / fps) * 100}%`}}>{tick.label}</span>)}{shownRange?<span className="tl-range-mark" aria-hidden="true" style={{left:`${shownRange.start/duration*100}%`,width:`${(shownRange.end-shownRange.start)/duration*100}%`}}/>:null}{(project.markers??[]).map(m=><button key={m.id} type="button" data-marker={m.id} className="tl-marker" style={{left:`${m.frame/duration*100}%`}} aria-label={`Marker${m.name?` ${m.name}`:''} at ${secondsLabel(m.frame/fps)}`} title={`${m.name?`${m.name} · `:''}Marker at ${secondsLabel(m.frame/fps)} · click to go there · right-click to delete · ⌃' and ⌃; jump between markers`} onPointerDown={e=>{e.stopPropagation();e.preventDefault();if(e.button===0)seek(m.frame);}}/>)}</div>
   {selectBeats&&(project.storyboard?.beats.length||changeProject)?<StoryboardLane project={project} duration={duration} disabled={disabled} selected={selectedBeatIds} select={selectBeats} seek={seek} change={changeProject} frame={frame} notify={notify}/>:null}
   {markers.length||showEmptyTracks?<div data-head="keys" className="keyboard-lane" aria-label="Recorded keyboard actions"><span className="sr-only">Keyboard actions from the recording</span>{markers.length?markers.map(m=><button key={m.id} className={`keyboard-marker ${m.kind}`} style={{left:`${m.startFrame/duration*100}%`,width:`${(m.endFrame-m.startFrame)/duration*100}%`}} title={`Recorded ${m.kind==='type'?'typing':'key press'}: ${m.label} · ${secondsLabel(m.startFrame/fps)}`} aria-label={`Seek to recorded ${m.kind==='type'?'typing':'key press'} ${m.label}`} onClick={event=>{selectClip(m.clipId,false);seek(m.startFrame);const actionIndex=Number(m.id.match(/-key-(\d+)$/)?.[1]);const suggestion=m.kind==='type'?suggestions.find(item=>item.clipId===m.clipId&&item.actionIndex===actionIndex):undefined;if(suggestion&&onTyping){const box=event.currentTarget.getBoundingClientRect();setTypingPopup({suggestionId:suggestion.id,clipId:m.clipId,x:Math.max(8,Math.min(box.left,window.innerWidth-282)),y:Math.max(8,Math.min(box.bottom+6,window.innerHeight-240))});setTypingRate(2);}else setTypingPopup(null);}}><Icon name="keyboard" size={14}/></button>):<span className="keyboard-empty">{hasKeyboardTrace?'No keyboard actions in this trim':'No keyboard trace in this recording'}</span>}</div>:null}
-  {words.length||showEmptyTracks?<div ref={wordLane} data-head="words" className="word-lane" onPointerMove={e=>{if(!wordDrag.current||!(e.buttons&1))return;const box=e.currentTarget.getBoundingClientRect(),at=(e.clientX-box.left)/box.width*duration;const row=wordLayout.reliable.find(item=>at>=item.startFrame&&at<item.startFrame+(wordLayout.span.get(item.id)??1));if(row&&row.id!==wordDrag.last){wordDrag.last=row.id;selectWord(row.id,false,true);}}} aria-label="Timed transcript words"><span className="word-track-label">Words{mixedWords?' · recording / voiceover':''}</span>{words.length?wordLayout.reliable.map(row=><button key={row.id} className={`timeline-word ${wordLayout.shown.has(row.id)?'':'compact'} ${selectedWordIds.includes(row.id)?'selected':''} ${cleanupIds.has(row.id)?'filler':''} ${frame>=row.startFrame&&frame<row.endFrame?'current':''}`} style={{left:`${row.startFrame/duration*100}%`,width:`${(wordLayout.span.get(row.id)??row.endFrame-row.startFrame)/duration*100}%`,top:mixedWords&&row.sourceKind==='voiceover'?40:14}} disabled={disabled} aria-pressed={selectedWordIds.includes(row.id)} aria-label={`Select word ${row.text} at ${secondsLabel(row.startFrame/fps)}`} title={`${project.captionCorrections[row.wordId]??row.text} · ${secondsLabel(row.startFrame/fps)}${cleanupIds.has(row.id)?' · filler or repeat: Clean up removes it':''} · drag across words to select · Delete removes`}
+  {words.length||showEmptyTracks?<div ref={wordLane} data-head="words" className={`word-lane${mixedWords?' is-mixed':''}`} onPointerMove={e=>{if(!wordDrag.current||!(e.buttons&1))return;const box=e.currentTarget.getBoundingClientRect(),at=(e.clientX-box.left)/box.width*duration;const row=wordLayout.reliable.find(item=>at>=item.startFrame&&at<item.startFrame+(wordLayout.span.get(item.id)??1));if(row&&row.id!==wordDrag.last){wordDrag.last=row.id;selectWord(row.id,false,true);}}} aria-label="Timed transcript words"><span className="sr-only">Words{mixedWords?', the recording’s and the voiceover’s':''}</span>{words.length?wordLayout.reliable.map(row=><button key={row.id} className={`timeline-word ${wordLayout.shown.has(row.id)?'':'compact'} ${selectedWordIds.includes(row.id)?'selected':''} ${cleanupIds.has(row.id)?'filler':''} ${frame>=row.startFrame&&frame<row.endFrame?'current':''}`} style={{left:`${row.startFrame/duration*100}%`,width:`${(wordLayout.span.get(row.id)??row.endFrame-row.startFrame)/duration*100}%`,top:mixedWords&&row.sourceKind==='voiceover'?32:6}} disabled={disabled} aria-pressed={selectedWordIds.includes(row.id)} aria-label={`Select word ${row.text} at ${secondsLabel(row.startFrame/fps)}`} title={`${project.captionCorrections[row.wordId]??row.text} · ${secondsLabel(row.startFrame/fps)}${cleanupIds.has(row.id)?' · filler or repeat: Clean up removes it':''} · drag across words to select · Delete removes`}
     onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();wordDrag.current=true;wordDrag.last=row.id;selectWord(row.id,e.metaKey||e.ctrlKey,e.shiftKey);}}
-    onClick={e=>{if(e.detail===0)selectWord(row.id,e.metaKey||e.ctrlKey,e.shiftKey);}}>{project.captionCorrections[row.wordId]??row.text}</button>):<span className="word-track-empty">Open Transcript to transcribe a recording and edit its words here</span>}{points.map(group=>{const row=group[0]!;return <button key={row.id} className={`timeline-word-point ${group.some(w=>selectedWordIds.includes(w.id))?'selected':''}`} style={{left:`${row.startFrame/duration*100}%`,top:mixedWords&&row.sourceKind==='voiceover'?43:16}} disabled={disabled} aria-pressed={group.some(w=>selectedWordIds.includes(w.id))} aria-label={`Timing incomplete: ${group.map(w=>w.text).join(' ')}; seek only, no word cut`} title={`${group.map(w=>w.text).join(' ')} · reported anchor ${secondsLabel(row.startFrame/fps)} · Timing incomplete; retranscribe before cutting`} onClick={e=>selectWord(row.id,e.metaKey||e.ctrlKey,e.shiftKey)}>?</button>;})}</div>:null}
+    onClick={e=>{if(e.detail===0)selectWord(row.id,e.metaKey||e.ctrlKey,e.shiftKey);}}>{project.captionCorrections[row.wordId]??row.text}</button>):<span className="word-track-empty">Read the words of a recording in Settings, Words, and they stand here</span>}{points.map(group=>{const row=group[0]!;return <button key={row.id} className={`timeline-word-point ${group.some(w=>selectedWordIds.includes(w.id))?'selected':''}`} style={{left:`${row.startFrame/duration*100}%`,top:mixedWords&&row.sourceKind==='voiceover'?34:8}} disabled={disabled} aria-pressed={group.some(w=>selectedWordIds.includes(w.id))} aria-label={`Timing incomplete: ${group.map(w=>w.text).join(' ')}; seek only, no word cut`} title={`${group.map(w=>w.text).join(' ')} · reported anchor ${secondsLabel(row.startFrame/fps)} · Timing incomplete; retranscribe before cutting`} onClick={e=>selectWord(row.id,e.metaKey||e.ctrlKey,e.shiftKey)}>?</button>;})}</div>:null}
   <div data-head="audio" className={`clip-lane${storyUi?.op==='move'?' reordering':''}`} title="The main edit: trim or delete here and the screen, slides, camera and voice are cut together"><span className="sr-only">Video clips</span>{automationView&&changeProject&&audioParam!=='off'?<span className="lane-automation" onPointerDown={event=>event.stopPropagation()}><AutomationOverlay info={paramInfo('volume')} points={lanePoints(project,'volume')} setPoints={points=>changeProject(p=>setLanePoints(p,'volume',points))} tool={tool} tone={paramTone.volume} duration={duration} disabled={disabled} beginEdit={beginEdit} endEdit={endEdit} seek={seek}/></span>:null}{schedule.map(s => {const {clip,asset,durationFrames}=s;const waveform=asset.waveform?.slice(Math.floor(clip.trimStartSourceFrame / asset.sourceFrames! * asset.waveform.length),Math.ceil(clip.trimEndSourceFrame / asset.sourceFrames! * asset.waveform.length));const moving=storyUi?.op==='move'&&gesture.current?.kind==='story'&&gesture.current.ids.includes(clip.id);
     const trimTool=(spaceHeld?'hand':editTool)==='trim';
     return <div key={clip.id} data-clip={clip.id} className={`clip-block ${!selectedWordIds.length&&selectedIds.includes(clip.id)?'active':''}${moving?' drop-slot':''}`} style={{left:`${s.startFrame / duration * 100}%`,width:`${durationFrames / duration * 100}%`}}>
-    <button className="clip-select" onPointerDown={e=>startStory(e,s,'body')} {...pointerHandlers} onClick={e=>{if(suppressClick.current){suppressClick.current=false;return;}selectClip(clip.id,e.metaKey||e.ctrlKey||e.shiftKey);}} onDoubleClick={()=>seek(s.startFrame)} aria-label={`Select clip ${asset.name}`} aria-pressed={selectedIds.includes(clip.id)} title={trimTool?'Drag to slip: other footage in the same place · ⌥-drag to slide it between its neighbours':'Click to select · drag to move it; the other clips close up around it'}><span className="clip-title">{asset.name}</span><span className="clip-duration">{secondsLabel(durationFrames/fps)} · {clip.playbackRate}×</span></button>{clip.transitionIn?<span className={`clip-transition ${clip.transitionIn.kind}`} title={`${clip.transitionIn.kind==='dissolve'?'Dissolve':clip.transitionIn.kind==='dip-black'?'Dip to black':'Dip to white'} · ${clip.transitionIn.seconds.toFixed(2)} s`} aria-label="Transition in"/>:null}{clip.transitionOut?<span className={`clip-transition out ${clip.transitionOut.kind}`} title={`Fade out · ${clip.transitionOut.seconds.toFixed(2)} s`} aria-label="Fade out"/>:null}{waveform?.length?<Waveform values={waveform}/>:null}
+    <button className="clip-select" onPointerDown={e=>startStory(e,s,'body')} {...pointerHandlers} onClick={e=>{if(suppressClick.current){suppressClick.current=false;return;}selectClip(clip.id,e.metaKey||e.ctrlKey||e.shiftKey);}} onDoubleClick={()=>seek(s.startFrame)} aria-label={`Select clip ${asset.name}`} aria-pressed={selectedIds.includes(clip.id)} title={trimTool?'Drag to slip: other footage in the same place · ⌥-drag to slide it between its neighbours':'Click to select · drag to move it; the other clips close up around it'}><ClipPictures shot={s} count={Math.max(1,Math.min(6,Math.round(durationFrames/duration*rulerWidth/86)))}/><span className="clip-duration">{(durationFrames/fps).toFixed(1)} s{clip.playbackRate!==1?`, ${clip.playbackRate}×`:''}</span></button>{clip.transitionIn?<span className={`clip-transition ${clip.transitionIn.kind}`} title={`${clip.transitionIn.kind==='dissolve'?'Dissolve':clip.transitionIn.kind==='dip-black'?'Dip to black':'Dip to white'} · ${clip.transitionIn.seconds.toFixed(2)} s`} aria-label="Transition in"/>:null}{clip.transitionOut?<span className={`clip-transition out ${clip.transitionOut.kind}`} title={`Fade out · ${clip.transitionOut.seconds.toFixed(2)} s`} aria-label="Fade out"/>:null}{waveform?.length?<Waveform values={waveform}/>:null}
     {(['start','end'] as const).map(mode=><button key={mode} className={`trim-handle clip-trim ${mode}`} disabled={disabled} aria-label={`Trim clip ${asset.name} ${mode}`} title={trimTool?`Drag to roll the edit: this clip and its neighbour change together, the film keeps its length · Arrow keys ripple`:`Drag to trim ${mode}; the clips after follow · Arrow keys adjust`} onPointerDown={e=>startStory(e,s,mode)} {...pointerHandlers} onClick={e=>e.stopPropagation()} onKeyDown={e=>nudge(e,s,mode)}/>)}
   </div>;})}{storyUi?.ghost?<div className="clip-ghost" aria-hidden="true" style={{left:`${storyUi.ghost.left/duration*100}%`,width:`${storyUi.ghost.width/duration*100}%`}}><span className="clip-title">{storyUi.ghost.label}</span></div>:null}{storyUi?<span className="tl-edit-readout" role="status" style={{left:`clamp(40px,${Math.min(storyUi.at,duration)/duration*100}%,calc(100% - 40px))`}}>{storyUi.text}</span>:null}</div>
   {changeProject&&layoutSources.length>1?<LayoutLane project={project} duration={duration} disabled={disabled} change={changeProject} beginEdit={beginEdit} endEdit={endEdit} seek={seek} notify={notify}
@@ -471,7 +452,7 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
   {setShot?<ShotLanes project={project} schedule={schedule} duration={duration} disabled={disabled} setShot={setShot} seek={seek} selectedIds={selectedWordIds.length?[]:selectedIds} selectClip={selectClip} overlay={automationView&&changeProject&&pictureParam!=='off'?<AutomationOverlay info={paramInfo(pictureParam)} points={lanePoints(project,pictureParam)} setPoints={points=>changeProject(p=>setLanePoints(p,pictureParam,points))} tool={tool} tone={paramTone[pictureParam]} duration={duration} disabled={disabled} beginEdit={beginEdit} endEdit={endEdit} seek={seek}/>:null}/>:null}
   {changeProject&&selectLayer?<LayerLanes project={project} duration={duration} disabled={disabled} selectedLayerId={selectedLayerId} selectLayer={selectLayer} change={changeProject} beginEdit={beginEdit} endEdit={endEdit} seek={seek} automationView={!!automationView} params={trackParams} tool={tool} selection={selectedItems} pick={selectItems?pick:undefined} snap={snapper}/>:null}
   {hasZooms||showEmptyTracks?<div data-head="clipzoom" className="zoom-lane"><span className="sr-only">Zoom segments</span>{schedule.flatMap(s => s.clip.zooms.map(z=><div key={`${s.clip.id}-${z.id}`} className={`zoom-block ${selectedZoom===z.id&&selectedIds.includes(s.clip.id)?'active':''}`} style={{left:`${(s.startFrame+z.startClipFrame)/duration*100}%`,width:`${(z.endClipFrame-z.startClipFrame)/duration*100}%`}}>
-    <button className="zoom-move" disabled={disabled} aria-label={`Move zoom ${z.scale.toFixed(1)} times`} aria-pressed={selectedZoom===z.id&&selectedIds.includes(s.clip.id)} title="Drag to move zoom · Arrow keys adjust" onPointerDown={e=>start(e,s,'move',z)} {...pointerHandlers} onClick={()=>selectZoom(s.clip.id,z.id)} onKeyDown={e=>nudge(e,s,'move',z)}><span className="zoom-title">Zoom</span><span className="zoom-value"><Icon name="zoom" size={12}/>{z.scale.toFixed(1)}×</span></button>
+    <button className="zoom-move" disabled={disabled} aria-label={`Move zoom ${z.scale.toFixed(1)} times`} aria-pressed={selectedZoom===z.id&&selectedIds.includes(s.clip.id)} title="Drag to move zoom · Arrow keys adjust" onPointerDown={e=>start(e,s,'move',z)} {...pointerHandlers} onClick={()=>selectZoom(s.clip.id,z.id)} onKeyDown={e=>nudge(e,s,'move',z)}><span className="zoom-value">{z.scale.toFixed(1)}×</span></button>
     {(['start','end'] as const).map(mode=><button key={mode} className={`trim-handle zoom-trim ${mode}`} disabled={disabled} aria-label={`Trim zoom ${z.scale.toFixed(1)} times ${mode}`} title={`Drag to trim ${mode} · Arrow keys adjust`} onPointerDown={e=>start(e,s,mode,z)} {...pointerHandlers} onClick={e=>{e.stopPropagation();selectZoom(s.clip.id,z.id);}} onKeyDown={e=>nudge(e,s,mode,z)}/>)}
   </div>))}</div>:null}
 
@@ -487,10 +468,10 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
 type EditTool='select'|'trim'|'hand'|'blade'|'zoom';
 const editTools:{id:EditTool;label:string;keys:string;help:string}[]=[
   {id:'select',label:'Select',keys:'A or V',help:'click to select · drag a clip to move it, the others close up · drag a clip edge to trim, the clips after follow · Shift-click a range · ⌘-click to add or remove · drag empty space to marquee · ⌘A selects all, Esc clears'},
-  {id:'trim',label:'Trim',keys:'T',help:'drag where two clips meet to roll the edit · drag a clip to slip its footage · ⌥-drag to slide it between its neighbours'},
-  {id:'hand',label:'Hand',keys:'H',help:'drag to scroll the timeline · or hold Space over it'},
-  {id:'blade',label:'Blade',keys:'B or C',help:'click a sound, layer or clip to cut it there, or the ruler to cut every track there · ⌘B cuts at the playhead, ⇧⌘B cuts everything there'},
-  {id:'zoom',label:'Zoom',keys:'Z',help:'click to zoom in, ⌥-click to zoom out · ⌘+ / ⌘− and ⌘-scroll too'}];
+  {id:'trim',label:'Trim where two clips meet',keys:'T',help:'drag where two clips meet to roll the edit · drag a clip to slip its footage · ⌥-drag to slide it between its neighbours'},
+  {id:'hand',label:'Move the view',keys:'H',help:'drag to scroll the timeline · or hold Space over it'},
+  {id:'blade',label:'Cut',keys:'B or C',help:'click a sound, layer or clip to cut it there, or the ruler to cut every track there · ⌘B cuts at the playhead, ⇧⌘B cuts everything there'},
+  {id:'zoom',label:'Look closer',keys:'Z',help:'click to zoom in, ⌥-click to zoom out · ⌘+ / ⌘− and ⌘-scroll too'}];
 /** The edit tool palette's icons. */
 function EditToolIcon({tool}:{tool:EditTool|'snap'}){
   return <Icon name={({select:'select',trim:'trim',hand:'hand',blade:'blade',zoom:'zoom',snap:'snap'} as const)[tool]}/>;
@@ -507,33 +488,19 @@ function LivePlayhead({ frame, duration }: { frame: number; duration: number }) 
   return <div className="playhead" style={{ left: `${shown / duration * 100}%` }} />;
 }
 
-/**
- * A row of the timeline's menus, as Logic Pro's (macOS's own menus; Liam, 11-24: "I don't love these dropdowns
- * they're hard to read make it the same as logic pro does"): one short line, a column for its check, a shortcut
- * or a note at the end; what it does is its tooltip, not a second line.
- */
-function MenuRow({label,help,onSelect,disabled,checked,role='menuitem',end}:{label:string;help?:string;onSelect:()=>void;disabled?:boolean;checked?:boolean;role?:'menuitem'|'menuitemcheckbox'|'menuitemradio';end?:string}){
-  return <button type="button" role={role} aria-checked={role==='menuitem'?undefined:!!checked} disabled={disabled} title={help} onClick={onSelect} className="tl-row">
-    <span className="tl-row-check" aria-hidden="true">{checked?<Icon name="check" size={12}/>:null}</span>
-    <span className="tl-row-label">{label}</span>
-    {end?<span className="tl-row-end">{end}</span>:null}
-  </button>;
+/** A check in the Check menu: its name and what it looks for. */
+function CheckRow({label,help,run}:{label:string;help:string;run:()=>void}){
+  return <DropdownMenuItem onSelect={run} className="flex-col items-start gap-0"><span>{label}</span><span className="text-[12px] text-muted-foreground">{help}</span></DropdownMenuItem>;
 }
+/** The 13 things that can stand on top of the picture, in the menu's order and words. */
+const topThings:[Exclude<LayerKind,'text'>,string][]=[['notification','Notification'],['card','Card'],['chips','Chips'],['icons','Icons'],['waveform','Sound wave'],['particles','Particles'],['ring','Ring'],['background','Background'],['box','Box'],['highlight','Highlight'],['arrow','Arrow'],['spotlight','Spotlight'],['blur','Blur']];
+/** The menu's words for a transition, where the engine's (which the agent reads) are the trade's. */
+const transitionWords:Partial<Record<TransitionKind,string>>={defocus:'Go out of focus','tilt-in':'Tilt in','zoom-in':'Zoom in and reveal'};
 
-/**
- * A row that opens its list beside it, as a Logic submenu: on hover, a press or the right arrow. Leaving it closes
- * the list only after a moment, as macOS does, so a diagonal move toward an item never drops it.
- */
-function SubMenu({label,open,onOpen,onClose,children}:{label:string;open:boolean;onOpen:()=>void;onClose:()=>void;children:React.ReactNode}){
-  const leaving=useRef<ReturnType<typeof setTimeout>|null>(null);
-  const stay=()=>{if(leaving.current){clearTimeout(leaving.current);leaving.current=null;}};
-  useEffect(()=>stay,[]);
-  return <div className="tl-sub-anchor" onMouseEnter={()=>{stay();onOpen();}} onMouseLeave={()=>{stay();leaving.current=setTimeout(()=>{leaving.current=null;onClose();},150);}}>
-    <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={open} className="tl-row" onClick={open?onClose:onOpen} onKeyDown={e=>{if(e.key==='ArrowRight'){e.preventDefault();onOpen();}else if(e.key==='ArrowLeft'||e.key==='Escape'){if(open){e.preventDefault();e.stopPropagation();onClose();}}}}>
-      <span className="tl-row-check" aria-hidden="true"/>
-      <span className="tl-row-label">{label}</span>
-      <span className="tl-row-end" aria-hidden="true"><Icon name="chevronRight" size={12}/></span>
-    </button>
-    {open?<div className="tl-menu-list tl-mac tl-sub" role="menu" aria-label={label}>{children}</div>:null}
-  </div>;
-}
+/** A clip on the timeline as its own pictures, one about every 86 px. */
+const ClipPictures=React.memo(function ClipPictures({shot,count}:{shot:ScheduledClip;count:number}){
+  const {clip,asset}=shot;if(asset.kind!=='video'||!asset.sourceFps)return null;
+  const from=clip.trimStartSourceFrame/asset.sourceFps,length=(clip.trimEndSourceFrame-clip.trimStartSourceFrame)/asset.sourceFps;
+  return <span className="tl-pictures" aria-hidden="true">{Array.from({length:count},(_,i)=><ClipPicture key={i} file={asset.file} time={from+length*(i+.5)/count}/>)}</span>;
+},(a,b)=>a.count===b.count&&a.shot.asset===b.shot.asset&&a.shot.clip.trimStartSourceFrame===b.shot.clip.trimStartSourceFrame&&a.shot.clip.trimEndSourceFrame===b.shot.clip.trimEndSourceFrame);
+function ClipPicture({file,time}:{file:string;time:number}){return <span className="sx-pic"><canvas ref={useFramePicture(file,time)}/></span>;}

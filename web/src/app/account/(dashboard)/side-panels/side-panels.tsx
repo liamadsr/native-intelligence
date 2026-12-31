@@ -139,6 +139,7 @@ import {
   type SidePanelState,
   type SidePanelView,
 } from './side-panel-store'
+import { setPageSettingsHost } from './page-settings-host'
 import {
   CHANGES_PANEL_WIDTH_PX,
   CHAT_CONTENT_MAX_PX,
@@ -381,6 +382,7 @@ const VIEW_TOGGLE_SELECTOR: Record<SidePanelView, string> = {
   panel: '[data-side-panel-toggle]',
   forYou: '[data-for-you-panel-toggle]',
   recent: '[data-side-tab][tabindex="0"]',
+  page: '[data-side-tab][tabindex="0"]',
 }
 
 /** The open view off, and the focus back on its button (Esc in it). */
@@ -402,6 +404,12 @@ export function closeSideView(): void {
 function RecentSlot({ shown }: { shown: boolean }) {
   const ref = useCallback((el: HTMLDivElement | null) => setNavSlot('home', el), [])
   return <div ref={ref} id={SIDE_TAB_PANEL_ID} role="tabpanel" aria-label="Recent and incoming" data-nav-slot="home" hidden={!shown} inert={!shown} className="pointer-events-auto min-h-0 flex-1" />
+}
+
+/** Where the page in front draws its settings (page-settings.tsx). */
+function PageSettingsSlot({ shown }: { shown: boolean }) {
+  const ref = useCallback((el: HTMLDivElement | null) => setPageSettingsHost(el), [])
+  return <div ref={ref} data-page-settings-host="" hidden={!shown} inert={!shown} className="pointer-events-auto flex min-h-0 flex-1 flex-col" />
 }
 
 /**
@@ -446,6 +454,7 @@ export function RightSidePanel({ mode: planned }: { mode: PanelMode }) {
   const width = rightPanelWidthCss(state)
   const sectionsOn = open && onAgent && agentView === 'panel'
   const recentOn = open && shown === 'recent'
+  const pageOn = open && shown === 'page'
   const forYouOn = open && onAgent && agentView === 'forYou' && hasForYou
   // Each view mounted on its first showing, then kept.
   const [seen, setSeen] = useState({ panel: sectionsOn, forYou: forYouOn })
@@ -518,6 +527,8 @@ export function RightSidePanel({ mode: planned }: { mode: PanelMode }) {
         </div>
       )}
       {column && <RecentSlot shown={recentOn} />}
+      {/* The settings of what is picked on the page beside it (page-settings.tsx), over the chat until closed. */}
+      <PageSettingsSlot shown={pageOn} />
       {/* For you: its cards fill the panel's box, down to its bottom (then they scroll). */}
       {seen.forYou && shared && (
         <div data-side-panel-for-you="" hidden={!forYouOn} inert={!forYouOn} className="pointer-events-none relative min-h-0 flex-1">

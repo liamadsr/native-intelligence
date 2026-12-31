@@ -74,8 +74,9 @@ describe('the editor’s note for the agent', () => {
     expect(note).toEqual({ v: { id: VIDEO, title: 'Hello Studio' }, page: 'storyboard', sel: [{ k: 'beat', id: 'beat-1', label: 'The hook', from: 0, to: 2 }] });
   });
 
-  it('the overview and the cast: the video and the page alone', () => {
-    expect(editorChatNote(state({ page: 'overview' }))).toEqual({ v: { id: VIDEO, title: 'Hello Studio' }, page: 'overview' });
+  it('the overview: the playhead and the clip picked there, as on the timeline; the cast: the video and the page alone', () => {
+    const { page: _edit, ...edit } = editorChatNote(state({ page: 'edit' }))!, { page: _overview, ...overview } = editorChatNote(state({ page: 'overview' }))!;
+    expect(overview).toEqual(edit);
     expect(editorChatNote(state({ page: 'cast', selectedBeatIds: ['beat-1'] }))).toEqual({ v: { id: VIDEO, title: 'Hello Studio' }, page: 'cast' });
   });
 

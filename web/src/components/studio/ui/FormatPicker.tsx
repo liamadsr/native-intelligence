@@ -1,28 +1,36 @@
-import { studioKeys } from '../studio-env';
 import React from 'react';
-import { Icon } from './icons';
 import type { EditorProject } from '@/lib/studio/engine/contracts';
 import { exportPresets, formatPreset } from '@/lib/studio/engine/formats';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Icon } from './icons';
 import { request } from './client';
 
-// The format the preview, stills and export use: the edit's own shape, or a platform (YouTube, Shorts, TikTok, Reels,
-// Stories, feed, LinkedIn, X, square). Choosing one never rewrites the edit: it is a reframed view (see deliveredProject).
-// A narrower format measures where the person's face is once, so crops follow it; that is stored with the format (undoable).
-const groups: { label: string; ids: string[] }[] = [
-  { label: 'YouTube', ids: ['youtube', 'youtube-shorts'] }, { label: 'TikTok', ids: ['tiktok'] },
-  { label: 'Instagram', ids: ['instagram-reels', 'instagram-story', 'instagram-feed'] },
-  { label: 'More', ids: ['facebook-feed', 'linkedin', 'x', 'square'] },
-];
-const ratio = (w: number, h: number) => { const g = (a: number, b: number): number => b ? g(b, a % b) : a, d = g(w, h); const r = `${w / d}:${h / d}`; return r === '16:9' || r === '9:16' || r === '4:5' || r === '1:1' ? r : (w / h).toFixed(2); };
-const Shape = ({ w, h }: { w: number; h: number }) => { const s = 14 / Math.max(w, h); return <span className="format-shape" style={{ width: Math.round(w * s), height: Math.round(h * s) }} aria-hidden="true" />; };
+// The video's shape, on the play bar. "See it as" is a view: the edit's own shape, or a platform (YouTube, Shorts, TikTok,
+// Reels, Stories, feed, LinkedIn, X, square); it never rewrites the edit, and the preview, stills and export all use it
+// (deliveredProject). "Make a new video in another shape" makes one of its own, reframed (POST …/formats). A narrower view
+// measures where the person's face is once, so crops follow it; that is stored with the format (undoable).
 
-export function FormatPicker({ project, change, disabled }: { project: EditorProject; change: (fn: (p: EditorProject) => EditorProject) => void; disabled?: boolean }) {
-  const [open, setOpen] = React.useState(false), [measuring, setMeasuring] = React.useState(false), [error, setError] = React.useState<string | null>(null), box = React.useRef<HTMLDivElement>(null);
-  const current = formatPreset(project.delivery?.format), w = current?.width ?? project.output.width, h = current?.height ?? project.output.height;
-  React.useEffect(() => { if (!open) return; const close = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); }, esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('pointerdown', close); studioKeys.addEventListener('keydown', esc); return () => { document.removeEventListener('pointerdown', close); studioKeys.removeEventListener('keydown', esc); }; }, [open]);
+const ratio = (w: number, h: number) => { const g = (a: number, b: number): number => b ? g(b, a % b) : a, d = g(w, h); const r = `${w / d}:${h / d}`; return r === '16:9' || r === '9:16' || r === '4:5' || r === '1:1' ? r : (w / h).toFixed(2); };
+const plain = (label: string) => label.replace(/ \(.*\)$/, '');
+type Preset = { id: string; label: string };
+
+/** Make this video again in another shape: a new video, reframed, opened when it is made (Details offers it too). */
+export function useOtherShapes({ projectId, beforeServerEdit, open, say }: { projectId: string; beforeServerEdit: () => Promise<boolean>; open: (id: string) => void; say: (text: string, error?: boolean) => void }) {
+  const [presets, setPresets] = React.useState<Preset[]>([]), [making, setMaking] = React.useState<string | null>(null);
+  React.useEffect(() => { let alive = true; void request<{ presets: Preset[] }>('/api/account/studio/formats').then(r => { if (alive) setPresets(r.presets ?? []); }).catch(() => undefined); return () => { alive = false; }; }, []);
+  const make = async (preset: string) => { if (making || !await beforeServerEdit()) return; setMaking(preset);
+    try { const out = await request<{ projectId: string; warnings: string[] }>(`/api/account/studio/projects/${encodeURIComponent(projectId)}/formats`, { preset }), notes = out.warnings.filter(w => !/check the length/.test(w));
+      say(notes.length ? `Made it. Before you post it: ${notes.join('. ')}` : 'Made it as a new video. It opens now', notes.length > 0); open(out.projectId); }
+    catch (error) { say(error instanceof Error ? error.message : String(error), true); } finally { setMaking(null); } };
+  return { presets, making, make };
+}
+export type OtherShapes = ReturnType<typeof useOtherShapes>;
+
+export function ShapeButton({ project, change, disabled, safeZones, setSafeZones, shapes }: { project: EditorProject; change: (fn: (p: EditorProject) => EditorProject) => void; disabled?: boolean; safeZones: boolean; setSafeZones: (on: boolean) => void; shapes: OtherShapes }) {
+  const [measuring, setMeasuring] = React.useState(false), [error, setError] = React.useState<string | null>(null);
+  const current = formatPreset(project.delivery?.format), w = current?.width ?? project.output.width, h = current?.height ?? project.output.height, own = ratio(project.output.width, project.output.height);
   const choose = async (format: string) => {
-    setOpen(false); setError(null);
+    setError(null);
     change(p => ({ ...p, delivery: { format, ...(p.delivery?.focus ? { focus: p.delivery.focus } : {}) } }));
     const preset = formatPreset(format);
     if (!preset || Object.keys(project.delivery?.focus ?? {}).length || preset.width / preset.height >= project.output.width / project.output.height - 0.01) return;
@@ -32,19 +40,22 @@ export function FormatPicker({ project, change, disabled }: { project: EditorPro
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setMeasuring(false); }
   };
-  const item = (id: string, label: string, pw: number, ph: number) => <button key={id} role="menuitemradio" aria-checked={(project.delivery?.format ?? 'original') === id || (!current && id === 'original')} className="format-item" onClick={() => void choose(id)}>
-    <Shape w={pw} h={ph} /><span className="format-name">{label}</span><span className="format-meta">{ratio(pw, ph)} · {pw}×{ph}</span></button>;
-  return <div className="format-picker" ref={box}>
-    <button className="format-button" disabled={disabled} aria-haspopup="menu" aria-expanded={open} title="Format: the shape the preview and export use" onClick={() => setOpen(!open)}>
-      <Shape w={w} h={h} /><span>{current ? current.label.replace(/ \(.*\)$/, '') : 'Original'}</span><span className="format-meta">{ratio(w, h)}</span>{measuring ? <span className="format-busy">Finding faces…</span> : null}<Icon name="chevron" size={14}/></button>
-    {error ? <span className="format-error" title={error}>No faces found: crops stay centered</span> : null}
-    {open ? <div className="format-menu" role="menu" aria-label="Format">
-      {item('original', `Original`, project.output.width, project.output.height)}
-      {groups.map(g => <React.Fragment key={g.label}><div className="format-group">{g.label}</div>
-        {g.ids.map(id => { const p = exportPresets.find(x => x.id === id); return p ? item(p.id, p.label.replace(/ \(.*\)$/, ''), p.width, p.height) : null; })}</React.Fragment>)}
-      <p className="format-note">Switching never changes your edit: cameras and footage follow the face, screens follow the pointer, text moves inside each app's safe area.</p>
-    </div> : null}
-  </div>;
+  const row = (label: string, pw: number, ph: number) => <><span>{label}</span><span className="ml-auto pl-6 text-xs tabular-nums text-muted-foreground">{ratio(pw, ph)}, {pw} × {ph}</span></>;
+  return <span className="sx-shapes">
+    {measuring ? <span className="sx-s" role="status">Finding faces…</span> : error ? <span className="sx-s" title={error}>No faces found, so it stays centered</span> : null}
+    {current ? <button type="button" className="sx-b is-sm is-quiet" disabled={disabled} onClick={() => void choose('original')}>Back to {own}</button> : null}
+    <DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="sx-b is-sm is-quiet" disabled={disabled} aria-label={`Shape: ${current ? `${plain(current.label)}, ` : ''}${ratio(w, h)}`} data-studio-shape=""><Icon name="shape" />{current ? plain(current.label) : ratio(w, h)}<Icon name="chevron" /></button></DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-72">
+        <DropdownMenuLabel>See it as</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={current?.id ?? 'original'} onValueChange={v => void choose(v)}>
+          <DropdownMenuRadioItem value="original">{row('As it is', project.output.width, project.output.height)}</DropdownMenuRadioItem>
+          {exportPresets.map(p => <DropdownMenuRadioItem key={p.id} value={p.id}>{row(plain(p.label), p.width, p.height)}</DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+        {current ? <><DropdownMenuSeparator /><DropdownMenuCheckboxItem checked={safeZones} onCheckedChange={on => setSafeZones(on === true)}>Shade where {plain(current.label)} puts its buttons</DropdownMenuCheckboxItem></> : null}
+        {shapes.presets.length ? <><DropdownMenuSeparator /><DropdownMenuSub><DropdownMenuSubTrigger disabled={!!shapes.making}>{shapes.making ? 'Making it…' : 'Make a new video in another shape'}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>{shapes.presets.map(p => <DropdownMenuItem key={p.id} onSelect={() => void shapes.make(p.id)}>{p.label}</DropdownMenuItem>)}</DropdownMenuSubContent></DropdownMenuSub></> : null}
+      </DropdownMenuContent></DropdownMenu>
+  </span>;
 }
 
 /** Where the platform draws its own buttons and captions, shaded over the preview (toggle). */
