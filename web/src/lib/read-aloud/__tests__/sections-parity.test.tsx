@@ -55,6 +55,12 @@ const schema = getSchema([
 const LONG = 'The team agreed to ship the beta on Friday, after the last round of fixes lands and support has read the release notes twice.'
 
 const FIXTURES: Record<string, string> = {
+  'to-dos': [
+    '## Before Friday',
+    `${LONG}`,
+    '- [ ] Send the price list\n- [x] Pick the photos\n  - [ ] Ask the roastery',
+    '- [ ] One\n\n- [x] Two',
+  ].join('\n\n'),
   'headings and lead-ins': [
     'Intro before the plan.',
     '# Launch',

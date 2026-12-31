@@ -1002,12 +1002,12 @@ describe('relay: messages and stops', () => {
       setup: (x) => {
         workerClaim('codex')(x)
         x.state.workers = []
-        x.bridge.start.mockResolvedValueOnce({ ok: false, unavailable: false, error: 'Codex isn’t switched on on this Mac (Local Agents → Coding Agents)' } as never)
+        x.bridge.start.mockResolvedValueOnce({ ok: false, unavailable: false, error: 'agents are turned off on this Mac (turn them on from the Native Intelligence icon in the menu bar)' } as never)
       },
     })
     expect(startArgs(notOffered)).toMatchObject({ worker: 'codex' })
     expect(notOffered.bridge.start).toHaveBeenCalledTimes(1)
-    expect(notOffered.server.posts('/state')[0].body).toEqual({ runId: 'claim-1', status: 'failed', error: 'Codex isn’t switched on on this Mac (Local Agents → Coding Agents)' })
+    expect(notOffered.server.posts('/state')[0].body).toEqual({ runId: 'claim-1', status: 'failed', error: 'agents are turned off on this Mac (turn them on from the Native Intelligence icon in the menu bar)' })
     // A desktop too old to list coding agents would ignore `worker` and run ours: failed instead, nothing started.
     const older = await boot({ setup: workerClaim('claude-code') })
     expect(older.bridge.start).not.toHaveBeenCalled()

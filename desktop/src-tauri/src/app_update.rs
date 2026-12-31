@@ -152,6 +152,15 @@ struct Staged {
 #[cfg(windows)]
 static STAGED: std::sync::Mutex<Option<Staged>> = std::sync::Mutex::new(None);
 
+/// An update is installed (Windows: staged) and only waits for the restart.
+/// The menu bar's "Check for Updates" reads "Restart to Update" then.
+static READY: AtomicBool = AtomicBool::new(false);
+
+/// Whether a restart is all the update needs.
+pub(crate) fn ready() -> bool {
+    READY.load(Ordering::SeqCst)
+}
+
 /// Download, verify and install the newer build, if it is still `expected`
 /// (the version the person was shown). Returns the installed version; the
 /// person restarts to apply it ([`app_update_apply`]). On Windows "installed"
@@ -207,6 +216,8 @@ pub async fn app_update_install(app: AppHandle, expected: String) -> Result<Stri
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     let _ = (bytes, current);
+    READY.store(true, Ordering::SeqCst);
+    crate::tray::redraw();
     Ok(version)
 }
 

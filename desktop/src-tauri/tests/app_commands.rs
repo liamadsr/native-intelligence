@@ -249,12 +249,15 @@ fn local_agent_command_sources(dir: &Path) -> String {
 
 /// The model this Mac's local agents use is native only, like the off switch
 /// (teammate-agent L4): no command sets it (`local_agent_status` only says
-/// whether the model is local). Outside workers.rs only the tray's menu sets
-/// it, and nothing builds the actor's L4 messages or reads the L4 view by
-/// hand. There is no per-agent yes in the tray any more (2026-12-09): no
-/// file has one to call.
+/// whether the model is local). It is changed by asking
+/// (`local_models_request_change`) and a yes in the native confirm, all inside
+/// workers.rs: since the menu bar's model menu went, no other file sets it,
+/// builds the actor's L4 messages or reads its state by hand. There is no
+/// per-agent yes in the menu bar any more (2026-12-09): no file has one to
+/// call. Turning agents off or on is the native menus' alone (tray.rs, which
+/// hears the app's own menu too).
 #[test]
-fn the_local_agent_model_and_workers_are_set_from_the_tray_only() {
+fn the_local_agent_model_and_workers_are_never_set_from_outside_and_the_switch_only_natively() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let workers = read_source(dir.join("src/local_agent/workers.rs")).unwrap();
     assert!(!workers.contains("#[tauri::command]"), "workers.rs defines no command");
@@ -269,7 +272,7 @@ fn the_local_agent_model_and_workers_are_set_from_the_tray_only() {
                 let src = read_source(&p).unwrap();
                 // `/` on every platform (Windows displays `\\`).
                 let file = p.strip_prefix(dir).unwrap().display().to_string().replace('\\', "/");
-                for needle in [".set_model(", ".allow_worker(", "Cmd::Set {", "Cmd::Allow {", "Cmd::SetupBegin", "Cmd::BackgroundAnswer", ".models("] {
+                for needle in [".set_model(", ".allow_worker(", "Cmd::Set {", "Cmd::Allow {", "Cmd::SetupBegin", "Cmd::BackgroundAnswer", ".models(", ".set_off("] {
                     if src.contains(needle) {
                         found.insert((file.clone(), needle));
                     }
@@ -278,7 +281,9 @@ fn the_local_agent_model_and_workers_are_set_from_the_tray_only() {
         }
     }
     let tray = |n| ("src/tray.rs".to_string(), n);
-    assert_eq!(found, BTreeSet::from([tray(".set_model(")]));
+    // The actor's own method, and its tests.
+    found.retain(|(f, n)| !(*n == ".set_off(" && f.starts_with("src/local_agent/")));
+    assert_eq!(found, BTreeSet::from([tray(".set_off(")]));
     assert!(!workers.contains("fn allow_worker("), "no per-agent yes to set");
 }
 

@@ -7,7 +7,7 @@
 //!   - `core:menu` / `core:tray` (inside `core:default`): the tray's
 //!     `on_menu_event` is a GLOBAL listener, so a menu the web built with a
 //!     native-only tray item's id (the coding-agent opt-in, the model, the
-//!     Local Agents switch) acted as that tray item on one click;
+//!     switch that turns agents off) acted as that tray item on one click;
 //!   - `updater:*`: the web could call `check({ allowDowngrades: true })` and
 //!     reinstall any older signed build;
 //!   - `https://*.dial8.ai/*`: any subdomain (a dangling CNAME, a third-party

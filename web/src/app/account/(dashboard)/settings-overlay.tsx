@@ -363,6 +363,9 @@ export function SettingsOverlayProvider({ children }: { children: ReactNode }) {
         if (openMovedSettingsPage(match[1] || '', 'desktop')) return
         setSubPath(normalizeSettingsSubPath(match[1] || ''))
         setIsOpen(true)
+      } else {
+        // A meeting or an agent opened from the menu bar: it is under the overlay.
+        setIsOpen(false)
       }
     })
   }, [])

@@ -34,10 +34,10 @@ const flush = () => act(async () => {
   for (let i = 0; i < 6; i++) await Promise.resolve()
 })
 
-async function mount(list: unknown[], routes: FakeRoute[] = []) {
+async function mount(list: unknown[], routes: FakeRoute[] = [], desktop: Record<string, unknown> = {}) {
   const f = fakeFetch({ list }, routes)
   vi.stubGlobal('fetch', f.fn)
-  configureEnvironment({ fetch: f.fn as never, isDesktop: () => false })
+  configureEnvironment({ fetch: f.fn as never, isDesktop: () => false, ...desktop } as never)
   await act(async () => root.render(h(EnvironmentsView)))
   await flush()
   return f
@@ -70,6 +70,31 @@ describe('Settings → Environments', () => {
     // Archive only for someone who can change it.
     expect(q('[data-environments-archive="env-cloud"]')).not.toBeNull()
     expect(q('[data-environments-archive="env-mine"]')).toBeNull()
+  })
+
+  it('agents turned off, on that Mac itself: says so and how to turn them on; anywhere else it is only offline', async () => {
+    const here = (off: boolean, deviceId: string) => ({
+      isDesktop: () => true,
+      status: async () => ({ available: !off, reason: null, ...(off ? { off: true } : {}), grants: [], jobs: [], workers: [] }),
+      device: async () => ({ ok: true, value: { deviceId } }),
+      refreshMirror: async () => null,
+    })
+    const row = () => q('[data-environments-row="env-mac"]')!
+    const item = mac({ online: false })
+    await mount([item], [], here(true, item.deviceId))
+    expect(row().querySelector('[data-environments-off]')!.textContent).toBe(
+      'Agents are turned off on this Mac. Turn them on from the Native Intelligence icon in the menu bar.',
+    )
+    expect(row().textContent).not.toContain('Offline')
+    // Another computer's page, and a Mac with agents on.
+    for (const [off, id] of [[true, 'another-device'], [false, item.deviceId]] as const) {
+      act(() => root.unmount())
+      root = createRoot(container)
+      resetEnvironmentStore()
+      await mount([item], [], here(off, id))
+      expect(row().querySelector('[data-environments-off]')).toBeNull()
+      expect(row().textContent).toContain('Offline')
+    }
   })
 
   it('no Mac: no Macs section; no cloud: the way to make one', async () => {

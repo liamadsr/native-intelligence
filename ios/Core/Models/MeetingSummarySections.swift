@@ -177,4 +177,10 @@ struct MeetingSummarySections {
             return nil
         }.filter { !$0.isEmpty }
     }
+
+    /// A section's item that is a to-do (`[ ] Words`, `[x] Words`), or nil for a plain one.
+    static func todo(in item: String) -> (isDone: Bool, words: String)? {
+        guard let match = item.firstMatch(of: /^\[([ xX])\]\s+(.+)/) else { return nil }
+        return (match.1 != " ", String(match.2))
+    }
 }

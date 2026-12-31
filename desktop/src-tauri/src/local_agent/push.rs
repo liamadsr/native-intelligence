@@ -687,7 +687,7 @@ fn ssh_agent_env() -> Vec<(&'static str, String)> {
 }
 
 /// Why a stopped push says so.
-const STOPPED: &str = "local agents were turned off on this Mac";
+const STOPPED: &str = super::workers::LOCAL_AGENTS_OFF;
 
 /// Push, then open the pull request. Never panics, never retries.
 pub async fn push_and_open(plan: PushPlan) -> PushOutcome {
