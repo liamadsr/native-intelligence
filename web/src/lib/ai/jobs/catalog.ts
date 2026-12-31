@@ -659,6 +659,20 @@ const JOBS: Record<JobKey, Omit<JobDefinition, 'key'>> = {
     autoRule: 'reviewer',
     chatgptPlanUnavailable: CHATGPT_PLAN_NO_CODING_REASON,
   },
+  customer_calls: {
+    label: "Customers' calls",
+    description: 'Reading what a caller says while your agent answers your business phone.',
+    group: 'fixed',
+    owner: 'person',
+    default: { engine: 'ours', model: SURFACE_MODELS.customer_call },
+    models: [SURFACE_MODELS.customer_call],
+    engines: ['ours'],
+    efforts: [],
+    urgency: 'now',
+    place: 'server',
+    lockedReason: FIXED_REASON,
+    chatgptPlan: 'helper',
+  },
   coding_precheck: {
     label: 'Coding pre-check',
     description: 'A quick check that a task is clear enough to build, before a coding run starts.',
@@ -851,6 +865,7 @@ export const SURFACE_JOB: Record<ModelSurface, JobKey> = {
   work_agent: 'helpers',
   knowledge: 'knowledge',
   drafting: 'drafts',
+  customer_call: 'customer_calls',
   document_ingest: 'document_reading',
   coding_runs: 'cloud_coding',
 }
@@ -885,6 +900,8 @@ export const UTILITY_KIND_JOB: Record<UtilityKind, JobKey> = {
   // Leads: reading a new mail or a call's alert, and the reply written for a caller.
   lead_intake: 'drafts',
   lead_reply: 'drafts',
+  // A customer's phone call to the business: what they say about the job.
+  customer_call: 'customer_calls',
   // Mail's lanes: what each new email wants, and which lane it fits.
   mail_sort: 'drafts',
   // What a reply promises, for the steps under it.

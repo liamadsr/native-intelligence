@@ -42,7 +42,7 @@ import { rescheduleWithCalendar, type CalendarAfterMove, type MoveEvent } from '
 import { cleanText } from './intake'
 import { answerReminder, getReminder, openRemindersForPhone, reminderAt, type CustomerReminder } from './reminder-store'
 import { dayAndTime, reminderZone, reportToOwner, type OwnerReportDeps } from './reminders'
-import { openSlotAt, slotLabel, type FindOpenSlotsDeps } from './slots'
+import { dayLimit, openSlotAt, slotLabel, type FindOpenSlotsDeps } from './slots'
 import { expireStaleBookings, getBooking } from './store'
 import { BOOKING_REQUEST_TTL_MS, type CustomerBooking } from './types'
 
@@ -188,7 +188,7 @@ export async function moveAppointment(
 
   // The customer picked it, so it carries their yes. The owner's calendar event follows the booking
   // (./booking-changes.ts): a calendar that refuses puts it back, or leaves it moved and the owner told.
-  const moved = await rescheduleWithCalendar(supabase, booking, slot, { nowIso, confirmedAt: nowIso, moveEvent: deps.moveEvent })
+  const moved = await rescheduleWithCalendar(supabase, booking, slot, { nowIso, confirmedAt: nowIso, moveEvent: deps.moveEvent, ...(open.rules?.dailyCap ? { day: dayLimit(slot.start, open.timeZone, open.rules) } : {}) })
   if (!moved.ok) {
     if (moved.code === 'SLOT_TAKEN') return { success: false, code: 'SLOT_TAKEN', message: 'Someone just took that time. Offer others from find_open_slots.' }
     if (moved.code === 'CHANGED') return { success: false, code: 'CHANGED', message: 'That booking just changed. Pass their new time to the owner with message_owner.' }

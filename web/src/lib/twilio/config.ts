@@ -65,6 +65,11 @@ export function twilioSmsWebhookUrl(): string {
   return twilioWebhookUrlOverride() ?? `${appOrigin()}/api/twilio/sms`
 }
 
+/** The voice webhook a business's answering number posts its calls to (src/app/api/twilio/voice/route.ts), on the SMS webhook's host. */
+export function twilioVoiceWebhookUrl(): string {
+  return new URL('/api/twilio/voice', twilioSmsWebhookUrl()).toString()
+}
+
 /** Where Twilio posts the outcome of a text sent from an agent number (src/app/api/twilio/sms/status/route.ts). */
 export function twilioStatusCallbackUrl(): string {
   return `${twilioSmsWebhookUrl()}/status`

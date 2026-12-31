@@ -44,7 +44,7 @@ describe('migration 554', () => {
     // The app writes the ends, never the range; it reads the ends.
     expect(STORE).not.toMatch(/during:/)
     expect(STORE).toContain("kind: 'hold',\n      claim_key: offer.id,")
-    expect(CLAIMS).toContain(".select('id, starts_at, ends_at, kind, offer_id, booking_id, expires_at')")
+    expect(CLAIMS).toContain(".select('id, starts_at, ends_at, kind, offer_id, booking_id, website_booking_id, expires_at')")
   })
 
   it('stores only token hashes, each unique', () => {

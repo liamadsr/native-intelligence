@@ -22,7 +22,7 @@ import { join } from 'node:path'
 /** Where the markers live (the container's /tmp; deploy.sh and entrypoint.sh name the same folder). */
 export const LIVE_CALLS_DIR = '/tmp/ni-live-calls'
 
-export type LiveCallKind = 'phone' | 'meeting'
+export type LiveCallKind = 'phone' | 'meeting' | 'customer'
 
 export interface InFlightDeps {
   dir?: string

@@ -15,6 +15,8 @@
  *     the live agent, the desktop quick ask, drafts and titles, the knowledge
  *     graph. Loops, flows and background helpers run Flash too, at the tier
  *     their run carries (src/lib/ai/model-route.ts: Think by default).
+ *   - CALL_LISTENING_MODEL for one step of a customer's phone call, where a
+ *     second of silence is heard.
  *   - STRONG_MODEL where the work needs it technically: coding runs (the
  *     coding agent runs Anthropic models) and document ingest (it sends the
  *     PDF itself, so the model must read PDFs).
@@ -29,6 +31,13 @@
 
 import { DEFAULT_MODEL, STRONG_MODEL, gatewayModelSlug } from './models'
 
+/**
+ * What a caller said on a business's phone (src/lib/customer-calls), read while
+ * they wait. Twenty played calls, 2026-12-30: this one read all of them right
+ * in 1.2 s at the median; Flash took 2.9 s and lost four.
+ */
+const CALL_LISTENING_MODEL = 'gpt-5.6-luna'
+
 export const SURFACE_MODELS = {
   live_agent: DEFAULT_MODEL,
   device_ask: DEFAULT_MODEL,
@@ -36,6 +45,7 @@ export const SURFACE_MODELS = {
   work_agent: DEFAULT_MODEL,
   knowledge: DEFAULT_MODEL,
   drafting: DEFAULT_MODEL,
+  customer_call: CALL_LISTENING_MODEL,
   document_ingest: STRONG_MODEL,
   coding_runs: STRONG_MODEL,
 } as const

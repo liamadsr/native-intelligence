@@ -123,6 +123,8 @@ expect "worker /api/inngest" "$(get /api/inngest)" 200 '[worker:3000]' '"functio
 # The live calls run in the worker (proxy/Caddyfile): their routes take POSTs only, so
 # a GET is Next's 405, from the worker. /api/calls/livekit stays on web.
 expect "worker /api/calls/live" "$(get /api/calls/live)" 405 '[worker:3000]'
+# Signed out, the app answers 401 before the route; the worker is what this checks.
+expect "worker /api/account/calls/try" "$(get /api/account/calls/try)" 401 '[worker:3000]'
 expect "worker /api/calls/meeting/status" "$(get /api/calls/meeting/status)" 405 '[worker:3000]'
 
 for name in $agents; do

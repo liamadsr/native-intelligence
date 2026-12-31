@@ -18,7 +18,7 @@
 import { CARD_RECORD_TYPES, MAIL_FOLDERS, isCardSpec, type CardRecordType, type CardSpec, type MailFolder } from './kinds'
 import { calendarRange, localIsoDate } from './calendar'
 import { CARD_PAGES } from './page-menu'
-import { PAGE_KINDS, type PagePlace } from './pages'
+import { PAGE_KINDS, isPageCardSpec, type PagePlace } from './pages'
 import type { TasksPlace } from './tasks-places'
 
 /** Asks the dashboard to open a card: `detail` is an OpenCardRequest. */
@@ -178,7 +178,8 @@ export type OpenTarget =
   | { type: 'canvas'; id: string; title?: string | null }
   /** One pull request, open in the Reviews page's panel (`id`: `owner/name#12`; docs/plans/github-reviews.md). */
   | { type: 'github_pr'; id: string; title?: string | null }
-  | { type: 'page'; slug: string }
+  /** A `/` menu's page, on one of its tabs (none: where it opens by itself). */
+  | { type: 'page'; slug: string; tab?: string | null }
 
 export interface TargetCard {
   spec: CardSpec
@@ -223,7 +224,9 @@ const RECORD_NOUN: Record<CardRecordType, string> = {
 export function cardForTarget(target: OpenTarget, now: Date = new Date()): TargetCard | null {
   if (target.type === 'page') {
     const spec = pageCard(target.slug, now)
-    return spec ? { spec } : null
+    const onTab = spec && target.tab ? { ...spec, tab: target.tab } : null
+    // A tab the page doesn't have opens the page.
+    return spec ? { spec: onTab && isPageCardSpec(onTab) ? onTab : spec } : null
   }
   if (target.type === 'bot') {
     if (!target.teammateId) return null
@@ -436,6 +439,8 @@ export function parseOpenCardRequest(detail: unknown): OpenCardRequest | null {
  * page redirects to (Liam, 11-11: Availability, its own page under Calendar).
  */
 export const PAGE_DEEP_LINK_PARAM = 'page'
+/** Beside it: one of the page's own tabs. */
+export const PAGE_DEEP_LINK_VIEW = 'view'
 
 export function pageDeepLink(slug: string): string {
   return `/account?${PAGE_DEEP_LINK_PARAM}=${encodeURIComponent(slug)}`

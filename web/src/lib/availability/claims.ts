@@ -24,12 +24,15 @@ export interface HostClaim {
   kind: 'hold' | 'booking'
   offerId: string | null
   bookingId: string | null
+  /** A time the business's website holds (migration 761). */
+  websiteBookingId?: string | null
 }
 
 /** Claims a read leaves out: an offer's own holds (while it is being picked from), a booking's own claim (while it moves). */
 export interface ClaimExceptions {
   offerId?: string
   bookingId?: string
+  websiteBookingId?: string
 }
 
 interface ClaimRow {
@@ -39,6 +42,7 @@ interface ClaimRow {
   kind: string
   offer_id: string | null
   booking_id: string | null
+  website_booking_id?: string | null
   expires_at: string | null
 }
 
@@ -58,7 +62,7 @@ export async function readHostClaims(
 ): Promise<HostClaim[]> {
   const { data, error } = await supabase
     .from('host_time_claim')
-    .select('id, starts_at, ends_at, kind, offer_id, booking_id, expires_at')
+    .select('id, starts_at, ends_at, kind, offer_id, booking_id, website_booking_id, expires_at')
     .eq('host_user_id', hostUserId)
     .lt('starts_at', range.timeMax)
     .gt('ends_at', range.timeMin)
@@ -71,7 +75,7 @@ export async function readHostClaims(
     if (row.kind !== 'hold' && row.kind !== 'booking') continue
     if (row.kind === 'hold' && !row.expires_at) continue
     if (row.expires_at && Date.parse(row.expires_at) <= now) continue
-    out.push({ id: row.id, start: row.starts_at, end: row.ends_at, kind: row.kind, offerId: row.offer_id, bookingId: row.booking_id })
+    out.push({ id: row.id, start: row.starts_at, end: row.ends_at, kind: row.kind, offerId: row.offer_id, bookingId: row.booking_id, websiteBookingId: row.website_booking_id ?? null })
   }
   return out
 }
@@ -79,7 +83,7 @@ export async function readHostClaims(
 /** The claims a read keeps, `except` left out. Pure. */
 export function claimsExcept(claims: readonly HostClaim[], except: ClaimExceptions | undefined): HostClaim[] {
   if (!except) return [...claims]
-  return claims.filter((c) => !(except.offerId && c.kind === 'hold' && c.offerId === except.offerId) && !(except.bookingId && c.bookingId === except.bookingId))
+  return claims.filter((c) => !(except.offerId && c.kind === 'hold' && c.offerId === except.offerId) && !(except.bookingId && c.bookingId === except.bookingId) && !(except.websiteBookingId && c.websiteBookingId === except.websiteBookingId))
 }
 
 /** Claims as busy calendar events (titleless: the engine sees time only). Pure. */

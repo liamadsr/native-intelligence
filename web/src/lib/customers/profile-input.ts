@@ -90,6 +90,11 @@ export function parseProfilePatch(body: unknown): { patch: BusinessProfilePatch 
     if (n === null) return { error: 'slot_minutes must be a whole number from 15 to 480.' }
     patch.slotMinutes = n
   }
+  if (b.jobs_per_day !== undefined) {
+    const n = b.jobs_per_day === null ? null : intIn(b.jobs_per_day, 1, 50)
+    if (n === null && b.jobs_per_day !== null) return { error: 'jobs_per_day must be a whole number from 1 to 50, or null for no limit.' }
+    patch.dailyCap = n
+  }
   if (b.lead_hours !== undefined) {
     const n = intIn(b.lead_hours, 0, 336)
     if (n === null) return { error: 'lead_hours must be a whole number from 0 to 336.' }

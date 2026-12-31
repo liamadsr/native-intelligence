@@ -32,6 +32,8 @@ import type { ApprovedCall } from '@/lib/safety/approved-call'
  *                             the old one stops. Attended only.
  *   find_booking_slots /      open times and the bookings themselves.
  *   list_bookings
+ *   fix_booking               the address, name or items of a booking made on a
+ *                             customer's call, corrected; nobody is texted.
  *   move_booking /            the owner's own change to a confirmed booking
  *   cancel_booking            (issue #11's follow-up): its calendar event
  *                             follows, and the customer is texted from the
@@ -179,7 +181,7 @@ export function createBusinessTools(userId: string, _supabase: SupabaseClient, w
 
     update_business_profile: tool({
       description:
-        "Change what the business's customers are told and when jobs can be booked: business_name, customer_facts (services, prices, area, FAQ: the customers' assistant knows only this), time_zone, booking_days, booking_start / booking_end, slot_minutes, lead_hours, horizon_days, booking_kind (\"pickup\"), booking_slug (the public booking link) and reminders (the day-before reminder texts to customers, on by default). Only what the person told you. Give only the fields that change.",
+        "Change what the business's customers are told and when jobs can be booked: business_name, customer_facts (services, prices, area, FAQ: the customers' assistant knows only this), time_zone, booking_days, booking_start / booking_end, slot_minutes, lead_hours, horizon_days, jobs_per_day (the most jobs in one day, however they are booked), booking_kind (\"pickup\"), booking_slug (the public booking link) and reminders (the day-before reminder texts to customers, on by default). Only what the person told you. Give only the fields that change.",
       inputSchema: z.object({
         business_name: z.string().optional(),
         customer_facts: z.string().max(8000).optional().describe('The whole text customers may be told; replaces the old one'),
@@ -188,6 +190,7 @@ export function createBusinessTools(userId: string, _supabase: SupabaseClient, w
         booking_start: z.string().optional().describe('First slot of the day, e.g. "09:00" or "9am"'),
         booking_end: z.string().optional().describe('When the last slot must end, e.g. "17:00"'),
         slot_minutes: z.number().int().optional().describe('How long one job takes, 15 to 480'),
+        jobs_per_day: z.number().int().nullable().optional().describe('The most jobs in one day, by phone, website, booking page and by hand together; null for no limit'),
         lead_hours: z.number().int().optional().describe('How far ahead a job must be booked, in hours'),
         horizon_days: z.number().int().optional().describe('How far out jobs can be booked, in days'),
         booking_kind: z.string().optional().describe('The job word customers see: "pickup", "visit"'),
@@ -304,6 +307,32 @@ export function createBusinessTools(userId: string, _supabase: SupabaseClient, w
           // Loaded on use: the calendar and texting code stays out of every tool set's imports.
           const { ownerMoveBooking } = await import('@/lib/customers/booking-changes')
           return await ownerMoveBooking(getServiceClient(), { userId, workspaceId, bookingId: booking_id, start, tellCustomer: tell_customer ?? true })
+        } catch (err) {
+          return { success: false, error: err instanceof Error ? err.message : String(err) }
+        }
+      },
+    }),
+
+    fix_booking: tool({
+      description:
+        "Correct a booking your agent made on a customer's phone call, when the owner says it got something wrong: the address, the customer's name, or what the job is (\"it's apartment 4B\", \"it was three rugs, not two\"). items is the whole list as it should be; the price is worked out again from the business's own prices. Its calendar event follows. The customer is NOT told: say so. Another time is move_booking. Owners and admins only.",
+      inputSchema: z.object({
+        booking_id: z.string().uuid().describe('The booking (list_bookings)'),
+        name: z.string().max(120).optional().describe("The customer's name, corrected"),
+        address: z.string().max(300).optional().describe('The whole address as it should be, on one line'),
+        items: z
+          .array(z.object({ what: z.string().max(60), width: z.number().positive().max(200).optional().describe('feet'), length: z.number().positive().max(200).optional().describe('feet'), quantity: z.number().int().min(1).max(50) }))
+          .min(1)
+          .max(20)
+          .optional()
+          .describe('Everything the job is, not just what changed'),
+      }),
+      execute: async ({ booking_id, ...fix }) => {
+        if (ctx.unattended) return { success: false, code: 'NEEDS_PERSON', error: "Only the owner corrects a customer's booking. Leave it to them." }
+        if (!workspaceId) return { success: false, error: 'No workspace is active.' }
+        try {
+          const { ownerFixBooking } = await import('@/lib/customer-calls/owner')
+          return await ownerFixBooking(getServiceClient(), { userId, workspaceId, bookingId: booking_id, fix })
         } catch (err) {
           return { success: false, error: err instanceof Error ? err.message : String(err) }
         }

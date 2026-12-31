@@ -9,8 +9,10 @@
 
 import { MessageSquareText } from 'lucide-react'
 import { PhoneSection } from '@/components/communication/phone-section'
+import { useSettingsNavigate } from '../settings-shell'
 
 export function PhoneSettingsView() {
+  const go = useSettingsNavigate()
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-2xl px-8 py-8">
@@ -27,6 +29,14 @@ export function PhoneSettingsView() {
         </div>
 
         <PhoneSection />
+
+        <p className="mt-6 text-sm text-muted-foreground">
+          For customers’ calls, open{' '}
+          <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => go('/account/settings/calls')}>
+            Calls
+          </button>
+          .
+        </p>
       </div>
     </div>
   )

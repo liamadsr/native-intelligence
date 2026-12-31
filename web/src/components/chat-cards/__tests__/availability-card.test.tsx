@@ -14,7 +14,7 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import AvailabilityCard from '../pages/availability-card'
 import { PAGE_KINDS, SHOW_PAGE_KIND_NAMES, isPageCardSpec } from '@/lib/chat-cards/pages'
-import type { ChatCardStore } from '../card-store'
+import { makeStore } from './page-card-harness'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -63,7 +63,7 @@ describe('AvailabilityCard', () => {
   }
 
   it('draws the Availability view in the card: its reads, its sections, no heading of its own', async () => {
-    const props = { toolCallId: 'tc-1', spec: { kind: 'availability' as const, title: 'Availability' }, store: {} as ChatCardStore, fullScreen: false }
+    const props = { toolCallId: 'tc-1', spec: { kind: 'availability' as const, title: 'Availability' }, store: makeStore('tc-1', { kind: 'availability', title: 'Availability' }), fullScreen: false }
     act(() => root.render(h(AvailabilityCard, props)))
     await flush()
     expect(container.querySelector('[data-availability-card] [data-availability-view]')).not.toBeNull()
@@ -76,5 +76,17 @@ describe('AvailabilityCard', () => {
     const urls = fetchMock.mock.calls.map((c) => c[0])
     expect(urls).toContain('/api/account/availability')
     expect(urls).toContain('/api/account/availability/calendars')
+  })
+
+  it('opens on "Your website" from its link, and goes back to Availability', async () => {
+    const spec = { kind: 'availability' as const, title: 'Availability', tab: 'website' }
+    expect(isPageCardSpec(spec)).toBe(true)
+    act(() => root.render(h(AvailabilityCard, { toolCallId: 'tc-2', spec, store: makeStore('tc-2', spec), fullScreen: false })))
+    await flush()
+    expect(container.querySelector('[data-website-page]')).not.toBeNull()
+    expect(container.querySelector('[data-availability-view]')).toBeNull()
+    await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Availability')!.click())
+    await flush()
+    expect(container.querySelector('[data-availability-view]')).not.toBeNull()
   })
 })

@@ -35,9 +35,10 @@ export type AppEmail = CreateEmailOptions extends infer T ? (T extends unknown ?
  * Send one email through Resend, from EMAIL_FROM. Every email the app sends
  * goes through here. Without EMAIL_FROM nothing is sent: it logs one line and
  * answers what Resend answers for a send it refuses (`{ data: null, error }`),
- * which every caller already handles.
+ * which every caller already handles. `idempotencyKey`: the same key twice in a
+ * day is one email.
  */
-export async function sendEmail(email: AppEmail): Promise<CreateEmailResponse> {
+export async function sendEmail(email: AppEmail, options?: { idempotencyKey?: string }): Promise<CreateEmailResponse> {
   const from = emailFrom()
   if (!from) {
     console.warn('[email] not sent: EMAIL_FROM is unset (set it to a sender on a domain verified in Resend)')
@@ -47,7 +48,8 @@ export async function sendEmail(email: AppEmail): Promise<CreateEmailResponse> {
       headers: null,
     }
   }
-  return getResend().emails.send({ ...email, from } as CreateEmailOptions)
+  const message = { ...email, from } as CreateEmailOptions
+  return options ? getResend().emails.send(message, options) : getResend().emails.send(message)
 }
 
 // --- Unsubscribe token ---

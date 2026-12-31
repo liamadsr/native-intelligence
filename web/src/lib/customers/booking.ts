@@ -50,8 +50,9 @@ import { isNanpNumber } from '@/lib/twilio/phone'
 import { recordOutbound, unlinkedNumberOptedOut } from '@/lib/sms/store'
 import { createToolApproval, type NewApproval, type NewApprovalResult } from '@/lib/safety/approvals'
 import { cleanText } from './intake'
+import { websiteHears } from '@/lib/website-booking/hears'
 import { activeBusinessNumber } from './numbers'
-import { bookingSetup, isSlotFree, openSlotAt, slotLabel } from './slots'
+import { bookingSetup, dayLimit, isSlotFree, openSlotAt, slotLabel } from './slots'
 import {
   businessName,
   countLiveRequests,
@@ -66,6 +67,7 @@ import {
   updateQuote,
   type InsertBookingResult,
 } from './store'
+import { readCallSettings } from '@/lib/customer-calls/store'
 import { BOOKING_NOTE_MAX, BOOKING_REQUEST_TTL_MS, QUOTE_ADDRESS_MAX, QUOTE_NAME_MAX, formatCents, quoteSummary, type BookingSource, type CustomerBooking, type CustomerQuote, type OpenSlot } from './types'
 
 /** The held call's tool: what runs on the owner's yes. Never a registry tool, never a model's. */
@@ -104,7 +106,7 @@ export interface BookingDeps {
 /** Requests one business may have waiting on its owner at once (keeps a flood off the owner's approvals). */
 export const BOOKING_LIVE_REQUESTS_MAX = 10
 /** Requests one customer may have waiting at once: by text (their own number) and on the booking page (a typed one). */
-export const BOOKING_REQUESTS_PER_CUSTOMER: Record<BookingSource, number> = { sms: 2, link: 1, phone: 2, owner: 10 }
+export const BOOKING_REQUESTS_PER_CUSTOMER: Record<BookingSource, number> = { sms: 2, link: 1, phone: 2, owner: 10, website: 2 }
 
 const realBookingDeps = (supabase: SupabaseClient): BookingDeps => ({
   openSlotAt,
@@ -130,12 +132,66 @@ export function bookingCard(input: {
   const kind = input.kind.charAt(0).toUpperCase() + input.kind.slice(1)
   const price = input.quote ? formatCents(input.quote.totalCents, input.quote.currency) : null
   const title = [`${kind} for ${input.customerName.slice(0, 40)}`, input.label, input.address?.slice(0, 60), price].filter(Boolean).join(', ')
-  const how = input.source === 'link' ? 'on your booking page' : 'by text'
+  const how = input.source === 'link' ? 'on your booking page' : input.source === 'website' ? 'on your website' : 'by text'
   const what = input.quote ? ` Their quote: ${quoteSummary(input.quote)}.` : ''
   return {
     title,
-    why: `${input.customerName.slice(0, 40)} picked this time ${how}.${what} Yes puts it on your calendar and texts them a confirmation.`,
+    why: `${input.customerName.slice(0, 40)} picked this time ${how}.${what} Yes puts it on your calendar and ${input.source === 'website' ? 'your website emails' : 'texts'} them a confirmation.`,
   }
+}
+
+/** A website that heard no answer asks again for the same booking: the calendar gets one event. Pure. */
+const onceOnly = (b: Pick<CustomerBooking, 'id' | 'source'>): [accountId?: undefined, options?: { idempotencyKey: string }] => (b.source === 'website' ? [undefined, { idempotencyKey: b.id }] : [])
+
+/** Put a held request to the owner as an approval card; one that can't be asked lets its time go. */
+export async function askOwner(
+  supabase: SupabaseClient,
+  booking: CustomerBooking,
+  about: {
+    timeZone: string
+    quote: Pick<CustomerQuote, 'items' | 'service' | 'totalCents' | 'currency'> | null
+    guest?: { id: string; displayName: string } | null
+    /** false: no text home, the caller tells the owner itself (an email). */
+    announce?: false
+  },
+  deps: { createApproval?: BookingDeps['createApproval'] } = {},
+): Promise<{ ok: true; approvalId: string; label: string } | { ok: false; code: 'TOO_MANY_PENDING' | 'FAILED' }> {
+  const { quote, guest } = about
+  const label = slotLabel(booking.startsAt, about.timeZone)
+  const approval = await (deps.createApproval ?? ((a) => createToolApproval(supabase, a)))({
+    door: 'chat',
+    userId: booking.ownerUserId,
+    workspaceId: booking.workspaceId,
+    toolName: CONFIRM_BOOKING_TOOL,
+    sideEffect: 'external-write',
+    // What the card shows is what runs: the booking, by id, as it was asked for.
+    input: {
+      booking_id: booking.id,
+      when: label,
+      starts_at: booking.startsAt,
+      ends_at: booking.endsAt,
+      customer: booking.customerName,
+      ...(booking.customerPhone ? { phone: booking.customerPhone } : {}),
+      ...(booking.address ? { address: booking.address } : {}),
+      ...(quote ? { quote: quoteSummary(quote) } : {}),
+      ...(booking.note ? { note: booking.note } : {}),
+    },
+    conversationId: null,
+    context: {
+      booking: { bookingId: booking.id },
+      tools: { origin: { actor: 'agent', depth: 1 } },
+      ...(guest ? { guest: { guestId: guest.id, name: guest.displayName } } : {}),
+    },
+    reason: 'customer_booking',
+    card: bookingCard({ kind: booking.kind, customerName: booking.customerName, label, address: booking.address, quote, source: booking.source }),
+    ...(about.announce === false ? { announce: false as const } : {}),
+  })
+  if (!approval.ok) {
+    await moveBooking(supabase, { workspaceId: booking.workspaceId, bookingId: booking.id, from: 'requested', to: 'cancelled' }).catch(() => null)
+    return { ok: false, code: approval.code === 'TOO_MANY_PENDING' ? 'TOO_MANY_PENDING' : 'FAILED' }
+  }
+  await setBookingApproval(supabase, booking.workspaceId, booking.id, approval.approvalId).catch(() => {})
+  return { ok: true, approvalId: approval.approvalId, label }
 }
 
 /**
@@ -208,6 +264,7 @@ export async function requestBooking(
     address,
     note,
     timeZone: open.timeZone,
+    ...(open.rules.dailyCap ? { day: dayLimit(open.slot.start, open.timeZone, open.rules) } : {}),
   })
   if (!held.ok) {
     return held.reason === 'taken'
@@ -215,43 +272,14 @@ export async function requestBooking(
       : { ok: false, code: 'FAILED', message: "I couldn't hold that time. Try again in a moment." }
   }
   const booking = held.booking
-  const label = slotLabel(booking.startsAt, open.timeZone)
-  const card = bookingCard({ kind: booking.kind, customerName: name, label, address, quote, source: args.source })
-  const approval = await deps.createApproval({
-    door: 'chat',
-    userId: args.business.ownerUserId,
-    workspaceId: args.business.workspaceId,
-    toolName: CONFIRM_BOOKING_TOOL,
-    sideEffect: 'external-write',
-    // What the card shows is what runs: the booking, by id, as it was asked for.
-    input: {
-      booking_id: booking.id,
-      when: label,
-      starts_at: booking.startsAt,
-      ends_at: booking.endsAt,
-      customer: name,
-      ...(phone ? { phone } : {}),
-      ...(address ? { address } : {}),
-      ...(quote ? { quote: quoteSummary(quote) } : {}),
-      ...(note ? { note } : {}),
-    },
-    conversationId: null,
-    context: {
-      booking: { bookingId: booking.id },
-      tools: { origin: { actor: 'agent', depth: 1 } },
-      ...(args.guest ? { guest: { guestId: args.guest.id, name: args.guest.displayName } } : {}),
-    },
-    reason: 'customer_booking',
-    card,
-  })
-  if (!approval.ok) {
-    await moveBooking(supabase, { workspaceId: booking.workspaceId, bookingId: booking.id, from: 'requested', to: 'cancelled' }).catch(() => null)
-    return approval.code === 'TOO_MANY_PENDING'
+  const asked = await askOwner(supabase, booking, { timeZone: open.timeZone, quote, guest: args.guest ?? null }, { createApproval: deps.createApproval })
+  if (!asked.ok) {
+    return asked.code === 'TOO_MANY_PENDING'
       ? { ok: false, code: 'TOO_MANY_PENDING', message: 'The owner has several requests waiting already. Try again a bit later, or message them.' }
       : { ok: false, code: 'FAILED', message: "I couldn't send that to the owner. Try again in a moment." }
   }
-  await setBookingApproval(supabase, booking.workspaceId, booking.id, approval.approvalId).catch(() => {})
-  return { ok: true, booking: { ...booking, approvalId: approval.approvalId }, approvalId: approval.approvalId, label }
+  const { approvalId, label } = asked
+  return { ok: true, booking: { ...booking, approvalId }, approvalId, label }
 }
 
 // ── The owner's yes ─────────────────────────────────────────────────────────
@@ -275,13 +303,17 @@ export function bookingDeclinedText(business: string, booking: Pick<CustomerBook
  */
 export async function textBookingCustomer(
   supabase: SupabaseClient,
-  booking: Pick<CustomerBooking, 'workspaceId' | 'customerPhone' | 'guestId'>,
+  booking: Pick<CustomerBooking, 'workspaceId' | 'customerPhone' | 'guestId'> & { source?: BookingSource },
   body: string,
   deps: { send?: typeof sendSms; kind?: 'notice' } = {},
 ): Promise<boolean> {
   try {
     const to = booking.customerPhone
+    // Their website emails them each booking, move and cancellation (src/lib/website-booking): only the day-before reminder is ours to text.
+    if (booking.source === 'website' && deps.kind !== 'notice') return false
     if (!to || !isNanpNumber(to) || (await unlinkedNumberOptedOut(supabase, to))) return false
+    // Someone who only ever called never asked for texts, and carriers clear a number for that first.
+    if ((booking.source === 'phone' || booking.source === 'website') && !(await readCallSettings(supabase, booking.workspaceId)).can_text) return false
     const number = await activeBusinessNumber(supabase, booking.workspaceId)
     if (!number || (await closedToFreeAccount(null, 'a text to a customer', booking.workspaceId))) return false
     let sent = false
@@ -304,6 +336,10 @@ export interface ConfirmDeps {
   isSlotFree?: typeof isSlotFree
   timeZone?: (business: { workspaceId: string; ownerUserId: string }) => Promise<string>
   /** A booking link's request (default: src/lib/booking-links/book.ts confirmLinkRequest). */
+  /** Keep its time for good (default: keepBookingTime). The owner taking two at one time keeps none. */
+  keepTime?: typeof keepBookingTime
+  /** Its line on Leads (default: bookingOnLeads). */
+  onLeads?: typeof bookingOnLeads
   confirmLink?: (args: { userId: string; workspaceId: string; bookingId: string }) => Promise<Record<string, unknown>>
 }
 
@@ -357,7 +393,7 @@ export async function confirmBooking(
       return { success: false, code: 'SLOT_TAKEN', error: `Something else is on your calendar then now, so it wasn't booked. ${told('was asked to pick another time.')}` }
     }
     // The yes keeps the time for good (a hold that lapsed is taken again, unless someone has it now).
-    const kept = await keepBookingTime(supabase, booking)
+    const kept = await (deps.keepTime ?? keepBookingTime)(supabase, booking)
     if (!kept.ok && kept.conflict) {
       await release('declined')
       return { success: false, code: 'SLOT_TAKEN', error: `That time was booked by something else meanwhile, so it wasn't booked. ${told('was asked to pick another time.')}` }
@@ -387,7 +423,7 @@ export async function confirmBooking(
         end: booking.endsAt,
         ...(booking.address ? { location: booking.address } : {}),
         description,
-      })
+      }, ...onceOnly(booking))
     } catch (err) {
       await release('cancelled')
       return { success: false, code: 'CALENDAR_FAILED', error: `The calendar refused the event (${err instanceof Error ? err.message : String(err)}), so it isn't booked. ${told('was told to pick another time.')}` }
@@ -397,14 +433,15 @@ export async function confirmBooking(
     if (quote && quote.status !== 'done' && quote.status !== 'cancelled') await updateQuote(supabase, booking.workspaceId, quote.id, { status: 'booked' }).catch(() => null)
     const texted = await text(confirmed, bookingConfirmedText(name, confirmed, label))
     // The owner's yes was this: Leads shows it under Booked, and tells nobody.
-    await bookingOnLeads(supabase, jobBookingLead(confirmed))
+    await (deps.onLeads ?? bookingOnLeads)(supabase, jobBookingLead(confirmed))
+    if (confirmed.source === 'website') await websiteHears(supabase, confirmed.id)
     return {
       success: true,
       booking_id: confirmed.id,
       when: label,
       calendar_event_id: event?.id ?? null,
       customer_texted: texted,
-      message: `Booked: ${confirmed.customerName}, ${label}. ${texted ? 'They got a confirmation text.' : "They couldn't be texted a confirmation: tell them yourself."}`,
+      message: `Booked: ${confirmed.customerName}, ${label}. ${confirmed.source === 'website' ? 'Your website emails them.' : texted ? 'They got a confirmation text.' : "They couldn't be texted a confirmation: tell them yourself."}`,
     }
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) }
@@ -451,6 +488,7 @@ export async function expireOrDecline(
 ): Promise<void> {
   const moved = await moveBooking(supabase, { workspaceId: ref.workspaceId, bookingId: ref.bookingId, from: 'requested', to })
   if (!moved) return
+  if (moved.source === 'website') return websiteHears(supabase, moved.id)
   // A number typed on the booking page is nobody's verified number, and the
   // owner didn't approve it: it is texted only after their yes (never on a
   // no or a lapse), so the page can't be used to text strangers.

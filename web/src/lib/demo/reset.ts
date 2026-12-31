@@ -137,6 +137,7 @@ export const WIPE: readonly WipeStep[] = [
   { table: 'studio_project' },
   { table: 'booking_link' },
   { table: 'time_offer' },
+  { table: 'customer_call' },
   { table: 'customer_quote' },
   { table: 'payment_request' },
   { table: 'review_request' },

@@ -11,6 +11,8 @@ describe('SURFACE_MODELS (one fixed model per surface: nobody picks)', () => {
       work_agent: DEFAULT_MODEL,
       knowledge: DEFAULT_MODEL,
       drafting: DEFAULT_MODEL,
+      // Someone is waiting on the phone while it reads.
+      customer_call: 'gpt-5.6-luna',
       document_ingest: STRONG_MODEL,
       coding_runs: STRONG_MODEL,
     })

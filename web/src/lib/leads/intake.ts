@@ -41,6 +41,7 @@ import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { readMemberTimeZone } from '@/lib/agent-events/member-time-zone'
 import { leadsAway } from './away'
 import { dealsOfLeads, leadGroupOf } from './deal'
+import { alertReference, websiteBooksHere } from '@/lib/website-booking/site-alerts'
 import { cancelLeadBooking, takeArrival } from './door'
 import { fetchThreadHeaders, HEADERS_MAX_ROWS, type HeaderRow, type ThreadHeader } from '@/lib/email/thread-headers'
 import { contactByPhone, contactsByEmail, lower } from './people'
@@ -101,6 +102,9 @@ interface IndexRow extends HeaderRow {
 const NOT_ARRIVED = new Set(['spam', 'trash', 'drafts', 'sent'])
 /** A website's mail older than this is not news (as emailArrivals has it). */
 const RECENT_MS = 24 * 60 * 60_000
+
+/** The address the app's own emails come from. */
+const appSender = (): string | null => mailboxAddresses(process.env.EMAIL_FROM ?? '')[0] ?? null
 
 /** A contact who only got in touch becomes a Lead; a customer, a partner or anyone sorted by hand stays what they are. */
 async function markAsLead(db: SupabaseClient, contactId: string): Promise<void> {
@@ -222,6 +226,8 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
     }
     // Someone the person knows is no new lead. A phone service's own address may be in the CRM, and its alerts still count.
     const machine = isNoReplyAddress(from) || isNotificationAddress(from)
+    // Our own notices (a website's booking, Reply-To its customer) are nobody getting in touch.
+    if (from && from === appSender()) continue
     if (members.has(from) || (known.has(from) && !closed && !machine)) continue
     toRead.push({ arrival, closed: closed ? lead! : null })
   }
@@ -246,6 +252,7 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
       const sent = (thread?.messages ?? []).filter((m) => !m.isDraft)
       const latest = sent.at(-1)
       if (!thread || !latest || own.has(mailboxAddresses(latest.from)[0] ?? '')) continue
+      if (await bookedHere(latest)) continue
 
       const alerts = settings.phone && !closed
         ? sent.filter((m) => mailboxAddresses(m.from)[0] === mailboxAddresses(latest.from)[0] && looksLikePhoneAlert(m) && Date.parse(sentAt(latest) ?? '') - Date.parse(sentAt(m) ?? '') <= ALERT_BURST_MS)
@@ -306,6 +313,15 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
   }
   return done()
 
+  async function bookedHere(message: Pick<EmailMessageForAI, 'bodyText' | 'from'>): Promise<boolean> {
+    const about = alertReference(message.bodyText)
+    if (!about) return false
+    // The customer answering, with the alert quoted below: their words, not the website's.
+    const from = mailboxAddresses(message.from)[0]
+    if (from && (message.bodyText ?? '').toLowerCase().includes(from.toLowerCase())) return false
+    return websiteBooksHere(db, workspaceId, about.host)
+  }
+
   function done(): LeadIntakeResult {
     return { ...result, leadIds: [...new Set(result.leadIds)], again: [...new Set(result.again)] }
   }
@@ -348,6 +364,11 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
         // Two people's forms can share a subject, and so a thread: the ones this close together are all read.
         for (const message of sent.filter((m) => newest - Date.parse(sentAt(m) ?? '') <= ALERT_BURST_MS)) {
           const when = sentAt(message)!
+          // A website that books into the calendar here: its booking is on Leads by itself (src/lib/website-booking).
+          if (await bookedHere(message)) {
+            taken.add(threadId)
+            continue
+          }
           const site = readSiteMail(message, { timeZone, sentAt: Date.parse(when), own, ownName })
           if (!site) continue
           taken.add(threadId)

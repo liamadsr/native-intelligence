@@ -40,6 +40,10 @@
  * has the guest on it, so the provider tells them of the move or the
  * cancellation too.
  *
+ * A booking from the business's own website (src/lib/website-booking/) is
+ * never texted about: its website hears of the change and emails them, or
+ * with `tellCustomer: false` hears of it and stays quiet.
+ *
  * Server only; service role, every read fenced to the workspace.
  */
 import { bookingOffLeads, bookingOnLeads, jobBookingLead } from '@/lib/leads/bookings'
@@ -47,9 +51,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { deleteCalendarEvent, updateCalendarEvent } from '@/lib/integrations/calendar'
 import { textBookingCustomer } from './booking'
 import { cleanText } from './intake'
+import { websiteHears } from '@/lib/website-booking/hears'
 import { remindersCancelled, remindersFollowBooking } from './reminder-store'
 import { bookingSetup, isSlotFree, localDate, localStartInstant, slotLabel, type FindOpenSlotsDeps } from './slots'
-import { moveMeetingBooking } from '@/lib/time-offers/store'
+import { moveMeetingBooking, type BookingDay } from '@/lib/time-offers/store'
 import { bookingMeetingCancelled } from '@/lib/meeting-links/bookings'
 import { businessName, expireStaleBookings, getBooking, moveBooking } from './store'
 import { BOOKING_REQUEST_TTL_MS, type CustomerBooking } from './types'
@@ -86,9 +91,9 @@ export async function rescheduleWithCalendar(
   supabase: SupabaseClient,
   booking: CustomerBooking,
   slot: { start: string; end: string },
-  opts: { nowIso: string; confirmedAt: string | null; moveEvent?: MoveEvent },
+  opts: { nowIso: string; confirmedAt: string | null; moveEvent?: MoveEvent; day?: BookingDay },
 ): Promise<RescheduleResult> {
-  const outcome = await moveMeetingBooking(supabase, { bookingId: booking.id, fromStart: booking.startsAt, startsAt: slot.start, endsAt: slot.end, customerConfirmedAt: opts.confirmedAt })
+  const outcome = await moveMeetingBooking(supabase, { bookingId: booking.id, fromStart: booking.startsAt, startsAt: slot.start, endsAt: slot.end, customerConfirmedAt: opts.confirmedAt, ...(opts.day ? { day: opts.day } : {}) })
   if (outcome === 'taken') return { ok: false, code: 'SLOT_TAKEN' }
   if (outcome === 'changed') return { ok: false, code: 'CHANGED' }
   const moved: CustomerBooking = (await getBooking(supabase, booking.workspaceId, booking.id)) ?? { ...booking, startsAt: slot.start, endsAt: slot.end, customerConfirmedAt: opts.confirmedAt }
@@ -141,7 +146,7 @@ export interface BookingChangeDeps {
 const refuse = (code: string, error: string): ToolOutput => ({ success: false, code, error })
 
 /** The workspace's owner or an admin: they answer its customers. Null when they may; else the refusal. Throws on a failed read. */
-async function managerRefusal(supabase: SupabaseClient, workspaceId: string, userId: string, verb: string): Promise<ToolOutput | null> {
+export async function managerRefusal(supabase: SupabaseClient, workspaceId: string, userId: string, verb: string): Promise<ToolOutput | null> {
   const { data, error } = await supabase.from('member').select('role').eq('workspace_id', workspaceId).eq('user_id', userId).maybeSingle<{ role: string | null }>()
   if (error) throw new Error(`member read failed: ${error.message}`)
   if (!data) return refuse('NOT_A_MEMBER', 'Not a workspace member.')
@@ -163,7 +168,8 @@ async function confirmedBooking(supabase: SupabaseClient, workspaceId: string, b
 const who = (booking: Pick<CustomerBooking, 'customerName'>) => cleanText(booking.customerName, 40) ?? 'The customer'
 
 /** What the owner reads about the customer's text. Pure. */
-function toldLine(booking: Pick<CustomerBooking, 'customerName'>, tellCustomer: boolean, texted: boolean, what: string): string {
+function toldLine(booking: Pick<CustomerBooking, 'customerName' | 'source'>, tellCustomer: boolean, texted: boolean, what: string): string {
+  if (booking.source === 'website') return tellCustomer ? `Your website emails ${who(booking)} ${what}.` : `${who(booking)} wasn't told.`
   if (!tellCustomer) return `${who(booking)} wasn't texted.`
   return texted ? `${who(booking)} got a text ${what}.` : `${who(booking)} couldn't be texted: tell them yourself.`
 }
@@ -245,8 +251,9 @@ export async function ownerMoveBooking(
     console.warn('[bookings] reminders not moved:', err instanceof Error ? err.message : String(err)),
   )
 
+  if (booking.source === 'website') await websiteHears(supabase, booking.id, { what: 'moved', at: nowIso, from: new Date(booking.startsAt).toISOString(), to: slot.start, quiet: !args.tellCustomer })
   let texted = false
-  if (args.tellCustomer) {
+  if (args.tellCustomer && booking.source !== 'website') {
     const name = await businessName(supabase, booking.workspaceId)
     texted = await (deps.textCustomer ?? ((b, text) => textBookingCustomer(supabase, b, text)))(current, bookingMovedText(name, current, label)).catch(() => false)
   }
@@ -266,6 +273,31 @@ export async function ownerMoveBooking(
     customer_texted: texted,
     message: `Moved ${who(booking)}'s ${booking.kind} to ${label}.${calendar} ${toldLine(booking, args.tellCustomer, texted, 'with the new time')}`,
   }
+}
+
+/** What a cancelled booking leaves behind goes: its calendar event, its reminders, its quote open again. Never throws. */
+export async function afterCancelled(supabase: SupabaseClient, booking: CustomerBooking, nowIso: string, deps: Pick<BookingChangeDeps, 'deleteEvent'> = {}): Promise<'deleted' | 'none' | 'stuck'> {
+  let calendar: 'deleted' | 'none' | 'stuck' = 'none'
+  if (booking.calendarEventId) {
+    try {
+      // A link's booking's guest is on its event: the provider tells them.
+      const link = booking.origin === 'link' ? { accountId: booking.calendarAccountId ?? undefined, notifyAttendees: true } : undefined
+      await (deps.deleteEvent ?? ((userId: string, eventId: string) => deleteCalendarEvent(userId, eventId, link)))(booking.ownerUserId, booking.calendarEventId)
+      calendar = 'deleted'
+    } catch (err) {
+      console.warn('[bookings] calendar delete failed:', err instanceof Error ? err.message : String(err))
+      calendar = 'stuck'
+    }
+  }
+  await remindersCancelled(supabase, { workspaceId: booking.workspaceId, bookingId: booking.id, nowIso }).catch((err) =>
+    console.warn('[bookings] reminders not cancelled:', err instanceof Error ? err.message : String(err)),
+  )
+  if (booking.quoteId) {
+    await reopenQuote(supabase, booking.workspaceId, booking.quoteId, nowIso).catch((err) =>
+      console.warn('[bookings] quote not reopened:', err instanceof Error ? err.message : String(err)),
+    )
+  }
+  return calendar
 }
 
 /** cancel_booking (see the header). Never throws on a refusal; throws on a failed read. */
@@ -295,29 +327,11 @@ export async function ownerCancelBooking(
   // Its time as it was cancelled (a move may have landed since it was read).
   const label = slotLabel(cancelled.startsAt, zone)
 
-  let calendar: 'deleted' | 'none' | 'stuck' = 'none'
-  if (booking.calendarEventId) {
-    try {
-      // A link's booking's guest is on its event: the provider tells them.
-      const link = booking.origin === 'link' ? { accountId: booking.calendarAccountId ?? undefined, notifyAttendees: true } : undefined
-      await (deps.deleteEvent ?? ((userId: string, eventId: string) => deleteCalendarEvent(userId, eventId, link)))(booking.ownerUserId, booking.calendarEventId)
-      calendar = 'deleted'
-    } catch (err) {
-      console.warn('[bookings] calendar delete failed:', err instanceof Error ? err.message : String(err))
-      calendar = 'stuck'
-    }
-  }
-  await remindersCancelled(supabase, { workspaceId: booking.workspaceId, bookingId: booking.id, nowIso }).catch((err) =>
-    console.warn('[bookings] reminders not cancelled:', err instanceof Error ? err.message : String(err)),
-  )
-  if (booking.quoteId) {
-    await reopenQuote(supabase, booking.workspaceId, booking.quoteId, nowIso).catch((err) =>
-      console.warn('[bookings] quote not reopened:', err instanceof Error ? err.message : String(err)),
-    )
-  }
+  const calendar = await afterCancelled(supabase, booking, nowIso, deps)
 
+  if (booking.source === 'website') await websiteHears(supabase, booking.id, { what: 'cancelled', at: nowIso, quiet: !args.tellCustomer })
   let texted = false
-  if (args.tellCustomer) {
+  if (args.tellCustomer && booking.source !== 'website') {
     const name = await businessName(supabase, booking.workspaceId)
     texted = await (deps.textCustomer ?? ((b, text) => textBookingCustomer(supabase, b, text)))(cancelled, bookingCancelledText(name, cancelled, label)).catch(() => false)
   }

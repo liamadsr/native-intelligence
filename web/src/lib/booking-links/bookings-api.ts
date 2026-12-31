@@ -35,6 +35,7 @@ import {
   insightRange,
 } from './insights'
 import { listLinks } from './store'
+import { websitesOf } from '@/lib/website-booking/booking-rows'
 
 export interface BookingsDeps {
   supabase: SupabaseClient
@@ -89,12 +90,24 @@ export async function handleListBookings(
         offset,
         limit: 50,
         now,
+        website: true,
       }),
       linkIndex(deps, reader),
     ])
+    const websites = await websitesOf(
+      deps.supabase,
+      rows.filter((r) => !r.link_id).map((r) => r.id),
+    )
     return Response.json(
       {
-        bookings: rows.map((r) => toBookingView(r, reader.userId, titles, now)),
+        bookings: rows.flatMap((r) => {
+          const view = toBookingView(r, reader.userId, titles, now)
+          const site = websites.get(r.id)
+          if (!site) return [view]
+          if (!site.host) return []
+          // Attendance is a booking link's own; a job is moved and called off on its customer's page.
+          return [{ ...view, link_title: titles.get(site.linkId) ?? null, can_mark: false, website_host: site.host }]
+        }),
         more,
         links: mine,
       },

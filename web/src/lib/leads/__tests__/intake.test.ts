@@ -203,6 +203,34 @@ describe('a website’s own mail', () => {
     expect(tables.lead[0].booked_for).toBeTruthy()
   })
 
+  it('a booking its website has put on the calendar here makes no second lead; off or only watching, it is read as before', async () => {
+    const subject = 'New booking: Helen Osei, Sat, Jan 2 at 10:00 AM'
+    const mail = site(subject, 'Name Helen Osei Phone (917) 555-0142 Email helen@example.com Total $480\nBooking reference: bk_7f3a (fernhill.example)')
+    const connection = (over = {}) => ({ id: 'w-1', workspace_id: WS, host: 'www.fernhill.example', enabled: true, disconnected_at: null, site: { mode: 'on' }, ...over })
+    const leadsWith = async (over: object | null, m = mail) => {
+      const { run, tables } = setup({ ...mine, subject, messages: [m], tables: { ...index(), data_table: [], data_column: [], data_row: [], website_connection: over ? [connection(over)] : [] } })
+      await run()
+      return tables.lead.length
+    }
+    expect(await leadsWith({})).toBe(0)
+    expect(await leadsWith({}, site(subject, 'Name Helen Osei Phone (917) 555-0142 Email helen@example.com'))).toBe(1)
+    // Another company's booking mail, and the customer answering with the alert quoted below.
+    expect(await leadsWith({}, site(subject, 'Name Helen Osei Phone (917) 555-0142 Email helen@example.com\nBooking reference: HTL-4417'))).toBe(1)
+    expect(await leadsWith({ host: 'other.example' })).toBe(1)
+    const quoted = { ...mail, bodyText: `${mail.bodyText}\nFrom: ${mail.from}` }
+    expect(await leadsWith({}, quoted)).toBe(1)
+    for (const as of [null, { enabled: false }, { site: { mode: 'watch' } }, { site: {} }, { disconnected_at: now }, { workspace_id: 'another' }]) expect(await leadsWith(as), JSON.stringify(as)).toBe(1)
+  })
+
+  it('our own email about a booking is nobody getting in touch', async () => {
+    vi.stubEnv('EMAIL_FROM', 'Native Intelligence <hello@app.example.com>')
+    const { run, tables, understand } = setup({ from: 'hello@app.example.com', messages: [message({ from: 'Native Intelligence <hello@app.example.com>', replyTo: 'helen@example.com', subject: 'Helen Osei booked a rug pickup, Saturday at 2 PM' } as never)] })
+    await run()
+    expect(understand).not.toHaveBeenCalled()
+    expect(tables.lead).toHaveLength(0)
+    vi.unstubAllEnvs()
+  })
+
   it('still lands while the workspace is away, paused or out of usage', async () => {
     for (const opts of [{ blocked: 'dormant' as const }, { blocked: 'usage' as const }, { paused: 'paused' }]) {
       const { run, tables } = setup({ ...mine, ...opts, messages: [quote], subject: QUOTE, tables: index() })

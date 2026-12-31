@@ -118,6 +118,7 @@ const settingsPages = {
   'dictation': lazy(() => import('../settings/dictation/dictation-settings-view').then(m => ({ default: m.DictationSettingsView }))),
   'email-crm': lazy(() => import('../settings/email-crm/page')),
   'leads': lazy(() => import('../settings/leads/page')),
+  'calls': lazy(() => import('../settings/calls/page')),
   'mcp': lazy(() => import('../settings/mcp/mcp-settings-view').then(m => ({ default: m.McpSettingsView }))),
   'devices': lazy(() => import('../settings/devices/devices-settings-view').then(m => ({ default: m.DevicesSettingsView }))),
   'phone': lazy(() => import('../settings/phone/phone-settings-view').then(m => ({ default: m.PhoneSettingsView }))),
@@ -199,7 +200,11 @@ export function normalizeSettingsSubPath(subPath: string): string {
  */
 export const SETTINGS_MOVED_TO_PAGES: Readonly<Record<string, string>> = {
   availability: 'availability',
+  'availability/website': 'availability',
 }
+
+/** The page's tab a moved sub-path stands on, when it isn't the one the page opens on. */
+const MOVED_TABS: Readonly<Record<string, string>> = { 'availability/website': 'website' }
 
 /** The `/` page a settings sub-path moved to, or null. */
 export function movedSettingsPage(subPath: string): string | null {
@@ -211,7 +216,8 @@ export function movedSettingsPage(subPath: string): string | null {
 function openMovedSettingsPage(subPath: string, from: string): boolean {
   const slug = movedSettingsPage(subPath)
   if (!slug) return false
-  openTarget({ type: 'page', slug }, { from })
+  const tab = MOVED_TABS[normalizeSettingsSubPath(subPath)]
+  openTarget({ type: 'page', slug, ...(tab ? { tab } : {}) }, { from })
   return true
 }
 

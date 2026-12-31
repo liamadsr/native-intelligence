@@ -273,7 +273,9 @@ export function LinkBookingsPanel() {
                   </div>
                   <div className="text-muted-foreground truncate text-xs">
                     {[
-                      b.link_title ?? b.title,
+                      b.website_host
+                        ? `${b.link_title ?? b.title}, on ${b.website_host}`
+                        : (b.link_title ?? b.title),
                       b.guest_email ?? b.guest_phone,
                       b.organizer ? null : `with ${b.host_name}`,
                     ]

@@ -89,6 +89,7 @@ const STEP_PHRASES: Record<string, string> = {
   send_quote: 'Asking to send a quote',
   book_quote: 'Asking to book a job',
   move_booking: 'Moving a booking',
+  fix_booking: 'Correcting a booking',
   cancel_booking: 'Cancelling a booking',
   schedule_post: 'Asking to queue a post',
   create_canon_document: 'Writing a canon document',

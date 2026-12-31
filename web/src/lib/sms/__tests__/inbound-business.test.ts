@@ -262,3 +262,44 @@ describe('a text to the Native Intelligence number (track A owns its strangers)'
     expect(f.deps.businessLine).not.toHaveBeenCalled()
   })
 })
+
+describe("a business's number that answers its customers' calls (src/lib/customer-calls)", () => {
+  const AGENT = '+16465550144'
+
+  it('takes nothing from its own people: one line with their agent’s own number', async () => {
+    const f = fakeDeps({ person: ACCOUNT_B })
+    f.deps.ownPersonsNumber = vi.fn(async () => ({ phone: AGENT }))
+    const out = await handleInboundSms(sms('What is on my calendar?'), f.deps)
+    expect(out).toEqual({ outcome: 'customers_number', reply: "This number is for Bright Loom's customers. Text your agent at (646) 555-0144." })
+    expect(f.deps.deliverText).not.toHaveBeenCalled()
+    expect(f.deps.businessText).not.toHaveBeenCalled()
+  })
+
+  it('still hears a STOP from them, and its customers as before', async () => {
+    const f = fakeDeps({ person: ACCOUNT_B })
+    f.deps.ownPersonsNumber = vi.fn(async () => ({ phone: AGENT }))
+    expect((await handleInboundSms(sms('STOP'), f.deps)).outcome).toBe('stop')
+    const g = fakeDeps()
+    g.deps.ownPersonsNumber = vi.fn(async () => ({ phone: AGENT }))
+    expect((await handleInboundSms(sms('How much?'), g.deps)).outcome).toBe('customer_welcomed')
+    expect(g.deps.ownPersonsNumber).not.toHaveBeenCalled()
+  })
+
+  it('leaves a business that has not set up calls as it was', async () => {
+    const f = fakeDeps({ person: ACCOUNT_B })
+    f.deps.ownPersonsNumber = vi.fn(async () => null)
+    expect((await handleInboundSms(sms('hi'), f.deps)).outcome).toBe('queued')
+  })
+
+  it('an agent’s own number reaches its person, on a phone that is another account’s too', async () => {
+    const f = fakeDeps({ linked: ACCOUNT_A })
+    f.deps.agentPerson = vi.fn(async (_phone: string, to: string) => (to === AGENT ? ACCOUNT_B : null))
+    await handleInboundSms(sms('Move it to Monday', { to: AGENT }), f.deps)
+    expect(f.deps.deliverText).toHaveBeenCalledWith(expect.objectContaining({ linked: ACCOUNT_B }))
+    await handleInboundSms(sms('STOP', { to: AGENT }), f.deps)
+    expect(f.deps.setPhoneRowOptOut).toHaveBeenCalledWith('p-b', true)
+    expect(f.deps.setPhoneOptOut).not.toHaveBeenCalled()
+    await handleInboundSms(sms('hello', { to: NI }), f.deps)
+    expect(f.deps.deliverText).toHaveBeenLastCalledWith(expect.objectContaining({ linked: ACCOUNT_A }))
+  })
+})
