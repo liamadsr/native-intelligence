@@ -77,7 +77,7 @@ final class LeadSends: ObservableObject {
 
     func send(_ reply: LeadDetail.Reply, to id: String, name: String) {
         guard going.insert(id).inserted else { return }
-        let first = LeadWords.first(name)
+        let first = LeadWords.first(name), space = AppAPI.workspace
         // Leaving the app inside those seconds still lets it go.
         var hold = UIBackgroundTaskIdentifier.invalid
         hold = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(hold); hold = .invalid }
@@ -89,7 +89,7 @@ final class LeadSends: ObservableObject {
             var body: [String: Any] = ["draft_id": reply.draftId ?? NSNull(), "text": reply.text ?? ""]
             if reply.maybeSent == true { body["again"] = true }
             do {
-                let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/leads/\(AppAPI.segment(id))/send", body: body)
+                let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/leads/\(AppAPI.segment(id))/send", body: body, in: space)
                 AgentCall.shared.note("The reply to \(name) was sent")
                 Toasts.shared.show("Sent to \(first)")
             } catch { Toasts.shared.show(AppAPI.words(error), seconds: 7) }

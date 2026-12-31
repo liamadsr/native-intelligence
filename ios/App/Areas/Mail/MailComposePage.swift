@@ -192,6 +192,9 @@ struct MailByHand: View {
         }
     }
 
+    /// When a send was tried whose answer never came.
+    @State private var unsure: Date?
+
     private func load() async {
         do {
             let status: Status = try await AppAPI.call("GET", "/api/oauth/status")
@@ -210,17 +213,38 @@ struct MailByHand: View {
             struct Row: Decodable { let id: String }
             let scheduled: Row
         }
+        let here = AppRouter.shared.path
         do {
-            let answer: Answer = try await AppAPI.call("POST", "/api/account/email/scheduled", body: [
-                "account_id": from, "to": people, "subject": title, "body_html": MailRules.html(words),
-                "send_at": Date().addingTimeInterval(SendByVoice.undoSeconds).formatted(.iso8601),
-            ])
+            let id: String
+            // The last try may have been taken although its answer was lost: look before it goes twice.
+            if let unsure, let held = try await CardActions.scheduled().first(where: { row in
+                row.subject == title && row.status != "failed" && Set((row.toEmails ?? []).map { $0.lowercased() }) == Set(people.map { $0.lowercased() })
+                    && (AppAPI.date(row.createdAt) ?? .distantPast) > unsure.addingTimeInterval(-90)
+            }) { id = held.id }
+            else if let unsure, Date().timeIntervalSince(unsure) > SendByVoice.undoSeconds - 5 {
+                self.unsure = nil
+                problem = "I can’t tell whether it went. Look in your sent mail before you send it again."
+                return
+            } else {
+                let began = Date()
+                do {
+                    let answer: Answer = try await AppAPI.call("POST", "/api/account/email/scheduled", body: [
+                        "account_id": from, "to": people, "subject": title, "body_html": MailRules.html(words),
+                        "send_at": began.addingTimeInterval(SendByVoice.undoSeconds).formatted(.iso8601),
+                    ])
+                    id = answer.scheduled.id
+                } catch {
+                    if !(error is EveHTTPError) { unsure = began }
+                    throw error
+                }
+            }
+            unsure = nil
             dismiss()
-            AppRouter.shared.back()
+            AppRouter.shared.back(from: here)
             let who = people.count > 1 ? "\(people[0]) and \(people.count - 1) more" : people[0]
             Toasts.shared.show("Going to \(who) in a minute", seconds: 10) {
                 do {
-                    let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/email/scheduled/\(AppAPI.segment(answer.scheduled.id))/cancel")
+                    let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/email/scheduled/\(AppAPI.segment(id))/cancel")
                     Toasts.shared.show("Taken back. It’s in your drafts.")
                 } catch let error as EveHTTPError where error.status == 409 { Toasts.shared.show("It has already gone.") }
                 catch { Toasts.shared.show(AppAPI.words(error)) }

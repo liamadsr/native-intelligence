@@ -187,6 +187,7 @@ struct CRMPersonEditor: View {
     @State private var job: String
     @State private var notes: String
     @State private var problem: String?
+    @State private var asking = false
     @State private var saving = false
     @Environment(\.dismiss) private var dismiss
 
@@ -202,7 +203,7 @@ struct CRMPersonEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            NITopBar(leading: .close) { NIBarTitle("Details") } trailing: {
+            NITopBar(leading: .close, leave: { if !changes.isEmpty { asking = true } else { dismiss() } }) { NIBarTitle("Details") } trailing: {
                 NIRoundButton(icon: "check", label: "Keep the changes", fill: NI.primary, ink: NI.onPrimary) { Task { await save() } }
                     .opacity(saving ? 0.4 : 1)
             }
@@ -228,6 +229,7 @@ struct CRMPersonEditor: View {
         .presentationBackground(NI.background)
         .presentationCornerRadius(32)
         .interactiveDismissDisabled(!changes.isEmpty)
+        .asksBeforeLeaving($asking) { dismiss() }
     }
 
     /// Only what was changed, so a change made elsewhere meanwhile stays.

@@ -188,7 +188,7 @@ struct EmailCardView: View {
         case .going(_, let at):
             TimelineView(.periodic(from: .now, by: 1)) { time in
                 HStack(spacing: 12) {
-                    NIFold(icon: "check", title: time.date < at ? "Going to \(draft.toName)" : "Sent to \(draft.toName)",
+                    NIFold(icon: "check", title: "Going to \(draft.toName)",
                            detail: time.date < at ? "Undo until \(at.formatted(date: .omitted, time: .shortened))" : draft.subject)
                         .overlay(alignment: .trailing) {
                             if time.date < at {
@@ -198,6 +198,7 @@ struct EmailCardView: View {
                         }
                 }
             }
+            .task { await actions.settle(original) }
         case .sent(let at): NIFold(icon: "check", title: "Sent to \(draft.toName)", detail: at.formatted(date: .omitted, time: .shortened))
         case .discarded: NIFold(icon: "trash-2", title: "Put away", detail: draft.subject)
         }

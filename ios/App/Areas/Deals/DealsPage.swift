@@ -105,6 +105,9 @@ struct DealsPage: View {
             DealsAPI.offerUndo("Added \(said.title)", table, made) { await load() }
             await load()
             return nil
+        } catch let error as URLError where error.code != .notConnectedToInternet {
+            await load()
+            return "The answer got lost. Look whether it’s in the list before you add it again."
         } catch { return AppAPI.words(error) }
     }
 }

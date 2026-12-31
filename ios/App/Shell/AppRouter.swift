@@ -47,6 +47,8 @@ final class AppRouter: ObservableObject {
 
     func open(_ route: AppRoute) { path.append(route) }
     func back() { if !path.isEmpty { path.removeLast() } }
+    /// Back after some work, unless the person has already gone somewhere else meanwhile.
+    func back(from here: [AppRoute]) { if path == here { back() } }
     func go(to place: Place) {
         path = []
         self.place = place

@@ -96,6 +96,9 @@ struct LeadsPage: View {
                 Task { try? await Task.sleep(for: .milliseconds(400)); AppRouter.shared.open(.leads(.lead(id: id))) }
             }
             return nil
+        } catch let error as URLError where error.code != .notConnectedToInternet {
+            await load()
+            return "The answer got lost. Look whether it’s in the list before you add it again."
         } catch { return AppAPI.words(error) }
     }
 }

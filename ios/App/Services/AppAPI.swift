@@ -16,9 +16,10 @@ enum AppAPI {
     /// - Parameters:
     ///   - path: from `/api/…`; ids in it must already be safe for a path (`segment(_:)`).
     ///   - query: left out where nil.
+    ///   - space: the space it belongs to, where that may no longer be the open one.
     static func call<T: Decodable>(_ method: String = "GET", _ path: String, query: [String: String?] = [:],
-                                   body: [String: Any]? = nil, as type: T.Type = T.self) async throws -> T {
-        let data = try await data(method, path, query: query, body: body)
+                                   body: [String: Any]? = nil, in space: UUID? = nil, as type: T.Type = T.self) async throws -> T {
+        let data = try await data(method, path, query: query, body: body, in: space)
         if T.self == Done.self { return Done() as! T }
         return try decoder.decode(T.self, from: data)
     }
@@ -31,8 +32,8 @@ enum AppAPI {
         return WorkspaceService.shared.workspaceId
     }
 
-    static func data(_ method: String = "GET", _ path: String, query: [String: String?] = [:], body: [String: Any]? = nil) async throws -> Data {
-        guard let workspace else { throw AIBackendError.notAuthenticated }
+    static func data(_ method: String = "GET", _ path: String, query: [String: String?] = [:], body: [String: Any]? = nil, in space: UUID? = nil) async throws -> Data {
+        guard let workspace = space ?? workspace else { throw AIBackendError.notAuthenticated }
         var full = path
         let items = query.compactMap { key, value in value.map { URLQueryItem(name: key, value: $0) } }.sorted { $0.name < $1.name }
         if !items.isEmpty {
@@ -75,7 +76,7 @@ enum AppAPI {
     /// The moment a server time names, with or without parts of a second; a bare day is that day here.
     nonisolated static func date(_ text: String?) -> Date? {
         guard let text, !text.isEmpty else { return nil }
-        if text.count == 10 { return try? Date(text, strategy: .iso8601.year().month().day().dateSeparator(.dash)).addingTimeInterval(-Double(TimeZone.current.secondsFromGMT())) }
+        if text.count == 10 { return try? Date(text, strategy: Date.ISO8601FormatStyle(timeZone: .current).year().month().day().dateSeparator(.dash)) }
         if let date = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) { return date }
         if let date = try? Date(text, strategy: .iso8601) { return date }
         // Postgres writes microseconds, and sometimes a space for the T.

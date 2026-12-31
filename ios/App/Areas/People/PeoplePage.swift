@@ -74,8 +74,8 @@ struct PeoplePage: View {
         .buttonStyle(.niPress)
     }
 
-    private func more(_ next: @escaping () async -> Void) -> some View {
-        ProgressView().frame(maxWidth: .infinity, minHeight: 60).task { await next() }
+    private func more(_ next: @escaping () async -> Bool) -> some View {
+        CRMMore(next: next)
     }
 
     // MARK: - Reading
@@ -105,24 +105,26 @@ struct PeoplePage: View {
         }
     }
 
-    private func morePeople() async {
-        guard !fetching, let have = people else { return }
+    private func morePeople() async -> Bool {
+        guard !fetching, let have = people else { return true }
         fetching = true
         defer { fetching = false }
-        guard let next = try? await read(sort: "full_name", "asc", limit: Self.size, from: have.count) else { return }
+        guard let next = try? await read(sort: "full_name", "asc", limit: Self.size, from: have.count) else { return false }
         let known = Set(have.map(\.id))
         people = have + next.contacts.filter { !known.contains($0.id) }
         // The end, whatever the count said.
         total = next.contacts.isEmpty ? have.count : next.total ?? total
+        return true
     }
 
-    private func moreOfCompanies() async {
-        guard !fetching, let have = companies else { return }
+    private func moreOfCompanies() async -> Bool {
+        guard !fetching, let have = companies else { return true }
         fetching = true
         defer { fetching = false }
-        guard let next: CRMCompaniesAnswer = try? await AppAPI.call("GET", "/api/account/companies", query: ["limit": "\(Self.size)", "offset": "\(have.count)"]) else { return }
+        guard let next: CRMCompaniesAnswer = try? await AppAPI.call("GET", "/api/account/companies", query: ["limit": "\(Self.size)", "offset": "\(have.count)"]) else { return false }
         let known = Set(have.map(\.id))
         companies = have + next.companies.filter { !known.contains($0.id) }
         moreCompanies = next.companies.count == Self.size
+        return true
     }
 }

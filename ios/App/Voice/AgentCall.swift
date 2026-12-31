@@ -123,6 +123,9 @@ final class AgentCall: ObservableObject {
         news.append(what)
     }
 
+    /// Told to the agent with the next words, without a line under the talk.
+    func tellLater(_ what: String) { news.append(what) }
+
     /// The things the agent hasn't been told, once.
     func takeNews() -> [String] {
         defer { news = [] }

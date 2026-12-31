@@ -103,7 +103,10 @@ final class CalendarStore: ObservableObject {
         if AppAPI.workspace != space {
             space = AppAPI.workspace
             months = [:]
+            reading = []
+            oneSignIn = false
         }
+        if !oneSignIn { await readSignIns() }
         let wanted = Set(([date] + CalendarRules.week(of: date)).map(month))
         await withTaskGroup(of: Void.self) { group in
             for month in wanted { group.addTask { await self.read(month) } }
@@ -112,9 +115,9 @@ final class CalendarStore: ObservableObject {
 
     private func read(_ month: Date) async {
         guard reading.insert(month).inserted, let end = Calendar.current.date(byAdding: .month, value: 1, to: month) else { return }
-        defer { reading.remove(month) }
         struct Answer: Decodable { let events: [CalendarEvent]? }
         let from = space
+        defer { if from == space { reading.remove(month) } }
         do {
             let answer: Answer = try await AppAPI.call("GET", "/api/calendar/events", query: [
                 "timeMin": month.formatted(.iso8601), "timeMax": end.formatted(.iso8601), "maxResults": "500", "workspaceId": from?.uuidString.lowercased()])
@@ -128,13 +131,28 @@ final class CalendarStore: ObservableObject {
 
     // MARK: - Changing
 
+    /// One sign-in of each kind, so far as known.
+    @Published private var oneSignIn = false
+
     /// Whether the server can change an event: it writes to the main calendar of one sign-in, Google before
     /// Outlook, so an event from another calendar, or one the Mac's calendar app lent, can only be read.
     func canChange(_ event: CalendarEvent) -> Bool {
         guard event.source != "local_exchange", event.provider != "local_exchange", event.isMine else { return false }
+        // The server isn't told which sign-in an event is from: with two of them it could change the wrong copy.
+        guard oneSignIn else { return false }
         if let calendar = event.calendarId?.lowercased(), calendar != "primary", event.provider == "google", calendar != event.accountEmail?.lowercased() { return false }
         if event.provider == "microsoft", months.values.contains(where: { $0.contains { $0.provider == "google" } }) { return false }
         return true
+    }
+
+    private func readSignIns() async {
+        struct Status: Decodable {
+            struct Account: Decodable { let provider: String?; let capability: String? }
+            let accounts: [Account]?
+        }
+        guard let status: Status = try? await AppAPI.call("GET", "/api/oauth/status") else { return }
+        let calendars = (status.accounts ?? []).filter { $0.capability == "calendar" || $0.capability == "both" }
+        oneSignIn = Set(calendars.compactMap(\.provider)).allSatisfy { provider in calendars.filter { $0.provider == provider }.count == 1 }
     }
 
     func canMove(_ event: CalendarEvent) -> Bool { canChange(event) && !event.allDay }

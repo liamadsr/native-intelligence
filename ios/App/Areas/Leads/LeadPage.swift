@@ -259,10 +259,13 @@ struct LeadPage: View {
 
     private func merge(_ other: LeadDetail.Other) async {
         let target = "/api/account/contacts/\(AppAPI.segment(other.id))/merge"
+        let here = AppRouter.shared.path
         do {
             let _: AppAPI.Done = try await AppAPI.call("POST", target, body: ["source_id": id])
-            AppRouter.shared.back()
-            AppRouter.shared.open(.people(.person(id: other.id)))
+            if AppRouter.shared.path == here {
+                AppRouter.shared.back()
+                AppRouter.shared.open(.people(.person(id: other.id)))
+            }
             Toasts.shared.show("They’re one contact now") { [id] in
                 struct Merges: Decodable {
                     struct Merge: Decodable { let id: String; let sourceContactId: String?; let undoneAt: String? }

@@ -7,7 +7,6 @@ struct MailThreadPage: View {
     let account: String?
     @StateObject private var model = MailThreadModel()
     @ObservedObject private var store = MailStore.shared
-    @ObservedObject private var asked = AskAnywhere.shared
     @ObservedObject private var actions = CardActions.shared
     @State private var laterOpen = false
     @State private var opened: Set<String> = []
@@ -36,7 +35,6 @@ struct MailThreadPage: View {
             #endif
         }
         // The agent's answer went away: what it wrote may be a new draft here.
-        .onChange(of: asked.answer) { _, answer in if answer == nil { Task { await model.load(id, account: account) } } }
         .sheet(isPresented: $laterOpen) {
             MailLaterSheet { choice in
                 guard let thread = model.thread else { return }
@@ -56,7 +54,8 @@ struct MailThreadPage: View {
 
     /// Back to the list when it worked. It stays open when it didn't, with why.
     private func leave(_ act: @escaping () async -> Bool) {
-        Task { if await act() { AppRouter.shared.back() } }
+        let here = AppRouter.shared.path
+        Task { if await act() { AppRouter.shared.back(from: here) } }
     }
 
     @ViewBuilder

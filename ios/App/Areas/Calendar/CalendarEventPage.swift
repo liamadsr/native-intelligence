@@ -56,7 +56,8 @@ struct CalendarEventPage: View {
         .confirmationDialog("Call off “\(event?.name ?? "")”?", isPresented: $asking, titleVisibility: .visible) {
             Button("Call it off", role: .destructive) {
                 guard let event else { return }
-                Task { if await store.callOff(event) { AppRouter.shared.back() } }
+                let here = AppRouter.shared.path
+                Task { if await store.callOff(event) { AppRouter.shared.back(from: here) } }
             }
             Button("Keep it", role: .cancel) {}
         } message: {

@@ -205,6 +205,21 @@ struct CRMSayItSheet: View {
     }
 }
 
+/// The end of a list that goes on: it reads the next part when it comes into view, or offers to try again.
+struct CRMMore: View {
+    /// Whether it worked.
+    let next: () async -> Bool
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if failed { Button("Try again") { failed = false }.buttonStyle(.niSmall()) }
+            else { ProgressView().task { failed = !(await next()) && !Task.isCancelled } }
+        }
+        .frame(maxWidth: .infinity, minHeight: 60)
+    }
+}
+
 /// Words changed by hand, over the page they are from.
 struct CRMWordsEditor: View {
     var title = "Edit"
@@ -212,6 +227,7 @@ struct CRMWordsEditor: View {
     let keep: @MainActor (String) async -> String?
     @State private var words: String
     @State private var problem: String?
+    @State private var asking = false
     @State private var keeping = false
     @FocusState private var typing: Bool
     @Environment(\.dismiss) private var dismiss
@@ -226,7 +242,7 @@ struct CRMWordsEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            NITopBar(leading: .close) { NIBarTitle(title) } trailing: {
+            NITopBar(leading: .close, leave: { if words != original { asking = true } else { dismiss() } }) { NIBarTitle(title) } trailing: {
                 NIRoundButton(icon: "check", label: "Keep the changes", fill: NI.primary, ink: NI.onPrimary) {
                     guard !keeping else { return }
                     guard words != original else { return dismiss() }
@@ -248,6 +264,7 @@ struct CRMWordsEditor: View {
         .presentationCornerRadius(32)
         // What was typed isn't lost to a swipe.
         .interactiveDismissDisabled(words != original)
+        .asksBeforeLeaving($asking) { dismiss() }
         .onAppear { typing = true }
     }
 }

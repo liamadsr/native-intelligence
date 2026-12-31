@@ -176,7 +176,13 @@ enum MailRules {
     /// the web only once asked for, since fetching one tells the sender it was opened.
     static func page(_ html: String, pictures: Bool, paper: Bool) -> String {
         // The policy doesn't cover the hints a browser follows early, and a base would change where links go.
-        let body = html.replacingOccurrences(of: #"(?i)<(link|base|meta)\b[^>]*>"#, with: "", options: .regularExpression)
+        // Again until none is left: taking one out can put another together.
+        var body = html
+        while true {
+            let less = body.replacingOccurrences(of: #"(?i)<(link|base|meta)\b[^>]*>"#, with: "", options: .regularExpression)
+            if less == body { break }
+            body = less
+        }
         let policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:\(pictures ? " https: http:" : ""); form-action 'none'; frame-src 'none'"
         let ink = paper ? "color:#0d0d0d;background:#fff" : "color:#0d0d0d"
         let dark = paper ? "" : "@media(prefers-color-scheme:dark){html,body{color:#ededed}#ni *{color:inherit!important}#ni a{color:#a9c6ff!important}}"

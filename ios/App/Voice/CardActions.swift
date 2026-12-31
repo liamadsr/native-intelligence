@@ -16,7 +16,9 @@ final class CardActions: ObservableObject {
         case discarded
     }
 
-    @Published private var states: [String: State] = CardActions.load()
+    /// What became of a card, and when, so the oldest are the ones forgotten.
+    private struct Kept: Codable { var state: State; var at: Date }
+    @Published private var kept: [String: Kept] = CardActions.load()
     /// The person's own changes to a draft, before it goes.
     @Published private var edits: [String: EmailDraftCard] = [:]
     /// Drafts being sent right now, so a second press does nothing.
@@ -25,14 +27,41 @@ final class CardActions: ObservableObject {
     private init() {}
 
     func state(of draft: EmailDraftCard) -> State {
-        let state = states[draft.draftID] ?? .waiting
-        if case .going(_, let at) = state, at.addingTimeInterval(5) < Date() { return .sent(at: at) }
-        return state
+        kept[draft.draftID]?.state ?? .waiting
+    }
+
+    /// Once its minute is over: whether it really went. It stays "going" until the server says.
+    func settle(_ original: EmailDraftCard) async {
+        guard case .going(let id, let at) = state(of: original) else { return }
+        try? await Task.sleep(for: .seconds(max(0, at.timeIntervalSinceNow) + 8))
+        for _ in 0..<10 {
+            guard !Task.isCancelled, case .going(id, _) = state(of: original) else { return }
+            if let rows = try? await Self.scheduled() {
+                guard let row = rows.first(where: { $0.id == id }) else { return set(original, .sent(at: at)) }
+                if row.status == "failed" {
+                    set(original, .waiting)
+                    return Toasts.shared.show("“\(original.subject)” didn’t go. It’s still a draft.", seconds: 7)
+                }
+            }
+            try? await Task.sleep(for: .seconds(20))
+        }
+    }
+
+    /// The sends the server still holds: waiting, on their way, or failed.
+    struct Held: Decodable { let id: String; let status: String?; let subject: String?; let toEmails: [String]?; let createdAt: String? }
+    static func scheduled() async throws -> [Held] {
+        struct Answer: Decodable { let scheduled: [Held] }
+        let answer: Answer = try await AppAPI.call("GET", "/api/account/email/scheduled")
+        return answer.scheduled
     }
 
     /// The draft with the person's changes.
     func shown(_ draft: EmailDraftCard) -> EmailDraftCard { edits[draft.draftID] ?? draft }
-    func edit(_ draft: EmailDraftCard) { edits[draft.draftID] = draft }
+    func edit(_ draft: EmailDraftCard) {
+        edits[draft.draftID] = draft
+        // Otherwise "make it shorter" would go back to the agent's own words.
+        AgentCall.shared.tellLater("The person changed the draft “\(draft.subject)” (draft \(draft.draftID)) by hand. It now reads:\n\(draft.body)")
+    }
 
     // MARK: - Sending
 
@@ -70,7 +99,14 @@ final class CardActions: ObservableObject {
                              "bcc": draft.bcc.map { EmailDraftCard.split($0).address }, "subject": draft.subject, "body": draft.body] as [String: Any]
         }
         do {
-            let answer: ScheduledSend = try await AppAPI.call("POST", "/api/account/email/scheduled", body: body)
+            let answer: ScheduledSend
+            do { answer = try await AppAPI.call("POST", "/api/account/email/scheduled", body: body) }
+            catch let error as EveHTTPError where error.status == 404 && takenBack.contains(original.draftID) {
+                // Sending it with changes gave the draft a new id in the mailbox.
+                guard let now = await Self.moved(draft) else { throw error }
+                body["draft_id"] = now
+                answer = try await AppAPI.call("POST", "/api/account/email/scheduled", body: body)
+            }
             set(original, .going(id: answer.scheduled.id, at: at))
             let name = draft.toName
             AgentCall.shared.note("The email “\(draft.subject)” to \(name) was sent")
@@ -80,16 +116,35 @@ final class CardActions: ObservableObject {
     }
 
     func undo(_ original: EmailDraftCard) async {
-        guard case .going(let id, _) = states[original.draftID] ?? .waiting else { return }
+        guard case .going(let id, _) = state(of: original) else { return }
         do {
             let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/email/scheduled/\(AppAPI.segment(id))/cancel")
             set(original, .waiting)
+            takenBack.insert(original.draftID)
             AgentCall.shared.note("The email “\(original.subject)” was taken back and is a draft again")
             Toasts.shared.show("Taken back. It’s still a draft.")
         } catch let error as EveHTTPError where error.status == 409 {
             set(original, .sent(at: Date()))
             Toasts.shared.show("It has already gone.")
         } catch { Toasts.shared.show(AppAPI.words(error)) }
+    }
+
+    /// Drafts taken back after Send.
+    private var takenBack: Set<String> = []
+
+    /// The id a draft has now: the one on its thread that says the same.
+    private static func moved(_ draft: EmailDraftCard) async -> String? {
+        struct Thread: Decodable {
+            struct Message: Decodable { let id: String; let isDraft: Bool?; let subject: String?; let bodyText: String?; let bodyHtml: String? }
+            let messages: [Message]?
+        }
+        func bare(_ text: String) -> String { text.filter { $0.isLetter || $0.isNumber } }
+        guard let thread: Thread = try? await AppAPI.call("GET", "/api/account/email/threads/\(AppAPI.segment(draft.threadID))") else { return nil }
+        let same = (thread.messages ?? []).filter { message in
+            let words = message.bodyText.flatMap { $0.isEmpty ? nil : $0 } ?? MailRules.plain(message.bodyHtml ?? "")
+            return message.isDraft == true && bare(words) == bare(draft.body)
+        }
+        return same.count == 1 ? same[0].id : nil
     }
 
     func discard(_ original: EmailDraftCard) async {
@@ -107,17 +162,20 @@ final class CardActions: ObservableObject {
 
     // MARK: - Kept on this phone
 
-    private static let key = "ni.agent.cards"
+    private static let key = "ni.agent.cards.2"
 
     private func set(_ draft: EmailDraftCard, _ state: State) {
-        states[draft.draftID] = state
-        // A hundred are plenty: older cards have scrolled far away.
-        if states.count > 120 { states = Dictionary(uniqueKeysWithValues: states.suffix(100)) }
-        UserDefaults.standard.set(try? JSONEncoder().encode(states), forKey: Self.key)
+        kept[draft.draftID] = Kept(state: state, at: Date())
+        // A hundred are plenty: older cards have scrolled far away. One on its way out is never forgotten.
+        if kept.count > 120 {
+            let old = kept.filter { if case .going = $0.value.state { false } else { true } }.sorted { $0.value.at < $1.value.at }
+            for (id, _) in old.prefix(kept.count - 100) { kept[id] = nil }
+        }
+        UserDefaults.standard.set(try? JSONEncoder().encode(kept), forKey: Self.key)
     }
 
-    private static func load() -> [String: State] {
-        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([String: State].self, from: $0) } ?? [:]
+    private static func load() -> [String: Kept] {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([String: Kept].self, from: $0) } ?? [:]
     }
 }
 

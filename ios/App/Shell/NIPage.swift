@@ -20,6 +20,8 @@ struct NIAsk {
 struct NITopBar<Center: View, Trailing: View>: View {
     enum Leading { case menu, back, close, none }
     var leading: Leading = .back
+    /// Instead of going away at once.
+    var leave: (() -> Void)?
     @ViewBuilder var center: Center
     @ViewBuilder var trailing: Trailing
     @Environment(\.dismiss) private var dismiss
@@ -31,7 +33,7 @@ struct NITopBar<Center: View, Trailing: View>: View {
                 switch leading {
                 case .menu: NIRoundButton(icon: "panel-left", label: "Everything") { AppRouter.shared.open(.menu) }
                 case .back: NIRoundButton(icon: "chevron-left", label: "Back") { dismiss() }
-                case .close: NIRoundButton(icon: "x", label: "Close") { dismiss() }
+                case .close: NIRoundButton(icon: "x", label: "Close") { if let leave { leave() } else { dismiss() } }
                 case .none: Color.clear.frame(width: 44, height: 44)
                 }
                 Spacer(minLength: 0)
@@ -67,7 +69,14 @@ struct NIPage<Center: View, Trailing: View, Content: View>: View {
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            if let refresh { scroll.refreshable { await refresh() } } else { scroll }
+            if let refresh {
+                scroll.refreshable { await refresh() }
+                    // What the agent was asked here may have changed the page.
+                    .onReceive(AskAnywhere.shared.$answer.dropFirst()) { answer in if answer == nil { Task { await refresh() } } }
+                    .onReceive(ChatSessionStore.shared.general.$isProcessing.dropFirst().removeDuplicates()) { busy in
+                        if !busy, AgentCall.shared.isOn { Task { await refresh() } }
+                    }
+            } else { scroll }
         }
     }
 }
@@ -113,6 +122,16 @@ struct NIPageFrame<Center: View, Trailing: View, Content: View>: View {
             }
             .background(NI.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+extension View {
+    /// Asks before typed words are thrown away.
+    func asksBeforeLeaving(_ asking: Binding<Bool>, leave: @escaping () -> Void) -> some View {
+        confirmationDialog("Leave without keeping your changes?", isPresented: asking, titleVisibility: .visible) {
+            Button("Throw them away", role: .destructive, action: leave)
+            Button("Go on typing", role: .cancel) {}
+        }
     }
 }
 

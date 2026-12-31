@@ -69,10 +69,10 @@ enum AgentCallTests {
     }
 
     static func money() {
-        for yes in ["Here’s the quote: $4,800", "that’s 640 dollars", "invoice 1042 is attached", "please pay by Friday", "€20", "a deposit holds the date", "5k"] {
+        for yes in ["Here’s the quote: $4,800", "that’s 640 dollars", "invoice 1042 is attached", "please pay by Friday", "€20", "a deposit holds the date", "5k", "500$", "500 €", "five hundred dollars", "1 million dollars", "CHF 200", "200 chf", "twenty-five euros", "two grand"] {
             check(SendByVoice.hasMoney(yes), "money: \(yes)")
         }
-        for no in ["See you Thursday at 8", "Theo drives on the 12th", "14 tables and an arch", "Thanks for the kind words", "display the billboard"] {
+        for no in ["See you Thursday at 8", "Theo drives on the 12th", "14 tables and an arch", "Thanks for the kind words", "display the billboard", "five hundred roses", "a thousand thanks"] {
             check(!SendByVoice.hasMoney(no), "no money: \(no)")
         }
     }

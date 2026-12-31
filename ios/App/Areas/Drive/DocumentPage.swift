@@ -12,7 +12,7 @@ struct DocumentPage: View {
 
     private struct Clash { let words: String; let revision: Int }
     private enum Sheet: Identifiable {
-        case edit, sharing, share(CRMShared)
+        case edit(words: String, revision: Int?), sharing, share(CRMShared)
         var id: String { switch self { case .edit: "edit"; case .sharing: "sharing"; case .share: "share" } }
     }
     private struct Answer: Decodable { let document: DriveDocument }
@@ -25,7 +25,7 @@ struct DocumentPage: View {
                refresh: { await load() }) { EmptyView() } trailing: {
             if let document {
                 NIRoundButton(icon: "share", label: "Share") { sheet = .sharing }
-                if document.canEdit == true { NIRoundButton(icon: "pencil", label: "Type in it") { sheet = .edit } }
+                if document.canEdit == true { NIRoundButton(icon: "pencil", label: "Type in it") { sheet = .edit(words: document.content ?? "", revision: document.revision) } }
             }
         } content: {
             if let document { content(document) } else { CRMFirstRead(problem: problem) { await load() } }
@@ -33,13 +33,19 @@ struct DocumentPage: View {
         .task { await load() }
         .sheet(item: $sheet) { sheet in
             switch sheet {
-            case .edit: CRMWordsEditor(title: title, words: document?.content ?? "") { await save($0, over: document?.revision) }
+            case .edit(let words, let revision): CRMWordsEditor(title: title, words: words) { await save($0, over: revision) }
             case .sharing: sharing
             case .share(let shared): CRMShareSheet(items: shared.items)
             }
         }
         .alert("Someone changed it while you typed", isPresented: Binding { clash != nil } set: { if !$0 { clash = nil } }, presenting: clash) { clash in
-            Button("Keep mine") { Task { if let problem = await save(clash.words, over: clash.revision) { Toasts.shared.show(problem) } } }
+            Button("Keep mine") { Task { 
+                guard let problem = await save(clash.words, over: clash.revision) else { return }
+                Toasts.shared.show(problem)
+                // The words are only here: ask again.
+                try? await Task.sleep(for: .milliseconds(500))
+                self.clash = clash
+            } }
             Button("Copy mine, keep theirs") { UIPasteboard.general.string = clash.words; Toasts.shared.show("Your words are copied") }
         } message: { _ in Text("Yours can take the place of theirs. Or keep theirs, with your words copied so you can put them in.") }
     }

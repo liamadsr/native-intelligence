@@ -58,7 +58,7 @@ struct DrivePage: View {
                 ForEach(files) { file in
                     CRMOpenRow(title: file.name, detail: detail(file), trail: "", route: .drive(.file(id: file.id))) { DriveIcon(kind: file.kind) }
                 }
-                if nextFiles != nil { ProgressView().frame(maxWidth: .infinity, minHeight: 60).task { await moreFiles() } }
+                if nextFiles != nil { CRMMore(next: moreFiles) }
             }
         } else { CRMFirstRead(problem: problem) { await load() } }
     }
@@ -92,14 +92,15 @@ struct DrivePage: View {
         }
     }
 
-    private func moreFiles() async {
-        guard !fetching, let from = nextFiles else { return }
+    private func moreFiles() async -> Bool {
+        guard !fetching, let from = nextFiles else { return true }
         fetching = true
         defer { fetching = false }
-        guard let answer: FilesAnswer = try? await AppAPI.call("GET", "/api/account/files", query: ["limit": "50", "offset": "\(from)"]) else { return }
+        guard let answer: FilesAnswer = try? await AppAPI.call("GET", "/api/account/files", query: ["limit": "50", "offset": "\(from)"]) else { return false }
         let known = Set((files ?? []).map(\.id))
         files = (files ?? []) + answer.files.filter { !known.contains($0.id) }
         nextFiles = answer.nextOffset
+        return true
     }
 
     /// The newest of the space's documents, spreadsheets and files, put together.
