@@ -7,7 +7,6 @@ struct dial8_iOSApp: App {
 
     init() {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-previewEveChat") { return }
         if ProcessInfo.processInfo.arguments.contains("-previewTeamChat") { return }
         if ProcessInfo.processInfo.arguments.contains("-previewTeamCall") { return }
         if PreviewServer.on { return }
@@ -62,9 +61,7 @@ struct dial8_iOSApp: App {
         WindowGroup {
             Group {
                 #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("-previewEveChat") {
-                    iOSEveChatPreview()
-                } else if ProcessInfo.processInfo.arguments.contains("-previewTeamChat") {
+                if ProcessInfo.processInfo.arguments.contains("-previewTeamChat") {
                     iOSTeamChatPreview()
                 } else if ProcessInfo.processInfo.arguments.contains("-previewTeamCall") {
                     iOSTeamCallPreview()
@@ -154,23 +151,3 @@ extension dial8_iOSApp {
         #endif
     }
 }
-
-#if DEBUG
-private struct iOSEveChatPreview: View {
-    @StateObject private var model = iOSEveChatViewModel.preview()
-    @State private var showingPicker = false
-    @State private var showingProfile = false
-    var body: some View {
-        iOSAIChatView(viewModel: model)
-            .background(Color(.systemBackground))
-            .task {
-                showingPicker = ProcessInfo.processInfo.arguments.contains("-previewEveAgentPicker")
-                showingProfile = ProcessInfo.processInfo.arguments.contains("-previewEveAgentProfile")
-            }
-            .sheet(isPresented: $showingPicker) { iOSAgentPicker(viewModel: model) }
-            .sheet(isPresented: $showingProfile) {
-                if let agent = model.selectedAgent { iOSAgentProfile(agent: agent, working: false) }
-            }
-    }
-}
-#endif

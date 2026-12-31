@@ -568,41 +568,5 @@ extension iOSEveChatViewModel {
             pieces[line.id] = parts
         }
     }
-
-    /// Local visual fixture: no credentials, model calls, or server mutations.
-    static func preview() -> iOSEveChatViewModel {
-        let model = iOSEveChatViewModel()
-        model.isPreview = true
-        let workspace = UUID()
-        model.agents = [
-            ("Researcher", "Find answers and explore ideas"),
-            ("Writer", "Turn your ideas into clear writing"),
-            ("Developer", "Build, debug, and ship"),
-            ("Correspondent", "Stay on top of conversations"),
-            ("Triage", "Make room for what matters"),
-            ("Extraction", "Find the next steps in your captures"),
-            ("Reconciler", "Keep your workspace up to date")
-        ].map { name, detail in
-            iOSChatAgent(id: UUID(), name: name, detail: detail, workspaceID: workspace, kind: .teammate)
-        }
-        model.selectedAgent = model.agents.first
-        let id = UUID()
-        model.messages = [
-            AgentMessage(threadId: id, role: .user, content: "Help me get ready for the week."),
-            AgentMessage(threadId: id, role: .assistant, content: "Let's start with what matters most. I can research a topic, help you prepare for a meeting, or look through your recent captures.\n\nWhat would you like to focus on?")
-        ]
-        // Native Intelligence itself, whose face is the orb: `-previewEveOrb empty`, `working`, `failed` or `resting`.
-        let arguments = ProcessInfo.processInfo.arguments
-        if let flag = arguments.firstIndex(of: "-previewEveOrb"), arguments.indices.contains(flag + 1) {
-            model.selectedAgent = nil
-            switch arguments[flag + 1] {
-            case "empty": model.messages = []
-            case "working": model.messages.removeLast(); model.isProcessing = true
-            case "failed": model.messages.removeLast(); model.lastError = "The connection was lost."
-            default: break
-            }
-        }
-        return model
-    }
 }
 #endif

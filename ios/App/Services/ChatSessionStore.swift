@@ -44,7 +44,7 @@ final class ChatSessionStore {
     // MARK: - State
 
     /// The single general-mode chat view model. Constructed once, lives for the
-    /// process lifetime, and is handed to every presentation of iOSAIChatView.
+    /// process lifetime.
     let general: iOSEveChatViewModel
 
     private var cancellables = Set<AnyCancellable>()

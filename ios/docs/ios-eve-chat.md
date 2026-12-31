@@ -43,6 +43,6 @@ xcodebuild -project Dial8.xcodeproj -scheme Dial8 \
 
 Contract tests run the real Swift transport against a local fixture server. They cover versioned projections, replay deduplication, mint/register/send ordering, account and workspace checks, delivery filtering, cursor reconnects, uncertain acknowledgments, retired sessions, persistence, pending approvals, and usage denial.
 
-DEBUG launch argument `-previewEveChat` opens the actual chat UI with local fixture data. Add `-previewEveAgentPicker` or `-previewEveAgentProfile` to preview those sheets without calling a model. These are visual fixtures, not evidence of an authenticated server conversation.
+To look at the chat without signing in, launch a DEBUG build with `-previewApp YES -previewPage PhHome` (or `PhChatAsk`, `PhChatFail`, `PhChatPlan`): made-up data, no model call. These are visual fixtures, not evidence of an authenticated server conversation.
 
 Verified on 2026-10-04: Development iOS simulator build, local contract suite, simulator chat/picker/profile rendering, and read-only DEV/PRD database schema compatibility. An authenticated real-user Eve turn and physical-device run remain unverified. No backend deployment or database migration is required by these native changes.
