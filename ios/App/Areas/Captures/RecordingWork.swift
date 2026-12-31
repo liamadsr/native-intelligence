@@ -26,6 +26,8 @@ final class RecordingWork: ObservableObject {
     @Published private(set) var added: [Added] = []
     @Published private(set) var stays = false
     private var tells = false
+    /// Photos and files on their way up right now.
+    private var uploading: Set<UUID> = []
     private var hiding: Task<Void, Never>?
     private var watching: Set<AnyCancellable> = []
     private var recorder: iOSRecordingService { .shared }
@@ -72,7 +74,7 @@ final class RecordingWork: ObservableObject {
 
     // MARK: - Finishing
 
-    private enum End { case kept(UUID), nothing, failed }
+    private enum End { case kept(UUID), nothing(String?), failed }
 
     /// Finishes, and when it is safe closes the page and opens the capture, where its notes come in.
     func finishAndOpen() async {
@@ -85,7 +87,7 @@ final class RecordingWork: ObservableObject {
         if up { AppRouter.shared.cover = nil }
         switch end {
         case .kept(let id): AppRouter.shared.open(.captures(.capture(id: id)))
-        case .nothing: Toasts.shared.show("Nobody said anything, so nothing was kept.")
+        case .nothing(let why): Toasts.shared.show(why.map { "Nothing was kept. \($0)" } ?? "Nobody said anything, so nothing was kept.", seconds: why == nil ? nil : 7)
         case .failed: break
         }
     }
@@ -110,17 +112,22 @@ final class RecordingWork: ObservableObject {
         }
         let words = recorder.segments.sorted { $0.segmentIndex < $1.segmentIndex }.filter { !$0.text.isEmpty }
         let notes = recorder.liveUserNotes.trimmingCharacters(in: .whitespacesAndNewlines)
-        if words.isEmpty, notes.isEmpty, added.isEmpty {
+        let title = recorder.liveNoteTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if words.isEmpty, notes.isEmpty, title.isEmpty, added.isEmpty {
+            // Said before the recorder forgets it: hearing nothing and failing to hear are not the same.
+            let why = recorder.errorMessage
             await recorder.cancelRecording()?.value
             clear()
-            return .nothing
+            return .nothing(why)
         }
-        guard let person = SupabaseManager.shared.currentUser?.id else { problem = "Sign in to save it. It’s still here."; return .failed }
+        // One going up now would go up a second time with the rest.
+        for _ in 0..<50 where !uploading.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+        guard let person = recorder.startedBy ?? SupabaseManager.shared.currentUser?.id else { problem = "Sign in to save it. It’s still here."; return .failed }
         let made = recorder.activeCaptureId
         let end = Date()
-        let capture = HeldCapture(id: made ?? UUID(), userID: person, workspaceID: WorkspaceService.shared.workspaceId,
+        let capture = HeldCapture(id: made ?? recorder.askedId ?? UUID(), userID: person, workspaceID: recorder.startedIn ?? WorkspaceService.shared.workspaceId,
                                   startedAt: recorder.recordingStartedAt ?? end.addingTimeInterval(-recorder.elapsedSeconds), endedAt: end, seconds: Int(recorder.elapsedSeconds),
-                                  title: recorder.liveNoteTitle.trimmingCharacters(in: .whitespacesAndNewlines), projectID: recorder.liveSelectedProjectId, stays: stays, notes: notes,
+                                  title: title, projectID: recorder.liveSelectedProjectId, stays: stays, notes: notes,
                                   // The website's own form, a line for each thing said.
                                   transcript: words.map { "[\($0.source.displayLabel)] \($0.text)" }.joined(separator: "\n"),
                                   files: added.filter { $0.data != nil }.map { .init(id: $0.id, name: $0.name, at: $0.at) }, step: made == nil ? .new : .made)
@@ -157,6 +164,8 @@ final class RecordingWork: ObservableObject {
     func add(file url: URL) async -> Bool {
         let open = url.startAccessingSecurityScopedResource()
         defer { if open { url.stopAccessingSecurityScopedResource() } }
+        guard AttachmentConfig.isAllowedExtension(url.pathExtension.lowercased()) else { say("That kind of file can’t be added. Pictures, PDFs and documents can.", for: 5); return false }
+        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, Int64(size) > AttachmentConfig.maxFileSizeBytes { say("That file is too big to add.", for: 4); return false }
         guard let data = try? Data(contentsOf: url) else { say("That file couldn’t be opened.", for: 4); return false }
         await add(data, named: url.lastPathComponent, isPhoto: false)
         return true
@@ -167,8 +176,10 @@ final class RecordingWork: ObservableObject {
         added.append(item)
         guard let id = recorder.activeCaptureId else { return }
         // Up right away where it can be. Else it stays here and goes with the rest.
-        if (try? await AttachmentService.shared.uploadAttachmentData(data: data, fileName: name, noteId: id, projectId: recorder.liveSelectedProjectId)) != nil,
-           let index = added.firstIndex(where: { $0.id == item.id }) { added[index].data = nil }
+        uploading.insert(item.id)
+        defer { uploading.remove(item.id) }
+        guard (try? await AttachmentService.shared.uploadAttachmentData(data: data, fileName: name, noteId: id, projectId: recorder.liveSelectedProjectId, workspaceId: recorder.startedIn)) != nil else { return }
+        if let index = added.firstIndex(where: { $0.id == item.id }) { added[index].data = nil } else { HeldCaptures.shared.isUp(item.id, of: id) }
     }
 
     // MARK: - The first time

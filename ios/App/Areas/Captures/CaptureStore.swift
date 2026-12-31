@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import Supabase
 
 /// The person's captures, newest first: NotesService's list, with what the pages do to it.
 @MainActor
@@ -8,6 +9,7 @@ final class CaptureStore: ObservableObject {
 
     @Published private(set) var all: [Note] = []
     @Published private(set) var loaded = false
+    @Published private(set) var problem: String?
     /// Put away a moment ago.
     @Published private var gone: Set<UUID> = []
     private var watching: Set<AnyCancellable> = []
@@ -48,8 +50,8 @@ final class CaptureStore: ObservableObject {
             return
         }
         #endif
-        await NotesService.shared.fetchAllNotesForSearch()
-        loaded = true
+        problem = await NotesService.shared.fetchAllNotesForSearch().map(AppAPI.words)
+        if problem == nil { loaded = true }
     }
 
     /// One, from the list or from the server.
@@ -65,6 +67,16 @@ final class CaptureStore: ObservableObject {
         return try? await NotesService.shared.fetchNote(by: id)
     }
 
+    /// One, or nil when it is gone. Throws when it couldn't be asked for: that isn't the same.
+    func look(_ id: UUID) async throws -> Note? {
+        #if DEBUG
+        if PreviewServer.on { return await capture(id) }
+        #endif
+        if let known = HeldCaptures.shared.held(id)?.note ?? NotesService.shared.getNote(by: id) { return known }
+        do { return try await NotesService.shared.fetchNote(by: id) }
+        catch let error as PostgrestError where error.code == "PGRST116" { return nil }
+    }
+
     /// Read again, for notes that were still being written.
     func reread(_ id: UUID) async -> Note? {
         #if DEBUG
@@ -77,31 +89,43 @@ final class CaptureStore: ObservableObject {
     /// Into the archive, the way the website puts one away. It can be taken back.
     func putAway(_ capture: Note) async -> Bool {
         let path = "/api/account/captures/\(capture.id.uuidString.lowercased())"
-        if let held = HeldCaptures.shared.held(capture.id) {
-            HeldCaptures.shared.throwAway(capture.id)
-            if held.step == .new { Toasts.shared.show("Deleted"); return true }
-        }
+        // The phone's copy has more of it than the website: it stays until the website has said yes and Undo is over.
+        let held = HeldCaptures.shared.held(capture.id)
+        if held != nil { HeldCaptures.shared.setAside(capture.id) }
         do {
-            let _: AppAPI.Done = try await AppAPI.call("DELETE", path)
+            let onlyHere = held?.step == .new
+            if !onlyHere { let _: AppAPI.Done = try await AppAPI.call("DELETE", path) }
             gone.insert(capture.id)
+            if held != nil { HeldCaptures.shared.bury(capture.id, after: 9, off: !onlyHere) }
             Toasts.shared.show("Deleted") { [weak self] in
+                if onlyHere {
+                    self?.gone.remove(capture.id)
+                    return HeldCaptures.shared.putBack(capture.id)
+                }
                 do {
                     let _: AppAPI.Done = try await AppAPI.call("PATCH", path, body: ["status": "active"])
                     self?.gone.remove(capture.id)
+                    if held != nil { HeldCaptures.shared.putBack(capture.id) }
                     await self?.refresh()
                 } catch { Toasts.shared.show(AppAPI.words(error)) }
             }
             return true
-        } catch { Toasts.shared.show(AppAPI.words(error)); return false }
+        } catch {
+            if held != nil { HeldCaptures.shared.putBack(capture.id) }
+            Toasts.shared.show(AppAPI.words(error))
+            return false
+        }
     }
 
     func rename(_ capture: Note, to title: String) async -> Note? {
-        if HeldCaptures.shared.held(capture.id) != nil {
-            HeldCaptures.shared.rename(capture.id, to: title)
-            return HeldCaptures.shared.held(capture.id)?.note
-        }
         var change = UpdateNoteDTO()
         change.title = title
+        if let held = HeldCaptures.shared.held(capture.id) {
+            // Past its first step the name has gone up already, or is going now.
+            if held.step != .new, await update(capture, change) == nil { return nil }
+            HeldCaptures.shared.rename(capture.id, to: title)
+            return HeldCaptures.shared.held(capture.id)?.note ?? NotesService.shared.getNote(by: capture.id)
+        }
         return await update(capture, change)
     }
 
@@ -133,7 +157,7 @@ enum NotesState {
         let words = [capture.aiSummary, capture.summary].contains { !($0?.isEmpty ?? true) }
         let live = iOSRecordingService.shared.activeCaptureId == capture.id
         if let page = PreviewState.of(capture) { self = page }
-        else if let held = HeldCaptures.shared.held(capture.id) { self = !Signal.shared.online ? .held : held.refusals > 0 && !HeldCaptures.shared.going ? .stalled : .writing }
+        else if let held = HeldCaptures.shared.held(capture.id) { self = !Signal.shared.online ? .held : HeldCaptures.shared.going ? .writing : .stalled }
         else if words { self = .written }
         else if let space = capture.workspaceId, let now = WorkspaceService.shared.workspaceId, space != now, capture.isInterrupted || capture.batchProcessedAt == nil { self = .elsewhere }
         else if capture.isInterrupted, !live { self = .interrupted }

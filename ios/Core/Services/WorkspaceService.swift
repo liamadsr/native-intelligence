@@ -176,7 +176,7 @@ final class WorkspaceService: ObservableObject {
             case .noTeam: return "No team found in your workspace."
             case .noDefaultState: return "No default workflow state configured for your team."
             case .notAMember: return "You're not a member of that workspace."
-            case .captureInProgress: return "Finish the current capture before switching workspaces."
+            case .captureInProgress: return "Finish the recording, or throw it away, before you change spaces."
             }
         }
     }
@@ -343,7 +343,7 @@ final class WorkspaceService: ObservableObject {
         }
         guard workspaceId != self.workspaceId else { return }
 
-        if iOSRecordingService.shared.hasActiveSession {
+        if iOSRecordingService.shared.holdsWords {
             throw WorkspaceError.captureInProgress
         }
 

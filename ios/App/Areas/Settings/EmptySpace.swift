@@ -47,7 +47,7 @@ struct EmptySpace: View {
     }
 
     private func goBack(_ id: UUID) {
-        guard !iOSRecordingService.shared.hasActiveSession else { return Toasts.shared.show("Stop the recording first.") }
+        guard !iOSRecordingService.shared.holdsWords else { return Toasts.shared.show("Finish the recording first, or throw it away.") }
         moving = true
         Task {
             AgentCall.shared.stop()

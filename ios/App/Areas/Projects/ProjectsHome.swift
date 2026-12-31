@@ -25,9 +25,9 @@ struct ProjectsHome: View {
             NIRoundButton(icon: "plus", label: "A new project") { adding = true }
         } content: {
             if !store.open.isEmpty { rows("Open", store.open, first: true) }
-            else if store.loaded { NIEmpty(title: "No projects yet", detail: "One keeps the meetings, files and to-dos that belong together.") }
+            else if store.loaded, store.closed.isEmpty { NIEmpty(title: "No projects yet", detail: "One keeps the meetings, files and to-dos that belong together.") }
             else if let problem = store.problem { NILoadFailed(message: problem) { Task { await store.refresh() } } }
-            else { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
+            else if !store.loaded { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
             if !store.closed.isEmpty { rows("Closed", store.closed) }
         }
         .sheet(isPresented: $adding) { NewProjectSheet() }

@@ -45,6 +45,8 @@ struct AppShell: View {
         }
         .onChange(of: router.homeShowing, initial: true) { _, showing in TeamChatRouter.shared.chatOpen = showing }
         .onChange(of: phase) { previous, now in
+            // Recordings that were on their way when the app was put away go on, a talk or not.
+            if now == .active, previous != .active { Task { await HeldCaptures.shared.go() } }
             guard now == .active, previous != .active, !AgentCall.shared.isOn else { return }
             ChatSessionStore.shared.prewarm()
             Task {

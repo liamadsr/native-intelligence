@@ -160,7 +160,7 @@ struct SpacesSheet: View {
     var body: some View {
         NISheet {
             ForEach(spaces) { space in
-                let off = recording.hasActiveSession && space.id != here
+                let off = recording.holdsWords && space.id != here
                 Button { move(to: space.id) } label: {
                     NIRow(title: space.name, detail: detail(space).map(Text.init), lead: { NIAvatar(name: space.name.split(separator: " ").prefix(2).joined(separator: " "), size: 36) }) {
                         if moving == space.id { ProgressView() }
@@ -172,7 +172,7 @@ struct SpacesSheet: View {
                 .opacity(off ? 0.45 : 1)
                 .accessibilityAddTraits(space.id == here ? .isSelected : [])
             }
-            if recording.hasActiveSession {
+            if recording.holdsWords {
                 HStack(spacing: 12) {
                     NIIcon("circle-dot", size: 20).foregroundStyle(NI.recordRed)
                     Text("Finish the recording first, and then you can switch.").ni(.small).foregroundStyle(NI.foreground).frame(maxWidth: .infinity, alignment: .leading)

@@ -214,8 +214,10 @@ class NotesService: ObservableObject {
 
     /// Fetch all notes for search functionality
     @MainActor
-    func fetchAllNotesForSearch() async {
-        guard let userId = supabase.currentUser?.id else { return }
+    /// Returns what went wrong, so a page doesn't take no answer for an empty list.
+    @discardableResult
+    func fetchAllNotesForSearch() async -> Error? {
+        guard let userId = supabase.currentUser?.id else { return nil }
 
         do {
             // `captures` is WORKSPACE-scoped and a user can belong to several, so
@@ -245,14 +247,16 @@ class NotesService: ObservableObject {
             // matches the workspace it was requested for.
             guard requestedWorkspaceId == WorkspaceService.shared.workspaceId else {
                 print("📝 NotesService: discarded \(result.count) captures from a stale workspace fetch")
-                return
+                return nil
             }
 
             allNotesForSearch = result
             hasPerformedFullNotesSearch = true
         } catch {
             print("Failed to fetch notes for search: \(error)")
+            return error
         }
+        return nil
     }
 
     // MARK: - CRUD Operations

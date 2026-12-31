@@ -271,7 +271,15 @@ struct NeedsPage: View {
     private func load() async {
         guard let item else { return }
         do {
-            if item.source == .work { job = try await JobAnswer.load(item.id) } else if wrote == nil { facts = try await NeedFacts.card(item.id) }
+            if item.source == .work { job = try await JobAnswer.load(item.id) } else if wrote == nil, !needs.isKept(item.id) {
+                guard let now = try await NeedFacts.card(item.id) else {
+                    // Answered somewhere else since.
+                    needs.drop(item.id)
+                    self.item = nil
+                    return
+                }
+                facts = now
+            }
             problem = nil
         } catch is CancellationError { return } catch { problem = AppAPI.words(error) }
         if let draftID { await draft.load(draftID, name: item.to) }
@@ -291,6 +299,12 @@ struct NeedsPage: View {
         guard !busy else { return }
         busy = true
         defer { busy = false }
+        // Its card is settled already: only this phone still holds it.
+        if needs.isKept(id), answer == .dismiss {
+            needs.drop(id)
+            Toasts.shared.show(done)
+            return goOn()
+        }
         do {
             try await needs.answer(id, answer)
             Toasts.shared.show(done)
@@ -309,14 +323,17 @@ struct NeedsPage: View {
             let answer: Written = try await AppAPI.call("PATCH", "/api/account/attention-items", body: ["id": id, "action": "accept"])
             guard let made = answer.draftId ?? answer.entityId else { return Toasts.shared.show("It couldn’t be written. Try again.") }
             wrote = made
+            if let item { needs.keep(item, draft: made) }
             await draft.load(made, name: item?.to)
         } catch { Toasts.shared.show(AppAPI.words(error)) }
     }
 
     private func send() async {
+        if let item, let draftID { draft.takenBack = { NeedsYou.shared.keep(item, draft: draftID) } }
+        let settled = wrote != nil || needs.isKept(id)
         guard await draft.send() else { return }
         // The card has done its work. One the website still holds is put away there too.
-        if wrote == nil { try? await needs.answer(id, .dismiss) }
+        if !settled { try? await needs.answer(id, .dismiss) }
         needs.drop(id)
         goOn()
     }

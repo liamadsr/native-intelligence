@@ -113,7 +113,7 @@ struct MinePage: View {
 
     private func suggestion(_ todo: Action) -> some View {
         HStack(spacing: 8) {
-            Button("Leave it") { Task { await todos.turnDown(todo); AppRouter.shared.back() } }.buttonStyle(.niCard(.second))
+            Button("Leave it") { Task { if await todos.turnDown(todo) { AppRouter.shared.back() } } }.buttonStyle(.niCard(.second))
             Button("Put it on my list") { Task { await todos.keep(todo) } }.buttonStyle(.niCard(.primary))
         }
         .padding(.top, 14)
@@ -137,7 +137,7 @@ struct MinePage: View {
 
     private func tick(_ todo: Action) async {
         if todo.status == .completed { await todos.reopen(todo) } else {
-            await todos.finish(todo)
+            guard await todos.finish(todo) else { return }
             if AppRouter.shared.path.last == .todo(.action(id: id)) { AppRouter.shared.back() }
         }
     }

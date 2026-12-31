@@ -268,6 +268,10 @@ final class CaptureRecoveryService: ObservableObject {
 
         guard let record = InFlightCaptureStore.shared.load() else { return }
 
+        // The phone still has all of it: in the recorder, waiting for a yes, or finished and on its way.
+        // Ending the row here would lock in the fewer words the server has.
+        guard !iOSRecordingService.shared.holdsWords, HeldCaptures.shared.held(record.captureId) == nil else { return }
+
         isRecovering = true
         defer { isRecovering = false }
 

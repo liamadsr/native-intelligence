@@ -11,6 +11,10 @@ final class HeldDraft: ObservableObject {
     @Published private(set) var problem: String?
     @Published private(set) var sending = false
     private var row: Row?
+    /// It was sent and nobody knows whether the website heard: looked up before it is sent again.
+    private var unsure = false
+    /// What to do when the person takes it back after Send. The page may be gone by then.
+    var takenBack: (@MainActor () -> Void)?
 
     struct Mailbox: Decodable, Equatable {
         let id: String
@@ -24,6 +28,7 @@ final class HeldDraft: ObservableObject {
 
     private struct Row: Decodable {
         let id: String
+        let accountId: String?
         let subject: String?
         let bodyText: String?
         let bodyHtml: String?
@@ -75,7 +80,8 @@ final class HeldDraft: ObservableObject {
         let usable = (answer.accounts ?? []).filter {
             $0.capability == "email" && $0.isEnabled != false && $0.reauthRequiredAt == nil && ($0.workspaceIds?.isEmpty != false || $0.workspaceIds?.contains { $0.lowercased() == here } == true)
         }
-        from = usable.first { $0.isPrimary == true } ?? usable.first
+        // A reply goes from the mailbox it came to, or not at all: another one doesn't know the conversation.
+        if let own = row?.accountId { from = usable.first { $0.id == own } } else { from = usable.first { $0.isPrimary == true } ?? usable.first }
     }
 
     /// Sends it in a minute. True when it is on its way.
@@ -85,9 +91,14 @@ final class HeldDraft: ObservableObject {
         defer { sending = false }
         if inMailbox {
             if let problem = await CardActions.shared.send(card) { Toasts.shared.show(problem); return false }
+            // Whether it really went, so one that failed can be sent again.
+            Task { await CardActions.shared.settle(card) }
             return true
         }
-        guard let from else { Toasts.shared.show("Connect a mailbox first, under Connected apps."); return false }
+        guard let from else {
+            Toasts.shared.show(row?.accountId == nil ? "Connect a mailbox first, under Connected apps." : "The mailbox it goes from isn’t connected here. Look under Connected apps.")
+            return false
+        }
         let shown = CardActions.shared.shown(card)
         guard !shown.to.isEmpty else { Toasts.shared.show("It has nobody to go to yet."); return false }
         var body: [String: Any] = ["send_at": Date().addingTimeInterval(SendByVoice.undoSeconds).formatted(.iso8601), "account_id": from.id,
@@ -98,15 +109,17 @@ final class HeldDraft: ObservableObject {
             body["in_reply_to_message_id"] = answers
         }
         do {
-            let answer: Scheduled = try await AppAPI.call("POST", "/api/account/email/scheduled", body: body)
+            let id = try await schedule(body, shown)
             let kept = row?.id
-            if let kept { await mark(kept, "approved") }
+            if let kept { await Self.mark(kept, "approved") }
+            let back = takenBack
             let name = shown.toName
             AgentCall.shared.note("The email “\(shown.subject)” to \(name) was sent")
-            Toasts.shared.show("Going to \(name) in a minute", seconds: 10) { [weak self] in
+            Toasts.shared.show("Going to \(name) in a minute", seconds: 10) {
                 do {
-                    let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/email/scheduled/\(AppAPI.segment(answer.scheduled.id))/cancel")
-                    if let kept { await self?.mark(kept, "pending_review") }
+                    let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/email/scheduled/\(AppAPI.segment(id))/cancel")
+                    if let kept { await Self.mark(kept, "pending_review") }
+                    back?()
                     Toasts.shared.show(kept == nil ? "Taken back" : "Taken back. It’s still a draft.")
                 } catch let error as EveHTTPError where error.status == 409 { Toasts.shared.show("It has already gone.") }
                 catch { Toasts.shared.show(AppAPI.words(error)) }
@@ -115,8 +128,28 @@ final class HeldDraft: ObservableObject {
         } catch { Toasts.shared.show(AppAPI.words(error)); return false }
     }
 
+    /// Asks for the send. When the answer got lost, it looks whether it was taken before anybody sends it twice.
+    private func schedule(_ body: [String: Any], _ shown: EmailDraftCard) async throws -> String {
+        if unsure, let id = try await already(shown) { unsure = false; return id }
+        unsure = false
+        do {
+            let answer: Scheduled = try await AppAPI.call("POST", "/api/account/email/scheduled", body: body)
+            return answer.scheduled.id
+        } catch let error as URLError {
+            unsure = true
+            guard let id = try? await already(shown) else { throw error }
+            unsure = false
+            return id
+        }
+    }
+
+    private func already(_ shown: EmailDraftCard) async throws -> String? {
+        let to = Set(shown.to.map { EmailDraftCard.split($0).address.lowercased() })
+        return try await CardActions.scheduled().first { $0.status != "failed" && $0.subject == shown.subject && Set(($0.toEmails ?? []).map { EmailDraftCard.split($0).address.lowercased() }) == to }?.id
+    }
+
     /// Whether it still waits to be looked at. Best effort: the message itself is already on its way.
-    private func mark(_ id: String, _ status: String) async {
+    private static func mark(_ id: String, _ status: String) async {
         _ = try? await AppAPI.data("PATCH", "/api/account/email/drafts/\(AppAPI.segment(id))", body: ["status": status])
     }
 

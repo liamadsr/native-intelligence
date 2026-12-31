@@ -9,6 +9,8 @@ struct CapturePage: View {
     @ObservedObject private var signal = Signal.shared
     @State private var capture: Note?
     @State private var looked = false
+    /// It couldn’t be asked for, which doesn’t mean it is gone.
+    @State private var unopened: String?
     @State private var came: [Came] = []
     @State private var decided: [Decided] = []
     /// Cards that wait because of this meeting.
@@ -43,6 +45,7 @@ struct CapturePage: View {
             }
         } content: {
             if let capture { page(capture) }
+            else if let unopened { NILoadFailed(message: unopened) { Task { await load() } } }
             else if looked { NIEmpty(title: "This capture can’t be opened", detail: "It was deleted, or it’s in another space.") }
             else { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
         }
@@ -256,7 +259,11 @@ struct CapturePage: View {
     // MARK: - Loading
 
     private func load() async {
-        if capture == nil { capture = await CaptureStore.shared.capture(id) }
+        if capture == nil {
+            do { capture = try await CaptureStore.shared.look(id); unopened = nil }
+            catch is CancellationError { return }
+            catch { unopened = AppAPI.words(error); return }
+        }
         looked = true
         if let fresh = await CaptureStore.shared.reread(id) { capture = fresh }
         await loadOutcome()

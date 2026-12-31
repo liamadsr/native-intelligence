@@ -2,8 +2,8 @@ import Foundation
 import SwiftUI
 
 /// Something that waits for the person: a card their agent put up, or a job that stopped to ask.
-struct NeedItem: Identifiable, Equatable {
-    enum Source: Equatable { case card, work }
+struct NeedItem: Identifiable, Equatable, Codable {
+    enum Source: String, Codable { case card, work }
     let id: String
     let source: Source
     /// question, approval, draft_email, action_card, work_proposal; for a job, what it needs.
@@ -18,7 +18,7 @@ struct NeedItem: Identifiable, Equatable {
     /// In blue, before the detail.
     var status: String {
         switch kind {
-        case "draft_email": "Ready to send"
+        case "draft_email": draftID == nil ? "Ready to write" : "Ready to send"
         case "question", "needs_input": "Your choice"
         case "needs_review": "Ready to look at"
         case "approval": "Needs your yes"
@@ -50,6 +50,26 @@ final class NeedsYou: ObservableObject {
     /// What the person’s own agent is called, once the server has said.
     var agentName: String? { roster.first { $0.isSystem == true }?.name }
     private var workspace: UUID?
+
+    /// Emails that were written after a yes, or taken back after Send. The website has settled their cards, so
+    /// they are kept here until they are sent or left out.
+    private struct Written: Codable { let person: UUID; let space: UUID; let item: NeedItem }
+    private static let writtenKey = "ni.needs.written"
+    private var written: [Written] = UserDefaults.standard.data(forKey: writtenKey).flatMap { try? JSONDecoder().decode([Written].self, from: $0) } ?? [] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(written), forKey: Self.writtenKey) }
+    }
+    private var writtenHere: [NeedItem] {
+        written.filter { $0.person == SupabaseManager.shared.currentUser?.id && $0.space == AppAPI.workspace }.map(\.item)
+    }
+    func isKept(_ id: String) -> Bool { writtenHere.contains { $0.id == id } }
+
+    func keep(_ item: NeedItem, draft: String) {
+        guard let person = SupabaseManager.shared.currentUser?.id, let space = AppAPI.workspace else { return }
+        let kept = NeedItem(id: item.id, source: item.source, kind: item.kind, title: item.title, detail: item.detail, at: item.at, actionID: item.actionID, draftID: draft, to: item.to)
+        written.removeAll { $0.item.id == item.id }
+        written.append(Written(person: person, space: space, item: kept))
+        if let at = items.firstIndex(where: { $0.id == item.id }) { items[at] = kept } else { items.append(kept); items.sort { ($0.at ?? .distantPast) > ($1.at ?? .distantPast) } }
+    }
 
     var count: Int { items.count }
 
@@ -154,7 +174,7 @@ final class NeedsYou: ObservableObject {
             }
             // A card can come in both lists.
             var seen: Set<String> = []
-            items = found.filter { seen.insert($0.id).inserted }.sorted { ($0.at ?? .distantPast) > ($1.at ?? .distantPast) }
+            items = (writtenHere + found).filter { seen.insert($0.id).inserted }.sorted { ($0.at ?? .distantPast) > ($1.at ?? .distantPast) }
             working = mine.filter { ["queued", "running", "waiting_on_child"].contains($0.status) }
             roster = (jobs.roster ?? []).filter { ($0.workspaceId ?? here).lowercased() == here }
             problem = nil
@@ -164,7 +184,10 @@ final class NeedsYou: ObservableObject {
     }
 
     /// A card that has been answered leaves at once; the next refresh agrees.
-    func drop(_ id: String) { items.removeAll { $0.id == id } }
+    func drop(_ id: String) {
+        items.removeAll { $0.id == id }
+        if written.contains(where: { $0.item.id == id }) { written.removeAll { $0.item.id == id } }
+    }
 
     /// Refreshes every minute while the app is up.
     func keepFresh() async {

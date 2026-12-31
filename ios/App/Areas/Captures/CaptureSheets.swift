@@ -8,6 +8,11 @@ struct ShareCaptureSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var busy = false
     @State private var writing = false
+    /// The link in the letter: whether it was made for it, and whether it shows every word that was said.
+    @State private var made: Link?
+    @State private var sent = false
+
+    private struct Link { let url: String; let id: String?; let isNew: Bool; let hasWords: Bool }
 
     private var outside: [MeetingParticipant] {
         let team = Set(people.people.compactMap { $0.email?.lowercased() })
@@ -26,6 +31,11 @@ struct ShareCaptureSheet: View {
         }
         .disabled(busy)
         .task { await people.load() }
+        // Not sent after all: a link nobody was given doesn't stay open.
+        .onDisappear {
+            guard !sent, let made, made.isNew, let id = made.id else { return }
+            Task { _ = try? await AppAPI.data("DELETE", "/api/account/shares/\(AppAPI.segment(id))") }
+        }
         .sheet(isPresented: $writing) { if let card = mail.card { DraftEditor(draft: CardActions.shared.shown(card)) } }
     }
 
@@ -42,9 +52,12 @@ struct ShareCaptureSheet: View {
     /// Shown before it goes: it leaves the space, to somebody outside it.
     @ViewBuilder private func letter(_ card: EmailDraftCard) -> some View {
         MailWords(draft: card, from: mail.from?.accountEmail)
+        if made?.hasWords == true {
+            Text("These notes already have a link, and it also shows every word that was said.").ni(.sub).foregroundStyle(NI.Ink.amber).padding(.top, 12)
+        }
         HStack(spacing: 10) {
             Button("Edit") { writing = true }.buttonStyle(.niSecond)
-            Button("Send") { Task { if await mail.send() { dismiss() } } }.buttonStyle(.niPrimary).disabled(mail.sending)
+            Button("Send") { Task { if await mail.send() { sent = true; dismiss() } } }.buttonStyle(.niPrimary).disabled(mail.sending)
         }
         .padding(.top, 14)
     }
@@ -53,15 +66,16 @@ struct ShareCaptureSheet: View {
 
     private struct Shared: Decodable {
         let share: Share
-        struct Share: Decodable { let shareUrl: String? }
+        let existing: Bool?
+        struct Share: Decodable { let id: String?; let shareUrl: String?; let showTranscript: Bool? }
     }
 
     /// A page with the notes, and not the words, that anyone with the link can read.
-    private func link() async -> String? {
+    private func link() async -> Link? {
         do {
             let answer: Shared = try await AppAPI.call("POST", "/api/account/shares", body: ["shareable_type": "capture", "shareable_id": capture.id.uuidString.lowercased(),
                                                                                              "share_type": "link", "show_transcript": false, "show_ai_summary": true])
-            if let link = answer.share.shareUrl { return link }
+            if let url = answer.share.shareUrl { return Link(url: url, id: answer.share.id, isNew: answer.existing != true, hasWords: answer.share.showTranscript == true) }
             Toasts.shared.show("The link couldn’t be made. Try again.")
         } catch { Toasts.shared.show(AppAPI.words(error)) }
         return nil
@@ -71,27 +85,28 @@ struct ShareCaptureSheet: View {
         busy = true
         defer { busy = false }
         guard let link = await link() else { return }
-        UIPasteboard.general.string = link
+        UIPasteboard.general.string = link.url
         dismiss()
-        Toasts.shared.show("Link copied. Anyone who has it can read the notes.")
+        Toasts.shared.show(link.hasWords ? "Link copied. Anyone who has it can read the notes and every word that was said." : "Link copied. Anyone who has it can read the notes.", seconds: 5)
     }
 
     private func write(to person: MeetingParticipant) async {
         busy = true
         defer { busy = false }
         guard let address = person.email, let link = await link() else { return }
+        made = link
         let name = person.name.flatMap { $0.isEmpty ? nil : $0 }
         let first = name?.split(separator: " ").first.map(String.init)
         let me = SupabaseManager.shared.personName.split(separator: " ").first.map(String.init) ?? ""
         await mail.compose(EmailDraftCard(draftID: "share-\(UUID().uuidString)", threadID: "", subject: "Notes: \(capture.title)", to: [name.map { "\($0) <\(address)>" } ?? address], cc: [], bcc: [],
-                                          body: "Hi\(first.map { " \($0)" } ?? ""),\n\nHere are the notes from our meeting: \(link)\n\n\(me)", isReply: false))
+                                          body: "Hi\(first.map { " \($0)" } ?? ""),\n\nHere are the notes from our meeting: \(link.url)\n\n\(me)", isReply: false))
     }
 
     private func tell(_ person: SpacePeople.Person) async {
         busy = true
         defer { busy = false }
         guard let link = await link() else { return }
-        if await person.tell("Notes from “\(capture.title)”: \(link)") { dismiss() }
+        if await person.tell("Notes from “\(capture.title)”: \(link.url)") { dismiss() }
     }
 }
 

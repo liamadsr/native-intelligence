@@ -20,7 +20,11 @@ final class CardActions: ObservableObject {
     private struct Kept: Codable { var state: State; var at: Date; var changed: Bool? }
     @Published private var kept: [String: Kept] = CardActions.load()
     /// The person's own changes to a draft, before it goes.
-    @Published private var edits: [String: EmailDraftCard] = [:]
+    @Published private var edits: [String: Edit] = [:]
+    /// A change belongs to the words it was made in: once the agent has written it anew, the new words are the draft.
+    private struct Edit { let base: EmailDraftCard; let now: EmailDraftCard }
+    /// The words each draft was last shown with.
+    private var bases: [String: EmailDraftCard] = [:]
     /// Drafts being sent right now, so a second press does nothing.
     @Published private(set) var busy: Set<String> = []
 
@@ -56,9 +60,19 @@ final class CardActions: ObservableObject {
     }
 
     /// The draft with the person's changes.
-    func shown(_ draft: EmailDraftCard) -> EmailDraftCard { edits[draft.draftID] ?? draft }
+    func shown(_ draft: EmailDraftCard) -> EmailDraftCard {
+        if let edit = edits[draft.draftID], Self.same(edit.base, draft) { return edit.now }
+        bases[draft.draftID] = draft
+        return draft
+    }
+
+    private static func same(_ a: EmailDraftCard, _ b: EmailDraftCard) -> Bool {
+        func people(_ list: [String]) -> [String] { list.map { EmailDraftCard.split($0).address.lowercased() } }
+        return a.subject == b.subject && a.body == b.body && people(a.to) == people(b.to) && people(a.cc) == people(b.cc) && people(a.bcc) == people(b.bcc)
+    }
+
     func edit(_ draft: EmailDraftCard) {
-        edits[draft.draftID] = draft
+        edits[draft.draftID] = Edit(base: bases[draft.draftID] ?? draft, now: draft)
         // Otherwise "make it shorter" would go back to the agent's own words.
         AgentCall.shared.tellLater("The person changed the draft “\(draft.subject)” (draft \(draft.draftID)) by hand. It now reads:\n\(draft.body)")
     }
@@ -89,7 +103,13 @@ final class CardActions: ObservableObject {
     /// Sends the draft in a minute. Returns what went wrong, or nil.
     @discardableResult
     func send(_ original: EmailDraftCard) async -> String? {
-        guard state(of: original) == .waiting, busy.insert(original.draftID).inserted else { return nil }
+        switch state(of: original) {
+        case .waiting: break
+        case .going: return "It’s already on its way."
+        case .sent: return "It has already gone."
+        case .discarded: return "This one was put away."
+        }
+        guard busy.insert(original.draftID).inserted else { return "It’s being sent." }
         defer { busy.remove(original.draftID) }
         let draft = shown(original)
         let at = Date().addingTimeInterval(SendByVoice.undoSeconds)

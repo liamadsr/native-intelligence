@@ -10,6 +10,7 @@ struct WordsPage: View {
     @State private var lit: Int?
     @State private var title = ""
     @State private var loaded = false
+    @State private var problem: String?
     @State private var finding = false
     @State private var words = ""
     @FocusState private var typing: Bool
@@ -28,7 +29,8 @@ struct WordsPage: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if finding { FindField(prompt: "Find a word", words: $words).focused($typing).padding(.horizontal, 4).padding(.bottom, 8) }
-                        if !loaded { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
+                        if let problem { NILoadFailed(message: problem) { Task { await load() } }.padding(.horizontal, 14) }
+                        else if !loaded { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
                         else if lines.isEmpty { NIEmpty(title: "No words were kept").padding(.horizontal, 14) }
                         else if found.isEmpty { NIEmpty(title: "Nobody said that").padding(.horizontal, 14) }
                         ForEach(found) { line($0).id($0.id) }
@@ -41,17 +43,22 @@ struct WordsPage: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { if sound.kept { SoundBar(sound: sound) } }
         }
-        .task {
-            let capture = await CaptureStore.shared.capture(id)
+        .task { await load() }
+        .onDisappear { sound.stop() }
+    }
+
+    private func load() async {
+        do {
+            problem = nil
+            let capture = try await CaptureStore.shared.look(id)
             title = capture?.title ?? ""
             lines = CapturesRules.lines(capture?.transcript)
             loaded = true
-            // After the lines are laid out, or there is nothing to scroll to.
-            try? await Task.sleep(for: .milliseconds(50))
-            lit = CapturesRules.line(of: quote, in: lines)?.id
-            await sound.find(id)
-        }
-        .onDisappear { sound.stop() }
+        } catch is CancellationError { return } catch { problem = AppAPI.words(error); return }
+        // After the lines are laid out, or there is nothing to scroll to.
+        try? await Task.sleep(for: .milliseconds(50))
+        lit = CapturesRules.line(of: quote, in: lines)?.id
+        await sound.find(id)
     }
 
     private func line(_ line: CapturesRules.Line) -> some View {

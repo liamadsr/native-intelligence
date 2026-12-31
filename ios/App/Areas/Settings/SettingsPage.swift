@@ -196,7 +196,7 @@ struct SignOutSheet: View {
             HStack(spacing: 8) {
                 Button("Stay") { dismiss() }.buttonStyle(.niSecond)
                 Button("Sign out") {
-                    guard !recording.hasActiveSession else { return Toasts.shared.show("Stop the recording first.") }
+                    guard !recording.holdsWords else { return Toasts.shared.show("Finish the recording first, or throw it away.") }
                     leaving = true
                     AgentCall.shared.stop()
                     Task {

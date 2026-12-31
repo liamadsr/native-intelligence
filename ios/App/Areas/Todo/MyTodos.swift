@@ -19,6 +19,15 @@ final class MyTodos: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.take($0) }
             .store(in: &watching)
+        // Another space or person: nothing is known until it has been asked.
+        for name in [Notification.Name.workspaceDidChange, .userSignedOut] {
+            NotificationCenter.default.publisher(for: name).receive(on: DispatchQueue.main).sink { [weak self] _ in
+                self?.loaded = false
+                self?.problem = nil
+                Task { await self?.refresh() }
+            }
+            .store(in: &watching)
+        }
     }
 
     private func take(_ rows: [Action]) {
@@ -94,12 +103,14 @@ final class MyTodos: ObservableObject {
         catch { Toasts.shared.show(AppAPI.words(error)); return false }
     }
 
-    func finish(_ todo: Action) async {
+    @discardableResult
+    func finish(_ todo: Action) async -> Bool {
         leaving.insert(todo.id)
         let done = await attempt { _ = try await ActionsService.shared.completeAction(id: todo.id) }
         leaving.remove(todo.id)
-        guard done else { return }
+        guard done else { return false }
         Toasts.shared.show("Done") { await MyTodos.shared.reopen(todo) }
+        return true
     }
 
     func reopen(_ todo: Action) async {
@@ -145,23 +156,30 @@ final class MyTodos: ObservableObject {
         Toasts.shared.show("It’s on your list")
     }
 
-    func turnDown(_ todo: Action) async {
+    @discardableResult
+    func turnDown(_ todo: Action) async -> Bool {
         leaving.insert(todo.id)
-        _ = await attempt { try await ActionsService.shared.dismissAction(todo.id) }
-        leaving.remove(todo.id)
+        defer { leaving.remove(todo.id) }
+        return await attempt { try await ActionsService.shared.dismissAction(todo.id) }
     }
 
     /// To a person in the space.
     func give(_ todo: Action, to member: SpacePeople.Person) async -> Bool {
-        let before = todo.assigneeId?.uuidString.lowercased()
-        guard await assign(todo.id, to: member.id) else { return false }
+        struct Whole: Decodable {
+            struct Row: Decodable { struct One: Decodable { let id: String }; let assignees: [One]? }
+            let action: Row
+        }
+        // It can have several people, and Undo gives it back to all of them.
+        let whole: Whole? = try? await AppAPI.call("GET", "/api/account/actions/\(todo.id.uuidString.lowercased())")
+        let before = whole?.action.assignees?.map(\.id) ?? [todo.assigneeId?.uuidString.lowercased()].compactMap { $0 }
+        guard await assign(todo.id, to: [member.id]) else { return false }
         Toasts.shared.show("\(member.first) has it") { _ = await MyTodos.shared.assign(todo.id, to: before) }
         return true
     }
 
-    private func assign(_ id: UUID, to member: String?) async -> Bool {
+    private func assign(_ id: UUID, to members: [String]) async -> Bool {
         let done = await attempt {
-            let _: AppAPI.Done = try await AppAPI.call("PATCH", "/api/account/actions/\(id.uuidString.lowercased())", body: ["assignee_ids": member.map { [$0] } ?? []])
+            let _: AppAPI.Done = try await AppAPI.call("PATCH", "/api/account/actions/\(id.uuidString.lowercased())", body: ["assignee_ids": members])
         }
         if done { await refresh() }
         return done

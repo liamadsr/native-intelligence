@@ -89,6 +89,16 @@ class iOSRecordingService: ObservableObject {
         state == .recording || state == .paused || state == .stopping
     }
 
+    /// Whether it still has words nobody has saved: during a recording, and after one that stopped by itself.
+    var holdsWords: Bool { hasActiveSession || !segments.isEmpty }
+    /// Whose recording it is and the space it was started in: it is saved there, whatever is open when it ends.
+    private(set) var startedBy: UUID?
+    private(set) var startedIn: UUID?
+    /// The id asked for at the start, known before the server has answered. The same recording is never made twice.
+    private(set) var askedId: UUID?
+    /// Recordings the phone's own copy finishes. Their row is wanted, however late the server's answer comes.
+    private var handedOver: Set<UUID> = []
+
     // MARK: - Private State
 
     private var audioEngine: AVAudioEngine?
@@ -261,6 +271,9 @@ class iOSRecordingService: ObservableObject {
 
         // Reset server-sync bookkeeping for the new session.
         activeCaptureId = nil
+        startedBy = SupabaseManager.shared.currentUser?.id
+        startedIn = WorkspaceService.shared.workspaceId
+        askedId = nil
         captureCreateFailed = false
         captureStartedAt = recordingStartTime
         ackedFinalCount = 0
@@ -562,6 +575,10 @@ class iOSRecordingService: ObservableObject {
             }
         }
 
+        if !deleteServerCapture, let askedId { handedOver.insert(askedId) }
+        askedId = nil
+        startedBy = nil
+        startedIn = nil
         segments = []
         finalizedSegments = []
         interimSegment = nil
@@ -708,6 +725,8 @@ class iOSRecordingService: ObservableObject {
     @MainActor
     private func createServerCapture(startedAt: Date) async {
         let id = UUID()
+        askedId = id
+        let space = startedIn
         // The auto-title placeholder is load-bearing: generate-title only renames
         // a capture whose title still matches its `Capture Mon D H:MM AM/PM`
         // pattern. Any other string reads as a user-chosen title and is kept.
@@ -718,12 +737,15 @@ class iOSRecordingService: ObservableObject {
                 id: id,
                 title: title,
                 startedAt: startedAt,
-                liveMode: false
+                liveMode: false,
+                workspaceId: space
             )
+            // Finished while this was on its way: the phone's copy goes on with the same row.
+            guard !handedOver.contains(id) else { return }
             // A stop/cancel may have raced this round trip. Don't bind a capture
             // to a session that is already over — and delete the row we just
             // created, or a discarded session leaves an empty orphan behind.
-            guard state == .recording || state == .paused || state == .stopping else {
+            guard askedId == id, state == .recording || state == .paused || state == .stopping else {
                 print("⚠️ [RecordingService] Capture create resolved after session end — deleting orphan \(serverId.uuidString.prefix(8))…")
                 Task.detached { try? await NotesService.shared.deleteNote(id: serverId) }
                 return
@@ -738,11 +760,12 @@ class iOSRecordingService: ObservableObject {
                 InFlightCapture(
                     captureId: serverId,
                     startedAt: startedAt,
-                    workspaceId: WorkspaceService.shared.workspaceId
+                    workspaceId: space ?? WorkspaceService.shared.workspaceId
                 )
             )
             print("✅ [RecordingService] API path: capture row \(serverId.uuidString.prefix(8))… created at start")
         } catch {
+            guard askedId == id else { return }
             captureCreateFailed = true
             print("❌ [RecordingService] API capture create FAILED (\(error.localizedDescription)) — falling back to direct DB insert on save. This note will NOT be auto-summarized.")
         }
@@ -795,7 +818,8 @@ class iOSRecordingService: ObservableObject {
             let newLength = try await CaptureAPIService.shared.appendTranscript(
                 captureId: captureId,
                 appendText: appendText,
-                baseLength: baseLength
+                baseLength: baseLength,
+                workspaceId: startedIn
             )
             // unicodeScalars.count, NOT String.count: `new_length` comes from the
             // server's char_length(), which counts Unicode CODE POINTS. Swift's
@@ -828,7 +852,8 @@ class iOSRecordingService: ObservableObject {
         do {
             let accepted = try await CaptureAPIService.shared.replaceTranscript(
                 captureId: captureId,
-                transcript: fullText
+                transcript: fullText,
+                workspaceId: startedIn
             )
             if accepted {
                 ackedFinalCount = pendingCount
@@ -954,7 +979,7 @@ class iOSRecordingService: ObservableObject {
     ///   this to decide whether the capture is finished — it must not drop its
     ///   breadcrumb for a capture whose batch just failed.
     @discardableResult
-    nonisolated static func runPostCaptureProcessing(captureId: UUID) async -> Bool {
+    nonisolated static func runPostCaptureProcessing(captureId: UUID, workspaceId: UUID? = nil) async -> Bool {
         // The batch run is a network call that can take minutes. Without an
         // explicit background-task assertion, iOS suspends the app a few seconds
         // after the user leaves it (which they DO — they stop the recording and
@@ -977,7 +1002,7 @@ class iOSRecordingService: ObservableObject {
 
         do {
             // THE call that generates the summary and extracts actions/decisions.
-            _ = try await CaptureAPIService.shared.runBatchExtraction(captureId: captureId)
+            _ = try await CaptureAPIService.shared.runBatchExtraction(captureId: captureId, workspaceId: workspaceId)
         } catch {
             print("❌ [RecordingService] Batch extraction failed for \(captureId.uuidString.prefix(8))…: \(error.localizedDescription). The capture is saved — reprocess it from the web app.")
             // Still refresh the row so the raw transcript shows up in the list.
@@ -987,7 +1012,7 @@ class iOSRecordingService: ObservableObject {
 
         // Title generation reads ai_summary, so it MUST follow the batch.
         do {
-            try await CaptureAPIService.shared.generateTitle(captureId: captureId)
+            try await CaptureAPIService.shared.generateTitle(captureId: captureId, workspaceId: workspaceId)
         } catch {
             print("⚠️ [RecordingService] generate-title failed: \(error.localizedDescription)")
         }

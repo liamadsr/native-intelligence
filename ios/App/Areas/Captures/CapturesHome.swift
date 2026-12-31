@@ -25,8 +25,9 @@ struct CapturesHome: View {
             }
         } content: {
             if searching { FindField(prompt: "Search what was said", words: $words).focused($typing) }
-            if store.all.isEmpty {
-                if store.loaded { NIEmpty(title: "No captures yet", detail: "Press the red button to record a meeting or a thought.") }
+            if store.shown.isEmpty {
+                if let problem = store.problem { NILoadFailed(message: problem) { Task { await store.refresh() } } }
+                else if store.loaded { NIEmpty(title: "No captures yet", detail: "Press the red button to record a meeting or a thought.") }
                 else { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
             } else if found.isEmpty {
                 NIEmpty(title: words.isEmpty ? "No captures yet" : "Nobody said that")
