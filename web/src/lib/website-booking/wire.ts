@@ -13,7 +13,9 @@ export const REFERENCE = /^[A-Za-z0-9_:.-]{1,100}$/
 const reference = z.string().regex(REFERENCE)
 const instant = z.string().max(40).refine((v) => /T.*(?:Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v)), 'not an instant').transform((v) => new Date(v).toISOString())
 const cents = z.number().int().min(0).max(100_000_000)
-const words = (max: number) => z.string().transform((v) => v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim().slice(0, max))
+/** One line: a name goes into an email's subject. */
+const words = (max: number) => z.string().transform((v) => v.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max))
+const lines = (max: number) => z.string().transform((v) => v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim().slice(0, max))
 
 const order = {
   lines: z.array(z.object({ what: words(160).refine((v) => !!v), detail: words(200).nullish(), quantity: z.number().int().min(1).max(100).default(1), cents: cents.nullable() })).max(50),
@@ -29,7 +31,7 @@ export const bookBody = z
     came_by: z.enum(['web', 'assistant']).default('web'),
     customer: z.object({ name: words(120).refine((v) => !!v), email: z.string().max(254).nullish(), phone: z.string().max(40).nullish(), phone_checked: z.boolean().default(false) }),
     address: words(300).nullish(),
-    note: words(1000).nullish(),
+    note: lines(1000).nullish(),
     ...order,
     copied: z.boolean().default(false),
   })

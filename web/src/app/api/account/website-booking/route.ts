@@ -20,7 +20,7 @@ export async function GET(): Promise<Response> {
   const auth = await requireWorkspaceMember({ select: 'id, role' })
   if (auth instanceof Response) return auth
   try {
-    return NextResponse.json(await readWebsitePage(getServiceClient(), { workspaceId: auth.workspaceId, canEdit: isAdmin(auth.member.role) }))
+    return NextResponse.json(await readWebsitePage(getServiceClient(), { workspaceId: auth.workspaceId, canEdit: isAdmin(auth.member.role), viewer: auth.supabase }))
   } catch (err) {
     return failed('page', err)
   }
@@ -37,7 +37,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     const db = getServiceClient()
     const made = await connectWebsite(db, { workspaceId: auth.workspaceId, host: body.host, bookWithoutAsking: body.book_without_asking !== false })
     if (!made.ok) return apiError(made.error, { status: made.status })
-    const page = await readWebsitePage(db, { workspaceId: auth.workspaceId, canEdit: true })
+    const page = await readWebsitePage(db, { workspaceId: auth.workspaceId, canEdit: true, viewer: auth.supabase })
     return NextResponse.json({ key: made.key, secret: made.secret, steps: setupSteps(page.connection!.host, appUrl()), page }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err) {
     return failed('connect', err)
@@ -61,7 +61,7 @@ export async function PATCH(request: NextRequest): Promise<Response> {
   if (!Object.keys(patch).length) return badRequest('Nothing to change')
   try {
     await patchConnection(found.db, found.connection.id, patch)
-    return NextResponse.json(await readWebsitePage(found.db, { workspaceId: found.workspaceId, canEdit: true }))
+    return NextResponse.json(await readWebsitePage(found.db, { workspaceId: found.workspaceId, canEdit: true, viewer: found.viewer }))
   } catch (err) {
     return failed('settings', err)
   }
@@ -73,7 +73,7 @@ export async function DELETE(): Promise<Response> {
   if (found instanceof Response) return found
   try {
     await turnOff(found.db, found.connection, true)
-    return NextResponse.json(await readWebsitePage(found.db, { workspaceId: found.workspaceId, canEdit: true }))
+    return NextResponse.json(await readWebsitePage(found.db, { workspaceId: found.workspaceId, canEdit: true, viewer: found.viewer }))
   } catch (err) {
     return failed('disconnect', err)
   }

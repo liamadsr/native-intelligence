@@ -67,9 +67,11 @@ export class FakeSite {
     if (body.seq <= row.seq && !again) return Response.json({ ok: true, applied: false, emailed: false })
     const what = body.state === 'cancelled' ? 'cancelled' : row.pending && row.start === body.start ? 'booked' : 'moved'
     const mailed = this.emails.find((e) => e.reference === row.reference && (e as { id?: string }).id === body.id)
+    // Nothing new in it for the customer.
+    if (!again && !row.pending && row.state === body.state && (body.state === 'cancelled' || row.start === body.start)) return Response.json({ ok: true, applied: false, emailed: false })
     if (body.tell && this.mailDown) {
       this.done.add(body.id)
-      row.seq = body.seq
+      Object.assign(row, { seq: body.seq, state: body.state, start: body.start })
       return Response.json({ ok: true, applied: true, emailed: false })
     }
     Object.assign(row, { seq: body.seq, state: body.state, start: body.start, pending: false })

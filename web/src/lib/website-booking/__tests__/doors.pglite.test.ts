@@ -211,6 +211,54 @@ describe.skipIf(!engine)('the website’s doors', () => {
     expect((await ask('release', { reference: 'b1' })).http).toBe(429)
   })
 
+  it('times held never use up the room a booking or a cancel needs', async () => {
+    await m.world.db.exec(`insert into public.website_request (connection_id, kind, calls) values ('${SITE}', 'hold', 40), ('${SITE}', 'write', 40)`)
+    expect((await ask('hold', { reference: 'h1', start: day(3) })).http).toBe(429)
+    expect((await ask('book', bookOf('b1', day(3)))).body.state).toBe('booked')
+    expect((await ask('cancel', { reference: 'b1' })).body.state).toBe('cancelled')
+  })
+
+  it('a repeat while the owner is being asked is still a request, and one nobody asked about is asked again', async () => {
+    await resetWorld(m.world, { book_without_asking: false })
+    let second: Awaited<ReturnType<typeof ask>> | null = null
+    m.approve.mockImplementation(async () => {
+      if (!second) second = await ask('book', bookOf('b1', day(3)))
+      return { ok: true, approvalId: 'e0000000-0000-4000-8000-000000000001' }
+    })
+    expect((await ask('book', bookOf('b1', day(3)))).body.state).toBe('waiting')
+    expect(second!.body.state).toBe('waiting')
+    const states = async () => (await live()).map((b) => b.state)
+    expect([await states(), calendar.events]).toEqual([['requested'], []])
+    await m.world.db.exec(`update public.meeting_booking set approval_id = null, created_at = now() - interval '5 minutes'`)
+    expect((await ask('book', bookOf('b1', day(3)))).body.state).toBe('waiting')
+    expect(m.approve).toHaveBeenCalledTimes(2)
+    expect([await states(), calendar.events]).toEqual([['requested'], []])
+  })
+
+  it('the copy script’s word counts only before the first turn-on, and only for what is ahead', async () => {
+    calendar.add(day(3), day(3, 1), 'Dentist')
+    const copied = (ref: string, start: string) => ask('book', bookOf(ref, start, { copied: true }))
+    await resetWorld(m.world, { enabled_at: new Date().toISOString() })
+    calendar.add(day(3), day(3, 1), 'Dentist')
+    expect((await copied('b1', day(3))).body.status).toBe('taken')
+    await resetWorld(m.world, { enabled: false, enabled_at: new Date().toISOString() })
+    expect((await copied('b1', day(3))).body.status).toBe('off')
+    await resetWorld(m.world, { enabled: false, enabled_at: null })
+    expect((await copied('b1', day(-3))).body.status).toBe('taken')
+    expect((await copied('b2', day(3))).body.state).toBe('booked')
+  })
+
+  it('a booking holds no second hour', async () => {
+    await ask('book', bookOf('b1', day(3)))
+    expect((await ask('hold', { reference: 'b1', start: day(4) })).body.status).toBe('taken')
+    expect((await ask('hold', { reference: 'b1', start: day(3) })).body.status).not.toBe('unavailable')
+  })
+
+  it('a line break in a name is a space', async () => {
+    await ask('book', bookOf('b1', day(3), { customer: { name: 'Helen\nOsei', email: 'helen@example.com', phone: '+12125550148', phone_checked: true } }))
+    expect(await rows('select guest_name from public.meeting_booking')).toEqual([{ guest_name: 'Helen Osei' }])
+  })
+
   it('the clocks change on March 14, 2027: nine is nine on both sides', async () => {
     vi.useFakeTimers({ now: Date.parse('2027-03-10T15:00:00Z'), toFake: ['Date'] })
     const days = (await ask('times')).body.days!

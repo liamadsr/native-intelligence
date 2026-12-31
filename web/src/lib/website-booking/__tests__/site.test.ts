@@ -85,8 +85,8 @@ describe('the owner’s email', () => {
 
 describe('mail about a booking, read by Leads', () => {
   it('finds the reference in a line of text, and nothing in a mail without one', () => {
-    expect(alertReference('Total $480\nBooking reference: 3f1c-77.\nThanks')).toBe('3f1c-77')
-    for (const none of [null, '', 'reference: abc', 'Booking reference:']) expect(alertReference(none)).toBeNull()
+    expect(alertReference('Total $480\nBooking reference: 3f1c-77 (www.Fernhill.example)\nThanks')).toEqual({ reference: '3f1c-77', host: 'fernhill.example' })
+    for (const none of [null, '', 'reference: abc', 'Booking reference:', 'Booking reference: HTL-4417']) expect(alertReference(none)).toBeNull()
   })
   it('our own subjects never read as a website’s alert', () => {
     for (const s of ['Helen Osei booked a rug pickup, Saturday at 2 PM', 'Re: Helen Osei booked a rug pickup, Saturday at 2 PM', 'Two pickups at one time, Saturday at 10 AM', 'Your website can’t reach your calendar', 'Your website is back']) expect(siteMailKind(s)).toBeNull()

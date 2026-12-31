@@ -96,7 +96,7 @@ export async function linesOf(db: SupabaseClient, of: { connectionId?: string; b
   })
 }
 
-export async function readWebsitePage(db: SupabaseClient, who: { workspaceId: string; canEdit: boolean }, now = Date.now()): Promise<WebsitePageView> {
+export async function readWebsitePage(db: SupabaseClient, who: { workspaceId: string; canEdit: boolean; viewer: SupabaseClient }, now = Date.now()): Promise<WebsitePageView> {
   const link = await getJobLink(db, who.workspaceId)
   if (!link) return { can_edit: who.canEdit, link: null, connection: null }
   const { rules, timeZone } = await bookingSetup(db, { workspaceId: who.workspaceId, ownerUserId: link.ownerUserId })
@@ -104,8 +104,18 @@ export async function readWebsitePage(db: SupabaseClient, who: { workspaceId: st
   return {
     can_edit: who.canEdit,
     link: { id: link.id, title: link.title || rules.bookingKind, hours: hoursWords(rules), per_day: rules.dailyCap ?? null },
-    connection: c ? await viewOf(db, c, rules, timeZone, now) : null,
+    connection: c ? await forViewer(await viewOf(db, c, rules, timeZone, now), who) : null,
   }
+}
+
+/** Names and times only of customers this person may see, asked with their own client; the owner's address only for who may change it. */
+async function forViewer(view: WebsiteConnectionView, who: { workspaceId: string; canEdit: boolean; viewer: SupabaseClient }): Promise<WebsiteConnectionView> {
+  const ids = [...new Set([...view.lately, ...view.unheard].flatMap((l) => (l.contact_id ? [l.contact_id] : [])))]
+  const { data, error } = ids.length ? await who.viewer.from('contact').select('id').eq('workspace_id', who.workspaceId).in('id', ids) : { data: [], error: null }
+  if (error) throw new Error(`contact read failed: ${error.message}`)
+  const seen = new Set(((data ?? []) as Array<{ id: string }>).map((r) => r.id))
+  const may = (l: { contact_id: string | null }) => (l.contact_id ? seen.has(l.contact_id) : who.canEdit)
+  return { ...view, lately: view.lately.filter(may), unheard: view.unheard.filter(may), owner_email: who.canEdit ? view.owner_email : null }
 }
 
 async function viewOf(db: SupabaseClient, c: Connection, rules: BookingRules, timeZone: string, now: number): Promise<WebsiteConnectionView> {
@@ -113,12 +123,12 @@ async function viewOf(db: SupabaseClient, c: Connection, rules: BookingRules, ti
   const [count, lately, waiting, email] = await Promise.all([
     db.from('website_booking').select('id', { count: 'exact', head: true }).eq('connection_id', c.id).eq('practice', false).eq('copied', false).not('booking_id', 'is', null).gte('created_at', monthStart),
     linesOf(db, { connectionId: c.id }, timeZone, 8),
-    db.from('website_change').select('website_booking_id, state, starts_at, tell').eq('connection_id', c.id).eq('tell', true).is('delivered_at', null).limit(20),
+    db.from('website_change').select('website_booking_id, state, starts_at, news, tell').eq('connection_id', c.id).eq('tell', true).is('delivered_at', null).limit(20),
     ownerAddress(db, c).catch(() => null),
   ])
   if (count.error) throw new Error(`website_booking count failed: ${count.error.message}`)
   if (waiting.error) throw new Error(`website_change read failed: ${waiting.error.message}`)
-  const changes = (waiting.data ?? []) as Array<{ website_booking_id: string; state: 'booked' | 'cancelled'; starts_at: string }>
+  const changes = (waiting.data ?? []) as Array<{ website_booking_id: string; state: 'booked' | 'cancelled'; starts_at: string; news: ChangeNews }>
   const { data: rows } = changes.length ? await db.from('website_booking').select('id, contact_id, detail, site_state, site_starts_at').in('id', changes.map((w) => w.website_booking_id)) : { data: [] }
   const byId = new Map(((rows ?? []) as Array<{ id: string; contact_id: string | null; detail: { name?: string }; site_state: string; site_starts_at: string | null }>).map((r) => [r.id, r]))
   const failing = c.misses >= MISSES_SHOWN
@@ -148,8 +158,11 @@ async function viewOf(db: SupabaseClient, c: Connection, rules: BookingRules, ti
   }
 }
 
+type ChangeNews = 'booked' | 'moved' | 'cancelled' | null
+
 /** Which email the website owes for a change. Pure. */
-export function changeKind(change: { state: 'booked' | 'cancelled'; starts_at: string }, row: { site_state: string; site_starts_at: string | null }): 'booked' | 'moved' | 'cancelled' {
+export function changeKind(change: { state: 'booked' | 'cancelled'; starts_at: string; news?: ChangeNews }, row: { site_state: string; site_starts_at: string | null }): 'booked' | 'moved' | 'cancelled' {
+  if (change.news) return change.news
   if (change.state === 'cancelled') return 'cancelled'
   const unconfirmed = row.site_state === 'pending' || row.site_state === 'waiting'
   return unconfirmed && !!row.site_starts_at && Date.parse(row.site_starts_at) === Date.parse(change.starts_at) ? 'booked' : 'moved'

@@ -226,7 +226,7 @@ export async function sendOwnerEmails(db: SupabaseClient, c: Connection, settled
     const about = owed.kind === 'booked' || owed.kind === 'moved' || owed.kind === 'cancelled'
     const row = owed.website_booking_id ? await rowOf(db, owed.website_booking_id) : null
     // Off, or the website thought itself unheard and emailed the owner already. A request still needs its answer.
-    if (about && (!c.email_owner || (settled?.waiting.has(row?.reference ?? '') && owed.detail.ask !== true))) {
+    if (about && owed.detail.ask !== true && (!c.email_owner || settled?.waiting.has(row?.reference ?? ''))) {
       await db.from('website_owner_email').delete().eq('id', owed.id).is('sent_at', null)
       continue
     }

@@ -22,7 +22,7 @@ import { firstName, MISSES_SHOWN, whenWords, windowWords, type BookingDetail, ty
 import type { BookBody } from './wire'
 
 const COLUMNS =
-  'id, workspace_id, connection_id, reference, booking_id, contact_id, state, starts_at, ends_at, hold_until, came_by, alone, copied, practice, detail, seq, site_state, site_starts_at, site_seq, clash, created_at, updated_at'
+  'id, workspace_id, connection_id, reference, booking_id, contact_id, state, starts_at, ends_at, hold_until, came_by, alone, copied, practice, detail, seq, site_state, site_starts_at, site_seq, seq_at, site_seq_at, clash, created_at, updated_at'
 
 const iso = (at: string) => new Date(at).toISOString()
 
@@ -46,7 +46,7 @@ export async function viewOf(db: SupabaseClient, row: SiteBooking, canEdit: bool
     bookingSetup(db, { workspaceId: row.workspace_id, ownerUserId: c.owner_user_id }),
     row.booking_id ? getBooking(db, row.workspace_id, row.booking_id) : null,
     db.from('website_booking_event').select('what, who').eq('website_booking_id', row.id).in('what', ['moved', 'cancelled']).order('at', { ascending: false }).limit(20),
-    db.from('website_change').select('state, starts_at, gave_up_at').eq('website_booking_id', row.id).eq('tell', true).is('delivered_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle<{ state: 'booked' | 'cancelled'; starts_at: string; gave_up_at: string | null }>(),
+    db.from('website_change').select('state, starts_at, news, gave_up_at').eq('website_booking_id', row.id).eq('tell', true).is('delivered_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle<{ state: 'booked' | 'cancelled'; starts_at: string; news: 'booked' | 'moved' | 'cancelled' | null; gave_up_at: string | null }>(),
   ])
   if (moves.error || change.error) throw new Error('what happened to it could not be read')
   const happened = (moves.data ?? []) as Array<{ what: string; who: 'customer' | 'owner' | null }>
@@ -106,13 +106,20 @@ const localClock = (at: string, timeZone: string) => new Intl.DateTimeFormat('sv
 
 export async function callItOff({ db, row, userId, deps = {} }: Act): Promise<ActionResult> {
   const at = new Date((deps.now ?? Date.now)()).toISOString()
-  if (row.clash) await settleClash(db, row, row.booking_id ? {} : { state: 'cancelled' })
   if (row.booking_id) {
     const refused = fromTool(await ownerCancelBooking(db, { userId, workspaceId: row.workspace_id, bookingId: row.booking_id, tellCustomer: true }, { now: deps.now, deleteEvent: deps.deleteEvent }))
     if (refused) return refused
   } else await noteEvent(db, row, 'cancelled', at, 'owner')
+  // Only once it is off: a refusal leaves both names in front of the owner.
+  if (row.clash) await settleClash(db, row, row.booking_id ? {} : { state: 'cancelled' })
   await hears(db, row)
   return { ok: true }
+}
+
+/** What the owner chose didn't work: the two are as they were. */
+async function stillClash(db: SupabaseClient, row: SiteBooking): Promise<void> {
+  await patchSiteBooking(db, row.id, { state: 'clash', booking_id: null, clash: row.clash, starts_at: row.starts_at, ends_at: row.ends_at, site_state: row.site_state, site_starts_at: row.site_starts_at })
+  await dropChanges(db, row.id)
 }
 
 /** The owner has chosen: what stands now is what the website hears. */
@@ -147,7 +154,10 @@ async function pickTime({ db, row, userId, deps = {} }: Act, start: string): Pro
     const x = siteContext(db, c, deps)
     const made = await bookForSite(x, bodyOf(row, iso(start)), { alone: true })
     await x.done()
-    if (!('row' in made)) return made.status === 'unavailable' ? no(502, 'Your calendar can’t be read or written right now. Nothing was changed') : no(409, 'Something else has that time. Pick another')
+    if (!('row' in made)) {
+      await stillClash(db, row)
+      return made.status === 'unavailable' ? no(502, 'Your calendar can’t be read or written right now. Nothing was changed') : no(409, 'Something else has that time. Pick another')
+    }
     // What its customer knows is the hour they asked for: this one is a move to them.
     await patchSiteBooking(db, row.id, { site_starts_at: asked })
   }
@@ -195,8 +205,7 @@ export async function takeBoth({ db, row, deps = {} }: Act): Promise<ActionResul
     )
     if (saved.status !== 'booked') {
       // Their two names stay in front of the owner.
-      await patchSiteBooking(db, row.id, { state: 'clash', booking_id: null, clash: row.clash, site_state: row.site_state, site_starts_at: row.site_starts_at })
-      await dropChanges(db, row.id)
+      await stillClash(db, row)
       return no(502, 'Your calendar wouldn’t take it. Nothing was changed')
     }
     await siteWaits(db, row.id, slot.start)
@@ -219,9 +228,9 @@ export async function sendOffer({ db, row, userId }: Act, text: string, send: ty
 
 /** The owner tells them, not the website: it still hears the change, and sends no email. */
 export async function tellFromHere({ db, row }: Act): Promise<ActionResult> {
-  const { data, error } = await db.from('website_change').update({ tell: false }).eq('website_booking_id', row.id).is('delivered_at', null).select('state, starts_at, ends_at')
+  const { data, error } = await db.from('website_change').update({ tell: false }).eq('website_booking_id', row.id).is('delivered_at', null).select('state, starts_at, ends_at, news')
   if (error) throw new Error(`website_change update failed: ${error.message}`)
-  const change = ((data ?? []) as Array<{ state: 'booked' | 'cancelled'; starts_at: string; ends_at: string }>).at(-1)
+  const change = ((data ?? []) as Array<{ state: 'booked' | 'cancelled'; starts_at: string; ends_at: string; news: 'booked' | 'moved' | 'cancelled' | null }>).at(-1)
   if (!change) return no(409, 'Your website has told them already')
   const c = await connectionById(db, row.connection_id)
   const { timeZone, rules } = await bookingSetup(db, { workspaceId: row.workspace_id, ownerUserId: c!.owner_user_id })

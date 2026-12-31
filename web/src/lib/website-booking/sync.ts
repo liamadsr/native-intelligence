@@ -14,7 +14,8 @@ import { arriveAtDoor } from '@/lib/leads/door'
 import { bookForSite, cancelForSite, moveForSite, siteContext, type DoorDeps } from './doors'
 import { sendOwnerEmails, shortKind, type OwnerEmailDeps } from './owner-email'
 import { callSite, type SiteDeps } from './site'
-import { connectionById, noteEvent, oweEmail, patchConnection, patchSiteBooking, siteBooking, siteKnows, siteWaits, type Connection, type EventWhat, type SiteBooking } from './store'
+import { changeKind } from './page'
+import { connectionById, dropChanges, noteEvent, oweEmail, patchConnection, patchSiteBooking, siteBooking, siteKnows, siteWaits, type Connection, type EventWhat, type SiteBooking } from './store'
 import { CHANGE_TRIES_MS, firstName, MISSES_SHOWN, whenWords, windowWords, type ClashView } from './types'
 import { bookBody, changedAnswer, checkAnswer, detailOf, waitingItem, type BookBody, type CheckAnswer, type WaitingItem } from './wire'
 
@@ -136,7 +137,7 @@ async function settleOne(x: Ctx, item: WaitingItem): Promise<'booked' | 'clash' 
   if (row?.clash && Date.parse(String(row.clash.start)) === Date.parse(item.start)) return 'nothing'
 
   const booking = row?.booking_id ? await getBooking(db, c.workspace_id, row.booking_id) : null
-  if (row && booking && Date.parse(booking.startsAt) !== Date.parse(item.start) && overtaken(item, row, row.seq)) {
+  if (row && booking && Date.parse(booking.startsAt) !== Date.parse(item.start) && overtaken(item, row.seq, row.seq_at)) {
     // Our word stands, and is on its way: said again if it isn't.
     await siteWaits(db, row.id, item.start)
     return 'nothing'
@@ -148,7 +149,7 @@ async function settleOne(x: Ctx, item: WaitingItem): Promise<'booked' | 'clash' 
   }
   if (row && booking) {
     // The owner moved it meanwhile, and the website hasn't heard: the owner's time stands.
-    if (row.site_state !== 'pending' && row.seq > row.site_seq) return 'nothing'
+    if (row.site_state !== 'pending' && row.site_state !== 'none' && row.seq > row.site_seq) return 'nothing'
     if (Date.parse(booking.startsAt) === Date.parse(item.start)) {
       // Booked all along: only our answer was lost.
       await siteWaits(db, row.id, item.start)
@@ -172,12 +173,12 @@ async function settleOne(x: Ctx, item: WaitingItem): Promise<'booked' | 'clash' 
  * the one before was lost. A move gives way to what was decided here since; a
  * cancel only to what the website has heard.
  */
-const overtaken = (item: WaitingItem, row: SiteBooking, ours: number): boolean => item.seq < ours && Date.parse(item.taken_at) <= Date.parse(row.updated_at)
+const overtaken = (item: WaitingItem, ours: number, since: string): boolean => item.seq < ours && Date.parse(item.taken_at) <= Date.parse(since)
 
 async function cancelled(x: Ctx, item: WaitingItem, had: SiteBooking | null): Promise<'cancelled' | 'nothing'> {
   const { db, c } = x
   const row = had ?? (await newRow(x, item))
-  if (row.site_state !== 'cancelled' && overtaken(item, row, row.site_seq)) return 'nothing'
+  if (row.site_state !== 'cancelled' && overtaken(item, row.site_seq, row.site_seq_at)) return 'nothing'
   // One already cancelled here whose answer was lost: the website still needs to hear it.
   await patchSiteBooking(db, row.id, { site_state: 'cancelling', clash: null, ...(row.booking_id ? {} : { state: 'cancelled' as const }) })
   const gone = await cancelForSite(x, { ...row, clash: null })
@@ -194,12 +195,18 @@ async function movedAlone(x: Ctx, item: WaitingItem, row: SiteBooking, booking: 
   const who = { workspaceId: c.workspace_id, ownerUserId: c.owner_user_id }
   const free = await isSlotFree(db, who, slot, { now: () => x.now, ...(x.deps.listEvents ? { listEvents: x.deps.listEvents } : {}), except: { bookingId: booking.id, eventId: booking.calendarEventId, websiteBookingId: row.id } })
   if (!free) return clashed(x, item, row)
-  await patchSiteBooking(db, row.id, { site_state: 'pending', site_starts_at: item.start })
+  // Nothing is said until the calendar has it: a move put back is no word of ours.
+  await patchSiteBooking(db, row.id, { site_state: 'none' })
   const moved = await moveForSite(x, row, booking, slot, (await bookingSetup(db, who)).timeZone)
   if (moved === 'taken') return clashed(x, item, row)
-  if (moved === 'failed') return 'nothing'
+  if (moved === 'failed') {
+    await patchSiteBooking(db, row.id, { site_state: 'pending', site_starts_at: item.start })
+    // The owner moved it in that moment: that is said.
+    if ((await getBooking(db, c.workspace_id, booking.id))?.startsAt !== booking.startsAt) await compare(db, row.id)
+    return 'nothing'
+  }
   await noteEvent(db, row, 'moved', item.taken_at, 'customer', { from: iso(booking.startsAt), to: slot.start, alone: true })
-  await compare(db, row.id)
+  await siteWaits(db, row.id, item.start)
   return 'booked'
 }
 
@@ -254,6 +261,8 @@ async function clashed(x: Ctx, item: WaitingItem, had: SiteBooking | null): Prom
     site_starts_at: item.start,
     ...(row.booking_id ? {} : { state: 'clash' as const, starts_at: item.start, ends_at: end }),
   })
+  // What was on its way is overtaken: nothing is said until the owner chooses.
+  await dropChanges(db, row.id)
   await noteEvent(db, row, 'clash', new Date(x.now).toISOString(), null, { with: other?.name ?? null })
   // Before Leads, which may be slow: the owner hears of it whatever happens there.
   await oweEmail(db, { connectionId: c.id, bookingRowId: row.id, kind: 'clash', onceKey: `clash:${row.id}:${iso(item.start)}`, detail: { ...clash } })
@@ -305,12 +314,13 @@ interface Change {
   ends_at: string
   tell: boolean
   attempts: number
+  news: 'booked' | 'moved' | 'cancelled' | null
   created_at: string
 }
 
 /** Tell the website what changed here. "Emailed" is only ever its own word. Returns whose emails went. */
 async function deliver(db: SupabaseClient, c: Connection, at: string, deps: SyncDeps): Promise<string[]> {
-  const { data, error } = await db.from('website_change').select('id, website_booking_id, seq, state, starts_at, ends_at, tell, attempts, created_at').eq('connection_id', c.id).is('delivered_at', null).is('gave_up_at', null).lte('not_before', at).order('created_at').limit(100)
+  const { data, error } = await db.from('website_change').select('id, website_booking_id, seq, state, starts_at, ends_at, tell, attempts, news, created_at').eq('connection_id', c.id).is('delivered_at', null).is('gave_up_at', null).lte('not_before', at).order('created_at').limit(100)
   if (error) throw new Error(`website_change read failed: ${error.message}`)
   const told: string[] = []
   for (const change of (data as Change[] | null) ?? []) {
@@ -321,31 +331,37 @@ async function deliver(db: SupabaseClient, c: Connection, at: string, deps: Sync
       if (failed) throw new Error(`website_change update failed: ${failed.message}`)
     }
     const start = iso(change.starts_at)
+    // Counted first: whatever comes back, the website may have it.
+    const { data: still, error: gone } = await db.from('website_change').update({ attempts: change.attempts + 1 }).eq('id', change.id).select('id')
+    if (gone) throw new Error(`website_change update failed: ${gone.message}`)
+    if (!still?.length) continue // something newer took its place
     const asked = await callSite(c, 'changed', { id: change.id, reference: found.reference, seq: change.seq, state: change.state, start, end: iso(change.ends_at), tell: change.tell }, deps)
     const answer = asked.ok ? changedAnswer.safeParse(asked.data) : null
     const late = Date.parse(at) - Date.parse(change.created_at) > CHANGE_TRIES_MS
     if (!answer?.success) {
-      await patch({ attempts: change.attempts + 1, last_error: asked.ok ? 'Its answer made no sense' : asked.why.slice(0, 200), ...(late ? { gave_up_at: at } : {}) })
+      await patch({ last_error: asked.ok ? 'Its answer made no sense' : asked.why.slice(0, 200), ...(late ? { gave_up_at: at } : {}) })
       if (!asked.ok) break // it stopped answering: the rest waits for the next pass
       continue
     }
     const { applied, emailed, emailed_at, unknown } = answer.data
     if (unknown) {
-      await patch({ attempts: change.attempts + 1, last_error: 'It has no such booking', gave_up_at: at })
+      await patch({ last_error: 'It has no such booking', gave_up_at: at })
       continue
     }
+    const news = change.news ?? changeKind(change, found)
+    // What it has now, at once: a change back to where it was must reach it too.
+    if (applied && change.tell && !emailed) await patch({ news })
+    await siteKnows(db, found.id, change.state, start, change.seq)
     if (applied && change.tell && !emailed) {
       // It has the change; its email didn't go. The same call asks it to try the email again.
-      await patch({ attempts: change.attempts + 1, last_error: 'Its email didn’t go', ...(late ? { gave_up_at: at } : {}) })
+      await patch({ last_error: 'Its email didn’t go', ...(late ? { gave_up_at: at } : {}) })
       continue
     }
-    await patch({ attempts: change.attempts + 1, delivered_at: at, last_error: null, ...(emailed ? { emailed_at: emailed_at ?? at } : {}) })
+    await patch({ delivered_at: at, last_error: null, ...(emailed ? { emailed_at: emailed_at ?? at } : {}) })
     if (emailed) {
-      const news = change.state === 'cancelled' ? 'cancelled' : (found.site_state === 'pending' || found.site_state === 'waiting') && found.site_starts_at && iso(found.site_starts_at) === start ? 'booked' : 'moved'
-      await noteEvent(db, found, `emailed_${news}` as EventWhat, emailed_at ?? at, null)
+      await noteEvent(db, found, `emailed_${news}`, emailed_at ?? at, null)
       if (found.detail.name) told.push(found.detail.name)
     }
-    await siteKnows(db, found.id, change.state, start, change.seq)
   }
   return told
 }

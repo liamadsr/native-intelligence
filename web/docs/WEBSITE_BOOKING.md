@@ -11,7 +11,7 @@ the two. NI's side is `src/lib/website-booking/` and `src/app/api/website-bookin
 
 An answer is `200` with a `status`. Anything else is not an answer: `401` (`code: "KEY"`) is a
 wrong or replaced key, `400` a request that makes no sense, `429` too many (120 reads a
-minute, 60 writes an hour), `5xx` trouble. The site gives each call 3 seconds.
+minute, 60 writes an hour, at most 40 of them holds), `5xx` trouble. The site gives each call 3 seconds.
 
 | status | means |
 | --- | --- |
@@ -35,7 +35,8 @@ starts, by the business's local day, days with none left out.
 
 ### `hold`
 `{ reference, start }` → `{ status: "ok", start, until }`. Keeps the hour for 30 minutes. The
-same reference with another `start` moves the hold; a repeat doesn't lengthen it.
+same reference with another `start` moves the hold; a repeat doesn't lengthen it. A reference
+that is a booking already gets `taken` for any hour but its own: use `move`.
 
 ### `book`
 ```json
@@ -56,10 +57,13 @@ same reference with another `start` moves the hold; a repeat doesn't lengthen it
   add up to `subtotal_cents`, and with `tax_cents` to `total_cents`, or the answer is `400`.
 - A hold isn't needed first. `waiting`: the owner is asked first, `until` says how long. The
   site hears the yes or the no as a change (below).
-- `copied: true` is the copy script's: answered before the connection is on, and nobody is told.
+- `copied: true` is the copy script's. It counts only until the connection is first turned on,
+  and for a start still ahead: nobody is told. After that it is read as `false`.
 
 ### `move`
-`{ reference, start, seq }` → as `book`. `seq` is the last one the site knows.
+`{ reference, start, seq }` → as `book`. `seq` is the last one the site knows. With one older
+than NI last told the site, nothing moves: the answer has the `start` that stands and the
+current `seq`, so compare `start` with what was asked for, and ask again with that `seq`.
 
 ### `cancel`
 `{ reference }` → `{ status: "ok", state: "cancelled", seq }`. An unknown reference is `ok`.
@@ -116,7 +120,8 @@ and answers `404` when it has no settings. NI follows no redirect.
 - `applied` says the site has it now or had it already. `emailed: false` with `tell` means the
   email didn't go: NI sends the same `id` again, and only the email is tried again. An email
   that went is never sent twice. A reference the site doesn't know: `{ ok: true, applied: false, emailed: false, unknown: true }`.
-- NI tries for 24 hours.
+- NI tries for 24 hours. After an answer that was lost it may send a change with nothing new
+  in it, at a higher `seq`.
 
 ## Who tells whom
 
@@ -140,5 +145,6 @@ Every owner email about a booking, from either side:
 - has the header `References: <booking.{reference}@{host}>` (and the same `In-Reply-To`),
   with `{host}` as the owner typed it in NI, without `www.`; a move or a cancel repeats the
   first email's subject after `Re: `, so mail apps keep them together;
-- from the site, has the text line `Booking reference: {reference}`, the reference NI knows.
-  NI's Leads reads that line, so one booking never makes two leads.
+- from the site, has the text line `Booking reference: {reference} ({host})`: the reference NI
+  knows, and the same host as above. NI's Leads reads that line, so one booking never makes
+  two leads, and no other mail is passed over.

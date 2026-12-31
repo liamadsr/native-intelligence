@@ -18,7 +18,7 @@ import type { bookMeeting } from '@/lib/time-offers/store'
 import { askForSync } from './hears'
 import { hashKey } from './keys'
 import { callAllowed, connectionByKeyHash, dropChanges, noteEvent, oweEmail, patchConnection, patchSiteBooking, siteBooking, siteKnows, siteWaits, type Connection, type SiteBooking } from './store'
-import { HOLD_MINUTES, READS_PER_MINUTE, WRITES_PER_HOUR, type OrderLine } from './types'
+import { HOLD_MINUTES, HOLDS_PER_HOUR, READS_PER_MINUTE, WRITES_PER_HOUR, type BookingDetail, type OrderLine } from './types'
 import { bookBody, detailOf, holdBody, moveBody, referenceBody, timesBody, type BookBody } from './wire'
 
 export const DOORS = ['times', 'hold', 'book', 'move', 'cancel', 'release'] as const
@@ -61,7 +61,7 @@ export async function answerDoor(db: SupabaseClient, door: Door, key: string | n
   const c = key ? await connectionByKeyHash(db, hashKey(key)) : null
   if (!c) return { http: 401, body: { error: 'That key is not in use', code: 'KEY' } }
   const read = door === 'times'
-  if (!(await callAllowed(db, c.id, read ? 'read' : 'write', read ? READS_PER_MINUTE : WRITES_PER_HOUR, read ? 60 : 3600))) {
+  if ((door === 'hold' && !(await callAllowed(db, c.id, 'hold', HOLDS_PER_HOUR, 3600))) || !(await callAllowed(db, c.id, read ? 'read' : 'write', read ? READS_PER_MINUTE : WRITES_PER_HOUR, read ? 60 : 3600))) {
     return { http: 429, body: { error: 'Too many calls', code: 'RATE_LIMITED' } }
   }
   const body = { times: timesBody, hold: holdBody, book: bookBody, move: moveBody, cancel: referenceBody, release: referenceBody }[door].safeParse(raw ?? {})
@@ -72,6 +72,8 @@ export async function answerDoor(db: SupabaseClient, door: Door, key: string | n
   const later = deps.later ?? ((work: () => Promise<void>) => void waiting.push(work()))
   const ctx: Ctx = { db, c, now, deps, later }
   const data = body.data as { reference?: string; watch?: boolean; copied?: boolean }
+  // The copy script's word counts only until the connection is first turned on.
+  if (data.copied && c.enabled_at) data.copied = false
   const practicing = !!data.reference && isPractice(c, data.reference, now)
   // Before it is turned on: a look at the times, the practice booking, and the bookings copied in.
   if (c.disconnected_at || (!c.enabled && !practicing && !(read && (data.watch || (!!c.practice && Date.parse(c.practice.until) > now))) && !(door === 'book' && data.copied))) return say('off')
@@ -158,8 +160,13 @@ async function hold(x: Ctx, b: { reference: string; start: string }, practice: b
   const out = data as { status: string; until?: string }
   if (out.status === 'taken' || out.status === 'day_full') return refused(x, out.status, { websiteBookingId: row?.id })
   if (out.status === 'invalid') throw new Error('website_hold: no such connection')
-  // `booked`: this reference has its time already, for as long as it likes.
-  return say('ok', { start: b.start, until: iso(out.until ?? open.slot.end) })
+  if (out.status === 'booked') {
+    // It is a booking already: that hour is its own, and no other is held for it.
+    const now = await siteBooking(x.db, x.c.id, b.reference)
+    const booking = now?.booking_id && !now.clash ? await getBooking(x.db, x.c.workspace_id, now.booking_id) : null
+    return booking && Date.parse(booking.startsAt) === Date.parse(b.start) ? say('ok', { start: b.start, until: iso(open.slot.end) }) : refused(x, 'taken', { websiteBookingId: row?.id })
+  }
+  return say('ok', { start: b.start, until: iso(out.until!) })
 }
 
 /** The lines as a quote keeps them: its price is for one, the website's for the whole line. Pure. */
@@ -209,6 +216,8 @@ export async function bookForSite(x: Ctx, b: BookBody, opts: BookOptions = {}): 
   const before = await siteBooking(x.db, x.c.id, b.reference)
   // One booked already is never booked over; one the website itself cancelled may be booked anew.
   if (before && before.site_state !== 'cancelled' && (before.booking_id || before.state === 'cancelled')) return { status: 'exists', row: before }
+
+  if (b.copied && Date.parse(b.start) <= x.now) return { status: 'taken' }
 
   const except = { websiteBookingId: before?.id }
   let timeZone: string
@@ -297,10 +306,7 @@ export async function bookForSite(x: Ctx, b: BookBody, opts: BookOptions = {}): 
   if (!row) throw new Error('a website booking was saved and could not be read back')
   if (saved.status === 'waiting') {
     const booking = await getBooking(x.db, x.c.workspace_id, saved.bookingId)
-    const asked = booking
-      ? await askOwner(x.db, booking, { timeZone, announce: false, quote: { items: [], service: detail.lines.map((l) => l.what).join(', ').slice(0, 120), totalCents: detail.total_cents, currency: 'usd' } })
-      : { ok: false as const }
-    if (!asked.ok) {
+    if (!booking || !(await askFirst(x, booking, detail, timeZone))) {
       await forget(x, await siteBooking(x.db, x.c.id, b.reference))
       return { status: 'unavailable' }
     }
@@ -309,6 +315,14 @@ export async function bookForSite(x: Ctx, b: BookBody, opts: BookOptions = {}): 
   if (opts.alone) await siteWaits(x.db, row.id, slot.start)
   return { status: saved.status, row }
 }
+
+/** The owner's yes, asked for on a card; the email that goes with it is ours. */
+async function askFirst(x: Ctx, booking: CustomerBooking, detail: BookingDetail, timeZone: string): Promise<boolean> {
+  return (await askOwner(x.db, booking, { timeZone, announce: false, quote: { items: [], service: detail.lines.map((l) => l.what).join(', ').slice(0, 120), totalCents: detail.total_cents, currency: 'usd' } })).ok
+}
+
+/** Long enough for the call that made a booking to have asked the owner. */
+const ASKING_MS = 60_000
 
 /** A booking that didn't come off leaves its reference free to be asked again. One that may have been saved is left alone. */
 async function forget(x: Ctx, row: SiteBooking | null): Promise<void> {
@@ -340,7 +354,13 @@ async function book(x: Ctx, b: BookBody, practice: boolean): Promise<DoorAnswer>
   const row = made.row
   let booking = row.booking_id ? await getBooking(x.db, x.c.workspace_id, row.booking_id) : null
   // Saved, and stopped before its yes: finish it. (One waiting for the owner has its card.)
-  if (made.status === 'exists' && booking?.state === 'requested' && !booking.approvalId) {
+  if (made.status === 'exists' && booking?.state === 'requested' && !booking.approvalId && !x.c.book_without_asking && !practice) {
+    // The owner is asked first, and never passed over: the call that made it is asking now, or stopped before it could.
+    if (x.now - Date.parse(booking.createdAt) > ASKING_MS && !(await askFirst(x, booking, row.detail as BookingDetail, (await bookingSetup(x.db, business(x.c))).timeZone))) {
+      await forget(x, row)
+      return say('unavailable')
+    }
+  } else if (made.status === 'exists' && booking?.state === 'requested' && !booking.approvalId) {
     const done = await confirmHeldJob(x.db, { ...business(x.c), bookingId: booking.id })
     if (done !== 'booked') {
       await forget(x, row)

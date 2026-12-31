@@ -16,7 +16,7 @@ export async function requireConnection() {
   const db = getServiceClient()
   const connection = await liveConnection(db, auth.workspaceId)
   if (!connection) return notFound('No website is connected')
-  return { db, connection, workspaceId: auth.workspaceId, userId: auth.user.id }
+  return { db, viewer: auth.supabase, connection, workspaceId: auth.workspaceId, userId: auth.user.id }
 }
 
 /** One website booking, for someone who may change it: the person's own client says whether they see its customer. */

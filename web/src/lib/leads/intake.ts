@@ -313,8 +313,13 @@ export async function takeLeadsFromMail(db: SupabaseClient, args: LeadMailArgs, 
   }
   return done()
 
-  async function bookedHere(message: Pick<EmailMessageForAI, 'bodyText'>): Promise<boolean> {
-    return !!alertReference(message.bodyText) && websiteBooksHere(db, workspaceId)
+  async function bookedHere(message: Pick<EmailMessageForAI, 'bodyText' | 'from'>): Promise<boolean> {
+    const about = alertReference(message.bodyText)
+    if (!about) return false
+    // The customer answering, with the alert quoted below: their words, not the website's.
+    const from = mailboxAddresses(message.from)[0]
+    if (from && (message.bodyText ?? '').toLowerCase().includes(from.toLowerCase())) return false
+    return websiteBooksHere(db, workspaceId, about.host)
   }
 
   function done(): LeadIntakeResult {

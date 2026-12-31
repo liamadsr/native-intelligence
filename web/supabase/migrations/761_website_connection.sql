@@ -40,6 +40,19 @@ SET LOCAL lock_timeout = '5s';
 
 -- 1. The connection -------------------------------------------------------------
 
+-- The limit calls were set to is the job link's now. The first run only: a second would undo an owner who has since taken the limit off.
+do $$
+begin
+  if to_regclass('public.website_connection') is null then
+    update public.booking_link l
+      set daily_cap = (w.settings->'calls'->>'per_day')::integer, updated_at = now()
+      from public.workspace w
+      where w.id = l.workspace_id and l.purpose = 'job' and l.daily_cap is null
+        and case when jsonb_typeof(w.settings->'calls'->'per_day') = 'number' then (w.settings->'calls'->>'per_day') ~ '^[1-9][0-9]?$' else false end;
+  end if;
+end;
+$$;
+
 create table if not exists public.website_connection (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspace (id) on delete cascade,
@@ -113,6 +126,9 @@ create table if not exists public.website_booking (
   site_state text not null default 'none' check (site_state in ('none', 'pending', 'waiting', 'booked', 'cancelling', 'cancelled')),
   site_starts_at timestamptz,
   site_seq integer not null default 0,
+  -- When seq last went up, and when the website last heard a number: what it did after is news, though it carries an old one.
+  seq_at timestamptz not null default now(),
+  site_seq_at timestamptz not null default now(),
   -- Two people for one hour, until the owner chooses (nothing is said to the website meanwhile): { with, name, by, booked_at, offer, at }.
   clash jsonb,
   created_at timestamptz not null default now(),
@@ -163,7 +179,7 @@ create index if not exists website_owner_email_booking_idx on public.website_own
 
 create table if not exists public.website_request (
   connection_id uuid not null references public.website_connection (id) on delete cascade,
-  kind text not null check (kind in ('read', 'write')),
+  kind text not null check (kind in ('read', 'write', 'hold')),
   since timestamptz not null default now(),
   calls integer not null default 1,
   primary key (connection_id, kind)
@@ -219,7 +235,10 @@ create table if not exists public.website_change (
   tell boolean not null default true,
   -- Not sent before then: a move whose calendar refuses is put back, and this goes with it.
   not_before timestamptz not null,
+  -- Counted before the call: from the first on, the website may have it whatever we heard.
   attempts integer not null default 0,
+  -- What it is to the customer, once the website has it and only its email is owed.
+  news text check (news in ('booked', 'moved', 'cancelled')),
   last_error text check (char_length(last_error) <= 200),
   created_at timestamptz not null default now(),
   delivered_at timestamptz,
@@ -248,6 +267,7 @@ declare
   v_state text;
   v_start timestamptz;
   v_end timestamptz;
+  v_same boolean;
 begin
   select * into w from public.website_booking where id = p_id for update;
   if not found or w.practice or w.clash is not null then return; end if;
@@ -262,10 +282,15 @@ begin
     return; -- a hold, or two people for one hour: nothing is decided yet
   end if;
 
-  if v_state = 'waiting'
-     or w.site_state = 'none'
-     or (v_state = 'cancelled' and w.site_state = 'cancelled')
-     or (v_state = 'booked' and w.site_state = 'booked' and v_start = w.site_starts_at) then
+  v_same := (v_state = 'cancelled' and w.site_state = 'cancelled')
+     or (v_state = 'booked' and w.site_state = 'booked' and v_start = w.site_starts_at);
+  -- It has the change, and only its email is owed.
+  if v_same and exists (select 1 from public.website_change c where c.website_booking_id = p_id and c.delivered_at is null and c.gave_up_at is null and c.seq = w.site_seq and c.state = v_state and c.starts_at = v_start) then
+    return;
+  end if;
+  -- One it was sent and never answered for says otherwise: it may have that one, so it is told again.
+  if v_state = 'waiting' or w.site_state = 'none'
+     or (v_same and not exists (select 1 from public.website_change c where c.website_booking_id = p_id and c.delivered_at is null and c.attempts > 0 and c.seq > w.site_seq)) then
     delete from public.website_change where website_booking_id = p_id and delivered_at is null and gave_up_at is null;
     return;
   end if;
@@ -273,7 +298,7 @@ begin
   if exists (select 1 from public.website_change c where c.website_booking_id = p_id and c.delivered_at is null and c.gave_up_at is null and c.state = v_state and c.starts_at = v_start) then
     return;
   end if;
-  update public.website_booking set seq = seq + 1, updated_at = now() where id = p_id returning seq into w.seq;
+  update public.website_booking set seq = seq + 1, seq_at = now(), updated_at = now() where id = p_id returning seq into w.seq;
   delete from public.website_change where website_booking_id = p_id and delivered_at is null and gave_up_at is null;
   insert into public.website_change (connection_id, website_booking_id, seq, state, starts_at, ends_at, not_before, tell)
   values (w.connection_id, p_id, w.seq, v_state, v_start, v_end, now() + interval '90 seconds', w.site_state <> 'cancelling' or v_state <> 'cancelled');
@@ -317,9 +342,16 @@ begin
   if not found then return null; end if;
   -- Heard late: it knows something newer already.
   if p_seq is not null and p_seq < w.site_seq then return w.seq; end if;
-  if p_seq is null and (w.site_state is distinct from p_state or w.site_starts_at is distinct from p_starts_at) then w.seq := w.seq + 1; end if;
+  if p_seq is null then
+    -- Our answer to it is newer than anything sent before.
+    delete from public.website_change where website_booking_id = p_id and delivered_at is null and attempts > 0;
+    if w.site_state is distinct from p_state or w.site_starts_at is distinct from p_starts_at then
+      w.seq := w.seq + 1;
+      w.seq_at := now();
+    end if;
+  end if;
   update public.website_booking
-    set site_state = p_state, site_starts_at = p_starts_at, seq = w.seq, site_seq = coalesce(p_seq, w.seq), updated_at = now()
+    set site_state = p_state, site_starts_at = p_starts_at, seq = w.seq, seq_at = w.seq_at, site_seq = coalesce(p_seq, w.seq), site_seq_at = now(), updated_at = now()
     where id = p_id;
   perform public.website_booking_compare(p_id);
   select seq into w.seq from public.website_booking where id = p_id;
@@ -624,13 +656,6 @@ revoke all on function public.website_release(uuid, text) from public, anon, aut
 grant execute on function public.website_release(uuid, text) to service_role;
 revoke all on function public.website_request_allowed(uuid, text, integer, integer) from public, anon, authenticated;
 grant execute on function public.website_request_allowed(uuid, text, integer, integer) to service_role;
-
--- The limit calls were set to is the job link's now. One nobody set stays as it is.
-update public.booking_link l
-  set daily_cap = (w.settings->'calls'->>'per_day')::integer, updated_at = now()
-  from public.workspace w
-  where w.id = l.workspace_id and l.purpose = 'job' and l.daily_cap is null
-    and case when jsonb_typeof(w.settings->'calls'->'per_day') = 'number' then (w.settings->'calls'->>'per_day') ~ '^[1-9][0-9]?$' else false end;
 
 -- 5. Who may touch the tables -------------------------------------------------------------
 

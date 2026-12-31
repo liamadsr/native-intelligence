@@ -53,13 +53,15 @@ export interface SiteBooking {
   site_state: 'none' | 'pending' | 'waiting' | 'booked' | 'cancelling' | 'cancelled'
   site_starts_at: string | null
   site_seq: number
+  seq_at: string
+  site_seq_at: string
   clash: Record<string, unknown> | null
   created_at: string
   updated_at: string
 }
 
 const BOOKING =
-  'id, workspace_id, connection_id, reference, booking_id, contact_id, state, starts_at, ends_at, hold_until, came_by, alone, copied, practice, detail, seq, site_state, site_starts_at, site_seq, clash, created_at, updated_at'
+  'id, workspace_id, connection_id, reference, booking_id, contact_id, state, starts_at, ends_at, hold_until, came_by, alone, copied, practice, detail, seq, site_state, site_starts_at, site_seq, seq_at, site_seq_at, clash, created_at, updated_at'
 
 const must = <T>(what: string, r: { data: unknown; error: { message: string } | null }): T => {
   if (r.error) throw new Error(`${what} failed: ${r.error.message}`)
@@ -87,7 +89,7 @@ export async function patchSiteBooking(db: SupabaseClient, id: string, patch: Pa
 }
 
 /** One more call of this kind, within its limit. */
-export async function callAllowed(db: SupabaseClient, connectionId: string, kind: 'read' | 'write', cap: number, seconds: number): Promise<boolean> {
+export async function callAllowed(db: SupabaseClient, connectionId: string, kind: 'read' | 'write' | 'hold', cap: number, seconds: number): Promise<boolean> {
   return must<boolean>('website_request_allowed', await db.rpc('website_request_allowed', { p_connection: connectionId, p_kind: kind, p_cap: cap, p_seconds: seconds })) === true
 }
 

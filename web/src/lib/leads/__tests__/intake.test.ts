@@ -205,8 +205,8 @@ describe('a website’s own mail', () => {
 
   it('a booking its website has put on the calendar here makes no second lead; off or only watching, it is read as before', async () => {
     const subject = 'New booking: Helen Osei, Sat, Jan 2 at 10:00 AM'
-    const mail = site(subject, 'Name Helen Osei Phone (917) 555-0142 Email helen@example.com Total $480\nBooking reference: bk_7f3a')
-    const connection = (over = {}) => ({ id: 'w-1', workspace_id: WS, enabled: true, disconnected_at: null, site: { mode: 'on' }, ...over })
+    const mail = site(subject, 'Name Helen Osei Phone (917) 555-0142 Email helen@example.com Total $480\nBooking reference: bk_7f3a (fernhill.example)')
+    const connection = (over = {}) => ({ id: 'w-1', workspace_id: WS, host: 'www.fernhill.example', enabled: true, disconnected_at: null, site: { mode: 'on' }, ...over })
     const leadsWith = async (over: object | null, m = mail) => {
       const { run, tables } = setup({ ...mine, subject, messages: [m], tables: { ...index(), data_table: [], data_column: [], data_row: [], website_connection: over ? [connection(over)] : [] } })
       await run()
@@ -214,6 +214,11 @@ describe('a website’s own mail', () => {
     }
     expect(await leadsWith({})).toBe(0)
     expect(await leadsWith({}, site(subject, 'Name Helen Osei Phone (917) 555-0142 Email helen@example.com'))).toBe(1)
+    // Another company's booking mail, and the customer answering with the alert quoted below.
+    expect(await leadsWith({}, site(subject, 'Name Helen Osei Phone (917) 555-0142 Email helen@example.com\nBooking reference: HTL-4417'))).toBe(1)
+    expect(await leadsWith({ host: 'other.example' })).toBe(1)
+    const quoted = { ...mail, bodyText: `${mail.bodyText}\nFrom: ${mail.from}` }
+    expect(await leadsWith({}, quoted)).toBe(1)
     for (const as of [null, { enabled: false }, { site: { mode: 'watch' } }, { site: {} }, { disconnected_at: now }, { workspace_id: 'another' }]) expect(await leadsWith(as), JSON.stringify(as)).toBe(1)
   })
 

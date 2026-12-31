@@ -52,11 +52,19 @@ describe.skipIf(!engine)('761 on PGlite', () => {
     expect(await attempt(db, `${again}now())`)).toBeNull()
   })
 
-  it('moves a limit calls were set to onto the job link', async () => {
+  it('moves a limit calls were set to onto the job link, the first time only', async () => {
+    const cap = async () => (await one<{ daily_cap: number | null }>(`select daily_cap from public.booking_link where id = '${LINK}'`)).daily_cap
     const { runFile } = await import('@/lib/ai/jobs/__tests__/pglite-migrations')
     const { MIGRATION_761 } = await import('./schema')
+    // A second run: an owner who took the limit off keeps it off.
     await runFile(db, MIGRATION_761)
-    expect((await one<{ daily_cap: number }>(`select daily_cap from public.booking_link where id = '${LINK}'`)).daily_cap).toBe(4)
+    expect(await cap()).toBeNull()
+    // As the first run finds it, before there is such a table.
+    const from = MIGRATION_761.indexOf('do $$')
+    await db.exec('alter table public.website_connection rename to not_yet')
+    await db.exec(MIGRATION_761.slice(from, MIGRATION_761.indexOf('$$;', from) + 3))
+    await db.exec('alter table public.not_yet rename to website_connection')
+    expect(await cap()).toBe(4)
   })
 
   it('holds a time for one, moves the hold, and lets it go', async () => {

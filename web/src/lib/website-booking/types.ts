@@ -7,6 +7,8 @@
 /** Calls one key may make: reads a minute, writes an hour. */
 export const READS_PER_MINUTE = 120
 export const WRITES_PER_HOUR = 60
+/** Of those, times only held: a booking, a move or a cancel always has room. */
+export const HOLDS_PER_HOUR = 40
 /** How long the website keeps a time while someone types the code from their text. */
 export const HOLD_MINUTES = 30
 /** How long the website goes on by its last list of times. */

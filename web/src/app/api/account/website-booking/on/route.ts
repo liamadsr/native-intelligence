@@ -30,7 +30,7 @@ export async function POST(): Promise<Response> {
   try {
     const on = await turnOn(found.db, found.connection)
     if (!on.ok) return apiError(on.error, { status: on.status })
-    return NextResponse.json({ copied: on.copied, page: await readWebsitePage(found.db, { workspaceId: found.workspaceId, canEdit: true }) })
+    return NextResponse.json({ copied: on.copied, page: await readWebsitePage(found.db, { workspaceId: found.workspaceId, canEdit: true, viewer: found.viewer }) })
   } catch (err) {
     return failed('turning on', err)
   }
@@ -42,7 +42,7 @@ export async function DELETE(): Promise<Response> {
   if (found instanceof Response) return found
   try {
     await turnOff(found.db, found.connection, false)
-    return NextResponse.json({ page: await readWebsitePage(found.db, { workspaceId: found.workspaceId, canEdit: true }) })
+    return NextResponse.json({ page: await readWebsitePage(found.db, { workspaceId: found.workspaceId, canEdit: true, viewer: found.viewer }) })
   } catch (err) {
     return failed('turning off', err)
   }

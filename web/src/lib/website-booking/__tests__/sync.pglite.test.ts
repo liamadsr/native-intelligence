@@ -289,6 +289,60 @@ describe.skipIf(!engine)('a website and the calendar, kept in step', () => {
     expect(await events('b1')).not.toContain('emailed_moved')
   })
 
+  it('a move the calendar refused once is asked again, and never taken back', async () => {
+    const { seq } = await throughUs('b1', day(3))
+    await pass()
+    Object.assign(site.rows.get('b1')!, { pending: true, start: day(5), seq, taken_at: new Date(now()).toISOString() })
+    const real = calendar.move
+    calendar.move = async () => { throw new Error('503') }
+    await pass(); await pass(5)
+    expect([await liveAt(), site.emails]).toEqual([[['Helen Osei', day(3)]], []])
+    calendar.move = real
+    await pass(5)
+    expect([await liveAt(), site.rows.get('b1')!.start, site.emails.map((e) => e.what)]).toEqual([[['Helen Osei', day(5)]], day(5), ['booked']])
+  })
+
+  it('the owner moves it and back, and the website’s answer to the first was lost: both end at the same time', async () => {
+    await throughUs('b1', day(3))
+    await pass()
+    await move('b1', day(4))
+    const real = site.fetch
+    site.fetch = (async (url: string, init: RequestInit) => {
+      const answer = await (real as unknown as (u: string, i: RequestInit) => Promise<Response>)(url, init)
+      if (String(url).endsWith('changed')) throw new TypeError('timeout')
+      return answer
+    }) as never
+    await pass(5)
+    expect(site.rows.get('b1')!.start).toBe(day(4))
+    site.fetch = real
+    await move('b1', day(3))
+    await pass(5)
+    expect([await liveAt(), site.rows.get('b1')!.start]).toEqual([[['Helen Osei', day(3)]], day(3)])
+    expect(await rows('select 1 from public.website_change where delivered_at is null')).toEqual([])
+  })
+
+  it('it took the owner’s move but its email failed: moved back, both end at the same time; not moved, the email is tried again', async () => {
+    for (const ref of ['b1', 'b2']) await throughUs(ref, day(ref === 'b1' ? 3 : 6))
+    await pass()
+    await move('b1', day(4)); await move('b2', day(7))
+    site.mailDown = true
+    await pass(5)
+    site.mailDown = false
+    await move('b1', day(3))
+    await pass(5)
+    expect([site.rows.get('b1')!.start, site.rows.get('b2')!.start]).toEqual([day(3), day(7)])
+    expect(site.emails.map((e) => [e.reference, e.what]).sort()).toEqual([['b1', 'moved'], ['b2', 'moved']])
+    expect(await events('b2')).toContain('emailed_moved')
+  })
+
+  it('a request the owner must answer is emailed with the switch off', async () => {
+    await m.world.db.exec('update public.website_connection set email_owner = false, book_without_asking = false')
+    m.approve.mockResolvedValue({ ok: true, approvalId: 'e0000000-0000-4000-8000-000000000001' })
+    expect((await throughUs('b1', day(3))).state).toBe('waiting')
+    await pass(); await pass(5)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
   it('watch: it looks, and changes nothing', async () => {
     site.mode = 'watch'
     site.alone(bookOf('b1', day(3)))

@@ -102,7 +102,7 @@ describe.skipIf(!engine)('connecting a website', () => {
       expect(await rows('select 1 from public.customer_quote')).toEqual([])
       expect([send.mock.calls, m.leads.mock.calls, m.arrive.mock.calls, site.emails]).toEqual([[], [], [], []])
       // Over: its reference opens nothing more.
-      expect((await readWebsitePage(m.world.client, { workspaceId: TEAM, canEdit: true })).connection).toMatchObject({ status: 'working', enabled: false, booked: { count: 0 }, lately: [] })
+      expect((await readWebsitePage(m.world.client, { workspaceId: TEAM, canEdit: true, viewer: m.world.client })).connection).toMatchObject({ status: 'working', enabled: false, booked: { count: 0 }, lately: [] })
     })
 
     it('a practice that breaks half way says where, and still leaves nothing', async () => {
@@ -247,6 +247,25 @@ describe.skipIf(!engine)('connecting a website', () => {
       expect(await bookings()).toEqual([['Dana Whitlock', day(3)]])
       expect(site.emails.map((e) => e.what)).toEqual(['cancelled'])
       expect((await view('joel')).state).toBe('cancelled')
+    })
+
+    it('two at one time, and the time picked can’t be written: both names stay', async () => {
+      await clash()
+      const real = calendar.create
+      calendar.create = (async () => { throw new Error('503') }) as never
+      expect(await moveIt(await act('joel'), day(4))).toMatchObject({ ok: false, status: 502 })
+      calendar.create = real
+      expect((await view('joel')).clash).not.toBeNull()
+      await pass()
+      expect(site.emails).toEqual([])
+    })
+
+    it('a member sees only the customers they may see', async () => {
+      const page = (viewer: unknown, canEdit: boolean) => readWebsitePage(m.world.client, { workspaceId: TEAM, canEdit, viewer: viewer as never })
+      const nobody = { from: () => ({ select: () => ({ eq: () => ({ in: async () => ({ data: [], error: null }) }) }) }) }
+      await clash()
+      expect((await page(m.world.client, true)).connection!.lately.length).toBeGreaterThan(0)
+      expect((await page(nobody, false)).connection).toMatchObject({ lately: [], unheard: [], owner_email: null })
     })
 
     it('the offer goes only on the owner’s press, and is kept as sent', async () => {
