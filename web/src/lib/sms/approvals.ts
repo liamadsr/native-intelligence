@@ -58,6 +58,7 @@ import {
 } from '@/lib/attention/channel-approvals'
 import { plainReplyDecision, replyNamesACode } from '@/lib/safety/caller'
 import { countInboundKindSince, markInboundKind, recordOutbound, type LinkedPhone, type SmsOutboundKind } from './store'
+import { quoteAskOf, quoteAskText } from '@/lib/customers/quote-ask'
 import { BOOK_QUOTE_TOOL, SEND_QUOTE_TOOL } from '@/lib/customers/quote-reply-input'
 import { NUDGE_TIME_OFFER_TOOL, OFFER_TIMES_TOOL } from '@/lib/time-offers/types'
 import { bareToolName } from '@/lib/mcp/tool-names'
@@ -83,11 +84,14 @@ const WHOLE_CARD_TOOLS: ReadonlySet<string> = new Set([SEND_QUOTE_TOOL, BOOK_QUO
 /**
  * The text that asks the person for one approval: what it is and why, cut
  * short (and stripped of links), how to answer (a plain yes or no), and the
- * opt-out; a quote reply's card whole (its exact customer text is what the
+ * opt-out; a quote to send in its own words (src/lib/customers/quote-ask.ts),
+ * any other customer reply's card whole (its exact customer text is what the
  * yes approves). Plain text for now; a richer channel (RCS suggested replies,
  * iMessage, WhatsApp) can render the same ChannelApproval its own way. Pure.
  */
-export function approvalPromptText(approval: ChannelApproval): string {
+export function approvalPromptText(approval: ChannelApproval, opts: { morning?: boolean } = {}): string {
+  // A quote to send asks the way a person would, then shows the exact words a yes sends.
+  if (approval.quoteAsk) return quoteAskText(approval.quoteAsk, opts)
   // A quote reply's card is shown whole (roadmap F3): its why is the exact
   // text the customer gets, who gets it (the title) and from which number,
   // and its only link is the business's own booking link (src/lib/customers/
@@ -119,6 +123,8 @@ export interface TextedAsk {
   workspaceId: string
   /** A plain yes never approves it: only "yes CODE" (a website merge, see the header). */
   needsCode?: true
+  /** A quote to send, while others wait too: whose it is and whose they are (null: no name), so the reply can say which one was answered. */
+  quote?: { who: string | null; waiting: Array<string | null> }
 }
 
 /**
@@ -128,6 +134,9 @@ export interface TextedAsk {
  *     (the router sent a message after it), or the agent replied to them or
  *     sent a notice since (sms_message kinds reply, notice);
  *   - the newest ask is older than PLAIN_ANSWER_WINDOW_MS.
+ * A quote to send goes to a customer, so a plain answer settles the newest one
+ * alone, never a batch of them; when the newest ask is something else, no quote
+ * is meant.
  * An ask whose send failed has no row (releaseTextedApproval). Throws on a
  * failed read (the text then goes to the agent; nothing is settled blind).
  */
@@ -165,12 +174,54 @@ export async function textedAsksAwaiting(supabase: SupabaseClient, userId: strin
     .from('tool_approval')
     .select('id, card_id, workspace_id, status, expires_at, context')
     .eq('user_id', userId)
-    .eq('status', 'pending')
     .in('id', batch)
   if (rowError) throw new Error(`tool_approval read failed: ${rowError.message}`)
-  return ((rows ?? []) as Array<{ id: string; card_id: string | null; workspace_id: string; expires_at: string | null; context?: unknown }>)
-    .filter((r) => typeof r.card_id === 'string' && !(r.expires_at && Date.parse(r.expires_at) <= now))
-    .map((r) => ({ approvalId: r.id, cardId: r.card_id as string, workspaceId: r.workspace_id, ...(needsReplyCode(r.context) ? { needsCode: true as const } : {}) }))
+  const found = (rows ?? []) as AskRow[]
+  // Read whatever its status: once the newest quote is answered, a second yes answers nothing, never the ask before it.
+  const newestIsQuote = found.some((r) => r.id === run[0].ref_id && isQuoteToSend(r.context))
+  const live = (r: AskRow) => r.status === 'pending' && typeof r.card_id === 'string' && !(r.expires_at && Date.parse(r.expires_at) <= now)
+  const asks = found.filter((r) => live(r) && (newestIsQuote ? r.id === run[0].ref_id : !isQuoteToSend(r.context)))
+  const waiting = newestIsQuote && asks.length > 0 ? await otherQuotesWaiting(supabase, userId, asks[0].id, live) : []
+  return asks.map((r) => ({
+    approvalId: r.id,
+    cardId: r.card_id as string,
+    workspaceId: r.workspace_id,
+    ...(needsReplyCode(r.context) ? { needsCode: true as const } : {}),
+    ...(waiting.length > 0 ? { quote: { who: quoteAskOf(r.context)?.who ?? null, waiting } } : {}),
+  }))
+}
+
+interface AskRow {
+  id: string
+  card_id: string | null
+  workspace_id: string
+  status: string
+  expires_at: string | null
+  context?: unknown
+}
+
+const isQuoteToSend = (context: unknown): boolean => (context as { quoteReply?: { kind?: unknown } } | null | undefined)?.quoteReply?.kind === 'send'
+
+/** Whose the person's other waiting quotes are. Throws on a failed read. */
+async function otherQuotesWaiting(supabase: SupabaseClient, userId: string, answeredId: string, live: (r: AskRow) => boolean): Promise<Array<string | null>> {
+  const { data, error } = await supabase
+    .from('tool_approval')
+    .select('id, card_id, workspace_id, status, expires_at, context')
+    .eq('user_id', userId)
+    .eq('status', 'pending')
+    .neq('id', answeredId)
+    .not('context->quoteReply', 'is', null)
+    .limit(20)
+  if (error) throw new Error(`tool_approval read failed: ${error.message}`)
+  return ((data ?? []) as AskRow[]).filter((r) => live(r) && isQuoteToSend(r.context)).map((r) => quoteAskOf(r.context)?.who ?? null)
+}
+
+/** Which quote a plain answer was for, and that the others still wait. Pure. */
+export function quotesWaitingLine(quote: NonNullable<TextedAsk['quote']>): string {
+  const whose = quote.who ? `That was the quote for ${quote.who}.` : 'That was the last quote I texted you.'
+  const [first] = quote.waiting
+  const rest = quote.waiting.length > 1 ? `${quote.waiting.length} more quotes are` : first ? `The one for ${first} is` : 'Another quote is'
+  return `${whose} ${rest} still waiting for your OK in Native Intelligence.`
 }
 
 /** What the person reads after a plain answer settled several asks at once. Pure. */
@@ -302,7 +353,8 @@ async function answerPlainly(input: { linked: LinkedPhone; text: string; sid: st
   // Said once: recorded as a notice, after which a plain yes goes to the agent (textedAsksAwaiting), and only the code merges.
   await deps.recordOutbound({ phone: linked.phone, kind: held ? 'notice' : 'approval_result', userId: linked.userId })
   if (!outcomes.length) return { outcome: 'code_needed', reply: CODE_NEEDED_REPLY }
-  const line = plainSettleLine(outcomes)
+  const quote = answered.find((ask) => ask.quote)?.quote
+  const line = `${plainSettleLine(outcomes)}${quote ? ` ${quotesWaitingLine(quote)}` : ''}`
   return { outcome: outcomes.some((o) => o.ok) ? 'approval_answered' : 'approval_refused', reply: held ? `${line} ${CODE_NEEDED_REPLY}` : line }
 }
 

@@ -128,6 +128,14 @@ function harness(world: World) {
 
 const active = (at: number): PresenceRow => ({ client_id: 'client-web-1', surface: 'web', state: 'active', active_at: new Date(at).toISOString(), updated_at: new Date(at).toISOString() })
 
+describe('several things to say in one round', () => {
+  it('marks only the first, so one text opens the day', async () => {
+    const h = harness({ now: ny('08:05'), rows: [homeTurn(ny('07:00'), 'One.'), homeTurn(ny('07:01'), 'Two.')] })
+    await planRoute(DATA, h.deps)
+    expect(vi.mocked(h.deps.send).mock.calls.map(([input]) => input.first)).toEqual([true, false])
+  })
+})
+
 describe('the event', () => {
   it('carries three ids, keyed per message so a retried writer sends once', () => {
     expect(parseRouteRequested(DATA)).toEqual(DATA)

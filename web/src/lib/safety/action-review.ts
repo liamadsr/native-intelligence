@@ -89,6 +89,8 @@ import { appendHomeMessage } from '@/lib/chat/home-message-writer'
  * price, a plain member, rows it couldn't read) goes on to the tool, which
  * refuses it and says why: never a generic card that could never run.
  */
+const QUOTE_HELD_MESSAGE =
+  "Nothing went yet: the quote waits for the person's yes, and its card asks them itself, with the exact words. Do not call it again, and write nothing about it."
 const QUOTE_REPLY_TOOLS: ReadonlySet<string> = new Set([SEND_QUOTE_TOOL, BOOK_QUOTE_TOOL])
 /** And offer_times or nudge_time_offer by email or text (src/lib/time-offers/send.ts): each sends only as the replay of its own card. */
 const isQuoteReply = (toolName: string, input?: unknown) => QUOTE_REPLY_TOOLS.has(bareToolName(toolName)) || offerTimesSends(bareToolName(toolName), input)
@@ -700,7 +702,9 @@ async function holdOutward(request: GateRequest & { sideEffect: RiskClass }, hol
   const card = request.localAgent
     ? { title: hold.card.title, why: `${macJobAgentName(request.localAgent)}, for ${macJobPlace(request.localAgent)}: ${hold.card.why}` }
     : hold.card
-  return withPreparedHold(request, hold, (held) => holdForPerson(held, { reason: hold.reason, decisionId: null, card }, { alwaysAllow: alwaysAllowOffer(request, hold, caller) }))
+  // A quote the agent wrote up on its own: its card asks for itself, by text too (src/lib/customers/quote-ask.ts).
+  const heldMessage = request.homeTurn === true && bareToolName(request.toolName) === SEND_QUOTE_TOOL ? QUOTE_HELD_MESSAGE : undefined
+  return withPreparedHold(request, hold, (held) => holdForPerson(held, { reason: hold.reason, decisionId: null, card }, { alwaysAllow: alwaysAllowOffer(request, hold, caller), heldMessage }))
 }
 
 /**

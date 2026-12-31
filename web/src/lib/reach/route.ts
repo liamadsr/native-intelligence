@@ -187,8 +187,8 @@ export interface RouteDeps {
   timeZone(input: RouteRequestData): Promise<string | null>
   /** Claim a message (or an approval it carries) on a channel, or on 'banner' to settle it without sending. */
   claim(input: { userId: string; workspaceId: string; ref: RouteRef; channel: ReachClaimChannel; urgent: boolean }): Promise<'claimed' | 'taken' | 'unavailable'>
-  /** Send one message on `channel`; true when it went. */
-  send(input: { userId: string; workspaceId: string; conversationId: string; channel: RouteChannel; slack: SlackReachTarget | null; message: OutboundMessage<ChannelApproval> }): Promise<boolean>
+  /** Send one message on `channel`; true when it went. `first`: nothing went before it this round. */
+  send(input: { first?: boolean; userId: string; workspaceId: string; conversationId: string; channel: RouteChannel; slack: SlackReachTarget | null; message: OutboundMessage<ChannelApproval> }): Promise<boolean>
   /** Take back the text claim of an approval whose text didn't go (src/lib/reach/notice.ts releaseTextedApproval). */
   releaseTexted?(input: { userId: string; approvalId: string }): Promise<void>
   /**
@@ -465,7 +465,7 @@ export async function planRoute(data: RouteRequestData, deps: RouteDeps, opts: {
       }
     }
     const sendOn = (channel: RouteChannel, out: OutboundMessage<ChannelApproval>) =>
-      deps.send({ userId: data.userId, workspaceId: data.workspaceId, conversationId: data.conversationId, channel, slack: targets.slack, message: out }).catch(() => false)
+      deps.send({ userId: data.userId, workspaceId: data.workspaceId, conversationId: data.conversationId, channel, slack: targets.slack, message: out, first: sent === 0 }).catch(() => false)
     /** Claimed before it goes: a second run, or a retried step, finds it taken. Returns the ones that are this round's to send. */
     const claimItems = async (channel: RouteChannel, from: readonly RouteItem[]): Promise<RouteItem[]> => {
       const mine: RouteItem[] = []
@@ -633,7 +633,14 @@ export function liveRouteDeps(supabase: SupabaseClient): RouteDeps {
     send: async (input) => {
       if (input.channel === 'sms') {
         const [{ textPerson }, { approvalPromptText }] = await Promise.all([import('@/lib/chat/text-turn-server'), import('@/lib/sms/approvals')])
-        const body = awayTextBody(input.message, approvalPromptText)
+        // A quote's ask opens the day with "Morning!" when it is the first thing this round says.
+        let morning = false
+        if (input.first && !input.message.text.trim() && input.message.approvals[0]?.quoteAsk) {
+          const [{ readMemberTimeZone }, { isMorning }] = await Promise.all([import('@/lib/agent-events/member-time-zone'), import('@/lib/customers/quote-ask')])
+          const zone = await readMemberTimeZone(supabase, input)
+          morning = zone.source !== 'utc' && isMorning(Date.now(), zone.timeZone)
+        }
+        const body = awayTextBody(input.message, (approval) => approvalPromptText(approval, { morning: morning && approval === input.message.approvals[0] }))
         return (await textPerson(supabase, { userId: input.userId, workspaceId: input.workspaceId, body, kind: 'away' })).sent
       }
       if (input.channel === 'slack' && input.slack) return postSlackMessage(input.slack, input.message)

@@ -204,7 +204,7 @@ export const TOOL_GUIDES: Readonly<Record<string, string>> = {
 
   // ── Quotes ─────────────────────────────────────────────────────────────────
   send_quote:
-    "For a quote with no time chosen yet, once the owner named or confirmed the price (pass it as price). Never runs in your turn: it is the owner's approval card (in the app, or a plain yes by text) showing the customer's exact text, and sends once only when they accept; say in one line it is waiting there and never say it was sent.",
+    "For a quote with no time chosen yet, once it has a price: the quote's own, or one the owner named (pass that as price). Never runs in your turn: it is the owner's approval card (in the app, or a plain yes by text) showing the customer's exact text, and sends once only when they accept; when the person is here, say in one line it is waiting there; never say it was sent.",
   book_quote:
     "For a quote whose customer already chose a time (its requested dates, or a time they wrote in its notes): pass that time as the business's local time. Never runs in your turn: it is the owner's approval card, and books once only when they accept; that card is the owner's yes, so don't ask again after it. Never say it was booked before they accept.",
 

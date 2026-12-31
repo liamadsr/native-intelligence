@@ -13,6 +13,7 @@ import {
   approvalPromptText,
   plainSettleLine,
   textApprovalHandled,
+  quotesWaitingLine,
   textedAsksAwaiting,
   type TextApprovalDeps,
   type TextedAsk,
@@ -261,7 +262,40 @@ describe('textedAsksAwaiting', () => {
     expect(filterOf(notices, 'channel')).toBe('sms')
     const approvals = f.queries.find((q) => q.table === 'tool_approval')!
     expect(filterOf(approvals, 'user_id')).toBe('user-1')
-    expect(filterOf(approvals, 'status')).toBe('pending')
+  })
+
+  const quote = (who: string | null) => ({ context: { quoteReply: { kind: 'send', quote_id: 'q', card_hash: 'h', ask: { who, wants: null, to: '+1 312-555-0142', words: 'Your quote: $240.' } } } })
+  /** The asks texted, and every waiting quote of theirs (the second read). */
+  function quotesDb(notices: Array<{ ref_type: string; ref_id: string; created_at: string }>, rows: Array<Record<string, unknown>>) {
+    return fakeSupabase((q) => {
+      if (q.table === 'reach_notice') return { data: notices }
+      if (q.table === 'sms_message') return { count: 0 }
+      const ids = filterOf(q, 'id', 'in') as string[] | undefined
+      const not = filterOf(q, 'id', 'neq')
+      return { data: rows.filter((r) => (ids ? ids.includes(r.id as string) : r.id !== not && r.status === 'pending')) }
+    }).supabase
+  }
+
+  it('a yes answers the newest quote alone, and knows whose others still wait', async () => {
+    const rows = [row('q2', quote('Harbor Hotel')), row('q1', quote('Riverside Cafe')), row('a1')]
+    const one = [{ approvalId: 'q2', cardId: 'card-q2', workspaceId: 'ws-1', quote: { who: 'Harbor Hotel', waiting: ['Riverside Cafe'] } }]
+    // Asked in one turn, or in two with the turn's own message between them.
+    expect(await textedAsksAwaiting(quotesDb([ask('q2', 60_000), ask('q1', 61_000), ask('a1', 62_000)], rows), 'user-1', NOW)).toEqual(one)
+    expect(await textedAsksAwaiting(quotesDb([ask('q2', 60_000), { ref_type: 'home_message', ref_id: 'm2', created_at: at(60_500) }, ask('q1', 61_000)], rows), 'user-1', NOW)).toEqual(one)
+  })
+
+  it('once the newest quote is answered, a second yes answers nothing; after another ask, no quote is meant', async () => {
+    const answered = [row('q2', { ...quote('Harbor Hotel'), status: 'executed' }), row('q1', quote('Riverside Cafe'))]
+    expect(await textedAsksAwaiting(quotesDb([ask('q2', 60_000), ask('q1', 61_000)], answered), 'user-1', NOW)).toEqual([])
+    const mixed = [row('a1'), row('q1', quote('Riverside Cafe'))]
+    expect(await textedAsksAwaiting(quotesDb([ask('a1', 60_000), ask('q1', 61_000)], mixed), 'user-1', NOW)).toEqual([{ approvalId: 'a1', cardId: 'card-a1', workspaceId: 'ws-1' }])
+  })
+
+  it('the reply says which quote was answered while others wait', async () => {
+    const f = fakeDeps({ asks: [{ ...APPROVAL, quote: { who: 'Harbor Hotel', waiting: ['Riverside Cafe'] } }] })
+    const r = await answerApprovalByText({ linked: LINKED, text: 'yes', sid: 'SM1' }, f.deps)
+    expect(r.reply).toBe('Approved. It ran. That was the quote for Harbor Hotel. The one for Riverside Cafe is still waiting for your OK in Native Intelligence.')
+    expect(quotesWaitingLine({ who: null, waiting: [null, 'Riverside Cafe'] })).toBe('That was the last quote I texted you. 2 more quotes are still waiting for your OK in Native Intelligence.')
   })
 
   it('none when anything else went by text after the ask: another message, the agent’s reply or a notice', async () => {

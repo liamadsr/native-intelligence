@@ -19,6 +19,7 @@ import type { settleAttentionCard } from '@/lib/attention/settle-card'
 import { bindReplyToApproval, replyNamesACode, type CallerClass, type OutsideChannel, type PendingApprovalRef } from '@/lib/safety/caller'
 import { serverReplyCode } from '@/lib/safety/reply-code'
 import { MERGE_WEBSITE_CHANGE_TOOL } from '@/lib/website/types'
+import { quoteAskOf, type QuoteAsk } from '@/lib/customers/quote-ask'
 
 /** The most cards one turn shows on a channel (a pile belongs in the app). */
 export const CHANNEL_APPROVALS_PER_TURN = 3
@@ -37,6 +38,8 @@ export interface ChannelApproval {
    * phone, and what a yes with it does ("put it live").
    */
   replyCode?: { code: string; does: string }
+  /** Set only on a quote waiting to go: what a text asks about it, and the exact words that would go. */
+  quoteAsk?: QuoteAsk
 }
 
 /**
@@ -114,12 +117,13 @@ async function cardsFor(supabase: SupabaseClient, refs: Array<{ approvalId: stri
     const card = byId.get(r.cardId)
     if (!card || card.status !== 'pending') return []
     const replyCode = replyCodeOf(r.approvalId, r.context, r.tool)
-    return [{ approvalId: r.approvalId, cardId: card.id, title: card.title ?? 'Approve this?', why: card.why ?? '', ...(r.tool ? { tool: r.tool } : {}), ...(replyCode ? { replyCode } : {}) }]
+    const quoteAsk = quoteAskOf(r.context)
+    return [{ approvalId: r.approvalId, cardId: card.id, title: card.title ?? 'Approve this?', why: card.why ?? '', ...(r.tool ? { tool: r.tool } : {}), ...(replyCode ? { replyCode } : {}), ...(quoteAsk ? { quoteAsk } : {}) }]
   })
 }
 
 export type ChannelSettleOutcome =
-  | { ok: true; decision: 'approve' | 'decline'; ran?: boolean; success?: boolean }
+  | { ok: true; decision: 'approve' | 'decline'; ran?: boolean; success?: boolean; /** The call's own words for how it went. */ said?: string }
   | { ok: false; code: string; error: string }
 
 /**
@@ -164,11 +168,11 @@ export async function settleApprovalFromChannel(
       { id: input.cardId, action: input.decision === 'approve' ? 'accept' : 'dismiss' },
       { ownerMemberId: input.memberId, actor: 'person', channel: input.channel },
     )
-    const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string; success?: boolean; status?: string }
+    const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string; success?: boolean; status?: string; said?: string }
     // The card route answers a card that isn't theirs with a bare 404.
     if (!res.ok) return { ok: false, code: body.code ?? (res.status === 404 ? 'NOT_FOUND' : `HTTP_${res.status}`), error: body.error ?? 'It could not be settled.' }
     return input.decision === 'approve'
-      ? { ok: true, decision: 'approve', ran: body.status === 'executed', success: body.success !== false }
+      ? { ok: true, decision: 'approve', ran: body.status === 'executed', success: body.success !== false, ...(body.said ? { said: body.said } : {}) }
       : { ok: true, decision: 'decline' }
   } catch (error) {
     return { ok: false, code: 'FAILED', error: error instanceof Error ? error.message : 'It could not be settled.' }
@@ -179,6 +183,7 @@ export async function settleApprovalFromChannel(
 export function settleLine(outcome: ChannelSettleOutcome): string {
   if (outcome.ok) {
     if (outcome.decision === 'decline') return 'Declined. Nothing ran.'
+    if (outcome.said) return outcome.said
     return outcome.success === false ? 'Approved, but it failed when it ran. The details are in Native Intelligence.' : 'Approved. It ran.'
   }
   switch (outcome.code) {
