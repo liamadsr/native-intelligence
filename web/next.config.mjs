@@ -218,6 +218,12 @@ const nextConfig = {
     ]
   },
   skipTrailingSlashRedirect: true,
+  // Since 16.3 `next dev` writes its own instructions for coding agents into an
+  // AGENTS.md here, and again whenever they are missing. This repository keeps its
+  // own (CLAUDE.md), and every checkout would show an uncommitted file.
+  agentRules: false,
+  // The same file is also written for its upgrade reminders, which have their own switch.
+  experimental: { agentUpgrade: false },
   // The sandbox runtime's client (src/lib/cloud-browser/runtime-client.ts, the
   // cloud browser's runtime backend) is required from node_modules, not bundled:
   // it loads undici, glob and tar with an import the bundler cannot see
