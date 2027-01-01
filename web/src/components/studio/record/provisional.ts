@@ -66,7 +66,7 @@ function provisionalAsset(take: FinishedTake, file: TakeFile, media: LocalMedia)
     sha256: track.sha256,
     bytes: track.bytes,
     sourceCursorHidden: file.role === 'screen' ? take.sourceCursorHidden : false,
-    provenance: { provisional: true, role: studioRole(file.role), session: take.sessionId },
+    provenance: { provisional: true, role: studioRole(file.role), session: take.sessionId, ...(file.gaps?.length ? { gaps: file.gaps } : {}) },
   }
   let asset: Record<string, unknown>
   if (audio) {

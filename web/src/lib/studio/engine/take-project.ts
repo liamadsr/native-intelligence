@@ -8,6 +8,7 @@ import { recordIntoBeats, useTakeForBeat as takeForBeat, type PrompterMark } fro
 import { clipsFromShots, recordedShotTimeline } from './shots'
 import { scheduleProject } from './timeline'
 import type { CameraSlot } from './storyboard'
+import { coverGaps } from './camera-gaps'
 import { cameraName, sourceOfSlot, type ExtraCameraSlot } from '../take-cameras'
 
 /** A synced file once it is in the library. */
@@ -322,6 +323,7 @@ export function buildTakeProject(input: { id: string; title: string; media: Take
   project = { ...project, clips: firstCut(whole, screen, { camera: !!presenter, slides: !!project.slideDeck, events: presented?.events }) }
   // Several cameras: the video opens on camera A, and the person chooses between them from there.
   if (presenter && extras.length && !project.slideDeck) project = { ...project, clips: project.clips.map((clip) => ({ ...clip, view: { main: 'camera' as const, bubble: false } })) }
+  project = coverGaps(project)
   for (const [name, audio] of [['Microphone', microphone], ['Screen sound', systemAudio]] as const) {
     if (!audio) continue
     const track = syncedTrack(project, name, screen, audio)
@@ -391,5 +393,5 @@ export function placeTake(target: EditorProject, take: EditorProject, placement:
   if (placement.kind === 'punch') placed = punchIn(target, take, placement.fromFrame, placement.toFrame)
   else if (placement.kind === 'beats') placed = recordIntoBeats(target, take, placement.beatIds, { ...info, marks: placement.marks, extraCameraSlots: placement.extraCameraSlots })
   else placed = takeForBeat(target, take, placement.beatId, info.sessionId)
-  return EditorProjectSchema.parse(resyncAudio(carryTakeAudio(placed, take)))
+  return EditorProjectSchema.parse(resyncAudio(carryTakeAudio(coverGaps(placed, placed.clips.filter((clip) => clip.assetId === info.screenAssetId).map((clip) => clip.id)), take)))
 }

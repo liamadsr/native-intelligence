@@ -217,6 +217,13 @@ describe('the request', () => {
     expect(desktop.punch).toEqual({ projectId: ID, fromFrame: 10, toFrame: 20 })
   })
 
+  it('takes where a camera was gone, and refuses what is not a stretch', () => {
+    const camera = { uploadKey: key(2), name: 'Camera.mp4', offsetSeconds: 0 }
+    expect(RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'S.mov' }, camera: { ...camera, gaps: [[1, 2.5]] } }).camera?.gaps).toEqual([[1, 2.5]])
+    expect(() => RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'S.mov' }, camera: { ...camera, gaps: [[3, 2]] } })).toThrow()
+    expect(() => RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'S.mov' }, camera: { ...camera, gaps: [[-1, 2]] } })).toThrow()
+  })
+
   it('takes the deck a take presented and what was done with it', () => {
     const parsed = RecordingInputSchema.parse({ screen: { uploadKey: key(1), name: 'Screen.mov' }, slides: { deckId: 'a'.repeat(64), changes: [{ ms: 0, page: 0 }, { ms: 4000, page: 1 }] } })
     expect(parsed.slides).toEqual({ deckId: 'a'.repeat(64), changes: [{ ms: 0, page: 0 }, { ms: 4000, page: 1 }], shows: [], hides: [], presses: [] })

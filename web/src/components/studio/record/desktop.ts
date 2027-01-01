@@ -21,8 +21,12 @@ import { provisionalDraft, type Draft, type LocalMedia } from './provisional'
 import { PageLeases, settleRecording, wordsOnScreenClock } from './filing'
 import { cameraOf, sourceOffsets, trackLabel } from './media'
 import { cameraName, isExtraCamera, type ExtraCameraSlot } from '@/lib/studio/take-cameras'
+import { readGaps } from '@/lib/studio/engine/camera-gaps'
+import { gapWords } from './inputs'
 import { TAKE_ROLES } from './types'
 import type {
+  BringBack,
+  Dropped,
   DesktopApp,
   DesktopDisplay,
   DesktopWindow,
@@ -59,6 +63,8 @@ export type StudioRecorderBridge = {
   showControl?: (sessionId: string) => Promise<unknown>
   hideControl?: () => Promise<unknown>
   // Uploads while recording (an older app has none of these: the take uploads after Stop).
+  /** A camera or the microphone that went away mid-take: look for it, or use this computer's own microphone. */
+  source?: (sessionId: string, role: string, action: string) => Promise<unknown>
   segments?: (sessionId: string, role: string) => Promise<unknown>
   linkLive?: (sessionId: string, takeId: string) => Promise<unknown>
   planPieces?: (sessionId: string, role: string, pieces: { index: number; offset: number; length: number; seconds: number; offsetSeconds?: number | null }[]) => Promise<unknown>
@@ -259,6 +265,7 @@ export function normalizeStop(sessionId: string, raw: unknown, at: Date, options
       ...(typeof f.frames === 'number' && Number.isInteger(f.frames) && f.frames > 0 ? { frames: f.frames } : {}),
       ...(typeof f.fps === 'number' && Number.isFinite(f.fps) && f.fps > 0 ? { fps: f.fps } : {}),
       ...(typeof f.sha256 === 'string' && /^[a-f0-9]{64}$/.test(f.sha256) ? { sha256: f.sha256 } : {}),
+      ...(readGaps(f.gaps).length ? { gaps: readGaps(f.gaps) } : {}),
     }
   })
   const screenFirst = num(screen.firstPts, NaN)
@@ -268,6 +275,8 @@ export function normalizeStop(sessionId: string, raw: unknown, at: Date, options
   const words = wordsOnScreenClock(s.transcript, shiftMs)
   // A track the recorder ended early (its input changed format mid-take): said plainly, the take is still whole up to there.
   const notes = arr(s.notes).filter((n): n is string => typeof n === 'string' && n.trim().length > 0)
+  const gone = gapWords(out)
+  if (gone) notes.push(gone)
   return {
     kind: 'desktop',
     sessionId,
@@ -596,6 +605,8 @@ export class DesktopRecorder implements Recorder {
   private unlisten: Unlisten[] = []
   private progress = new Map<string, (fraction: number) => void>()
   private startedAt = new Date()
+  /** The cameras and the microphone that are away now. */
+  private away = new Map<TakeRole, Dropped>()
   /** Set once stop or cancel is asked: the recorder's own "stopped" that follows is not the person's Stop. */
   private stopping = false
   /** The take going to the Studio while it records, and its segments' feed. */
@@ -745,6 +756,7 @@ export class DesktopRecorder implements Recorder {
     this.stopListening()
     this.stopping = false
     this.startedAt = new Date()
+    this.away.clear()
     const screen = options.screen.kind === 'display' ? { kind: 'display', displayId: options.screen.displayId } : { kind: 'window', windowId: options.screen.windowId }
     const answer = obj(await this.native.start({
       screen,
@@ -776,7 +788,15 @@ export class DesktopRecorder implements Recorder {
         const elapsedMs = typeof p.elapsedMs === 'number' ? p.elapsedMs : num(p.elapsed) * 1000
         const levels = obj(p.levels)
         const raw = typeof p.level === 'number' ? p.level : typeof levels.mic === 'number' ? levels.mic : typeof levels.microphone === 'number' ? levels.microphone : null
-        handlers.onStatus({ elapsedMs, level: raw === null ? null : Math.max(0, Math.min(1, raw)), ...(this.live ? { tracks: this.live.take.status() } : {}) })
+        handlers.onStatus({ ...(this.away.size ? { dropped: [...this.away.values()] } : {}), elapsedMs, level: raw === null ? null : Math.max(0, Math.min(1, raw)), ...(this.live ? { tracks: this.live.take.status() } : {}) })
+      }),
+      // A camera or the microphone went away, or is back.
+      subscribe(this.native, ['onSource'], (payload) => {
+        const p = obj(payload), role = p.role as TakeRole
+        if (!mine(payload) || !ROLES.includes(role)) return
+        if (p.state !== 'lost') { this.away.delete(role); return }
+        const name = str(p.name)
+        this.away.set(role, { role, ...(name ? { name } : {}), atMs: num(p.atMs), rejoins: true })
       }),
       // Each segment the recorder finished goes to its track's next piece.
       subscribe(this.native, ['onSegment'], (payload) => {
@@ -837,6 +857,11 @@ export class DesktopRecorder implements Recorder {
     const live = this.stopped.get(sessionId)
     if (!live) return null
     return (await live.ready) && live.id ? live.id : null
+  }
+
+  async bringBack(role: TakeRole, action: BringBack): Promise<boolean> {
+    if (!this.sessionId || typeof this.native.source !== 'function') return false
+    return obj(await this.native.source(this.sessionId, role, action)).live === true
   }
 
   async cancel(): Promise<void> {

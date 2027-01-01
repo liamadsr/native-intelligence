@@ -4,7 +4,7 @@
 import { cameraSlots, type CameraSlot, type TrackInputs } from '@/lib/studio/engine/storyboard'
 import { cameraName, isExtraCamera, slotOfRole } from '@/lib/studio/take-cameras'
 import { clockLabel } from './media'
-import type { DeviceOption, Dropped, ExtraCamera } from './types'
+import type { DeviceOption, Dropped, ExtraCamera, TakeFile } from './types'
 
 type Saved = { deviceId: string; name: string }
 export type ChosenCamera = { slot: CameraSlot; deviceId: string; name: string }
@@ -95,6 +95,13 @@ export function readyLine(cameras: number, microphone: boolean): string | null {
 /** What stopped by itself while it recorded, and when: "Desk camera dropped out at 0:51." One sentence each. */
 export const droppedWords = (dropped: readonly Dropped[]): string => dropped
   .map((d) => d.role === 'microphone' ? `Your voice stopped at ${clockLabel(d.atMs)}.` : `${d.name || (isExtraCamera(d.role) ? cameraName(slotOfRole(d.role)) : 'Camera A')} dropped out at ${clockLabel(d.atMs)}.`)
+  .join(' ')
+
+/** Where a device was gone and came back, said with the finished take (a stretch too short to notice is not). */
+export const gapWords = (files: readonly Pick<TakeFile, 'role' | 'slot' | 'device' | 'gaps'>[]): string => files
+  .flatMap((f) => { const gaps = (f.gaps ?? []).filter(([from, to]) => to - from >= 1).map(([from, to]) => `from ${clockLabel(from * 1000)} to ${clockLabel(to * 1000)}`)
+    if (!gaps.length) return []
+    return [f.role === 'microphone' ? `Your voice is missing ${list(gaps)}.` : `${f.device || (isExtraCamera(f.role) ? cameraName(f.slot ?? slotOfRole(f.role)) : 'Camera A')} was out ${list(gaps)}.`] })
   .join(' ')
 
 /** The same while the take goes on, for the bar above the video; null when everything still records. */

@@ -96,7 +96,10 @@ export type LiveStatus = {
 }
 
 /** A device that dropped out: what it recorded, its name when known, and when in the take. */
-export type Dropped = { role: TakeRole; name?: string; atMs: number }
+export type BringBack = 'retry' | 'own-microphone'
+export type Dropped = { role: TakeRole; name?: string; atMs: number;
+  /** The Mac looks for it and goes on in the same file once it is there (a browser can't). */
+  rejoins?: true }
 
 /**
  * One track of a take being uploaded while it records (`live.ts`):
@@ -174,6 +177,8 @@ export type TakeFile = {
   whole?: boolean
   /** True when the Studio refused the end of this track: it holds only the start of the recording. */
   partial?: boolean
+  /** Where its device was gone while the take went on, in seconds of this file (the Mac app holds the last picture, or silence). */
+  gaps?: [number, number][]
   /** The frame rate the recorder asked for or the device said it gives (getSettings().frameRate), when it said. */
   frameRate?: number
 }
@@ -231,6 +236,8 @@ export interface Recorder {
   stop(): Promise<FinishedTake>
   /** Stop and throw the take away. */
   cancel(): Promise<void>
+  /** A camera or the microphone that went away: look for it now, or go on with this computer's own microphone. Whether it records. */
+  bringBack?(role: TakeRole, action: BringBack): Promise<boolean>
   /** Put one file's bytes into storage under a fresh upload; answers its upload key. */
   upload(take: FinishedTake, file: TakeFile, onProgress: (fraction: number) => void): Promise<string>
   /** Forget a finished take's local files (after it is safely uploaded, or when it is thrown away). */

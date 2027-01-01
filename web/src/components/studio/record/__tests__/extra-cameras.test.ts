@@ -165,6 +165,40 @@ describe('the Mac’s recorder', () => {
     expect((await m.recorder.stop()).note).toBe('Update Native Intelligence to record more than one camera. Camera B and Camera D were left out.')
   })
 
+  it('says which camera or voice went away while it records, takes it back once it is there again, and asks the app to look', async () => {
+    const m = mac(true)
+    let source = (_: unknown) => {}, status = (_: unknown) => {}
+    const asks: string[][] = []
+    Object.assign(m.bridge, { onSource: (cb: typeof source) => { source = cb; return () => undefined }, onStatus: (cb: typeof status) => { status = cb; return () => undefined },
+      source: async (...args: string[]) => { asks.push(args); return { live: false } } })
+    const said: unknown[] = []
+    await m.recorder.prepare(MAC_OPTIONS)
+    await m.recorder.start({ onStatus: (s) => said.push(s.dropped), onEnded: () => undefined })
+    source({ sessionId: 's-1', role: 'camera-1', state: 'lost', name: 'Desk camera', atMs: 51000 })
+    source({ sessionId: 's-1', role: 'microphone', state: 'lost', name: 'Made-up pods', atMs: 52000 })
+    source({ sessionId: 'another', role: 'camera', state: 'lost', name: 'x', atMs: 1 })
+    status({ sessionId: 's-1', elapsedMs: 53000 })
+    expect(said.at(-1)).toEqual([{ role: 'camera-1', name: 'Desk camera', atMs: 51000, rejoins: true }, { role: 'microphone', name: 'Made-up pods', atMs: 52000, rejoins: true }])
+    source({ sessionId: 's-1', role: 'camera-1', state: 'live', name: 'Desk camera', atMs: 60000 })
+    status({ sessionId: 's-1', elapsedMs: 61000 })
+    expect(said.at(-1)).toEqual([{ role: 'microphone', name: 'Made-up pods', atMs: 52000, rejoins: true }])
+    expect(await m.recorder.bringBack('microphone', 'own-microphone')).toBe(false)
+    expect(asks).toEqual([['s-1', 'microphone', 'own-microphone']])
+  })
+
+  it('keeps where a camera or the voice was gone with its file, and says it with the take', async () => {
+    const m = mac(true)
+    const stop = m.bridge.stop
+    m.bridge.stop = async (id) => { const raw = await stop(id) as { files: { role: string; gaps?: unknown }[] }; return { ...raw, files: raw.files.map((f) => f.role === 'camera-1' ? { ...f, gaps: [[1, 2.5], ['x', 3]] } : f.role === 'microphone' ? { ...f, gaps: [[2, 3]] } : f) } }
+    await m.recorder.prepare(MAC_OPTIONS)
+    await m.recorder.start(handlers)
+    const done = await m.recorder.stop()
+    expect(done.files.filter((f) => f.gaps).map((f) => [f.role, f.gaps])).toEqual([['camera-1', [[1, 2.5]]], ['microphone', [[2, 3]]]])
+    expect(done.note).toBe('Desk camera was out from 0:01 to 0:02. Your voice is missing from 0:02 to 0:03.')
+    const body = recordingRequest(done, { screen: 'k0', 'camera-1': 'k2' }, { kind: 'new' })
+    expect(body).toMatchObject({ 'camera-1': { gaps: [[1, 2.5]] } })
+  })
+
   it('needs the camera allowed for an extra camera alone', async () => {
     const m = mac(true)
     ;(m.bridge as unknown as { permissions: () => Promise<unknown> }).permissions = async () => ({ screenRecording: 'granted', microphone: 'granted', camera: 'denied' })
@@ -189,6 +223,12 @@ describe('filing a take with more cameras', () => {
     const media = { tracks: [['screen', 'a'], ['camera', 'b'], ['camera-1', 'c'], ['camera-2', 'd']].map(([role, c]) => ({ role: role as TakeFile['role'], sha256: hex(c!), bytes: 10 })), waveform: null }
     const draft = provisionalDraft({ take: take(files), media, projectId: '7e7e7e7e-1111-4222-8333-444444444444', title: 'A take' })!
     expect(draft.project.sources!.map((s) => [s.name, s.assetId])).toEqual([['Camera B', hex('c')], ['Camera D', hex('d')]])
+  })
+
+  it('opens a draft whose missing stretch shows the next camera', () => {
+    const media = { tracks: [['screen', 'a'], ['camera', 'b'], ['camera-1', 'c']].map(([role, c]) => ({ role: role as TakeFile['role'], sha256: hex(c!), bytes: 10 })), waveform: null }
+    const draft = provisionalDraft({ take: take([file('screen', { offsetSeconds: 0 }), file('camera', { gaps: [[1, 2]], offsetSeconds: 0 }), file('camera-1', { slot: 'B', offsetSeconds: 0 })]), media, projectId: '7e7e7e7e-1111-4222-8333-444444444444', title: 'A take' })!
+    expect(draft.project.clips.map((clip) => clip.view!.main)).toEqual(['camera', 'src-camera-b', 'camera'])
   })
 
   it('an edit made meanwhile loses only the camera the Studio could not take: its shots show camera A', () => {

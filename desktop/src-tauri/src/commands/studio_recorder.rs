@@ -82,6 +82,8 @@ pub const WORDS_EVENT: &str = "studio-recorder://words";
 /// Small stills of a take's cameras while several record (`{sessionId, pictures}`): for the floating control, between the
 /// app's own windows only.
 pub const PREVIEWS_EVENT: &str = "studio-recorder://previews";
+/// A camera or the microphone of the take went away or came back (`{sessionId, role, state: lost|live, name, atMs}`).
+pub const SOURCE_EVENT: &str = "studio-recorder://source";
 pub const LIVE_WORDS_EVENT: &str = "studio-recorder://live-words";
 /// Interim words go to the page at most this often (the latest guess wins); final words go at once.
 const LIVE_INTERIM_EVERY: Duration = Duration::from_millis(150);
@@ -322,8 +324,33 @@ fn on_event(app: &AppHandle, value: Value) {
         Some("previews") => {
             let _ = app.emit(PREVIEWS_EVENT, json!({ "sessionId": value.get("sessionId"), "pictures": value.get("pictures") }));
         }
+        Some("source") => {
+            if let Some(payload) = source_payload(&value) {
+                log_to_file(&format!("[studio-recorder] source: {value}"));
+                let _ = app.emit(SOURCE_EVENT, payload);
+            }
+        }
         Some("hello") => log_to_file(&format!("[studio-recorder] hello {value}")),
         _ => log_to_file(&format!("[studio-recorder] unknown event {value}")),
+    }
+}
+
+/// The roles a device stands behind: what can go away and come back mid-take.
+const DEVICE_ROLES: [&str; 5] = ["camera", "camera-1", "camera-2", "camera-3", "microphone"];
+
+/// The recorder's `source` event as the page gets it; None for a role or a state it has no words for.
+fn source_payload(value: &Value) -> Option<Value> {
+    let role = value.get("role").and_then(Value::as_str).filter(|role| DEVICE_ROLES.contains(role))?;
+    let state = value.get("state").and_then(Value::as_str).filter(|state| ["lost", "live"].contains(state))?;
+    Some(json!({ "sessionId": value.get("sessionId"), "role": role, "state": state, "name": value.get("name"), "atMs": value.get("atMs") }))
+}
+
+/// What may be asked of a device that went away: look for it now, or (the microphone) go on with this computer's own.
+fn source_action(role: &str, action: &str) -> Result<(), String> {
+    match action {
+        "retry" if DEVICE_ROLES.contains(&role) => Ok(()),
+        "own-microphone" if role == "microphone" => Ok(()),
+        _ => Err(refusal("bad-request", format!("{action} is not something {role} can do"))),
     }
 }
 
@@ -872,6 +899,18 @@ pub async fn studio_recorder_cancel(app: AppHandle, session_id: String) -> Resul
     let payload = json!({ "sessionId": session_id, "cancelled": true });
     let _ = app.emit(STOPPED_EVENT, &payload);
     Ok(payload)
+}
+
+/// A camera or the microphone that went away mid-take: look for it now (`retry`), or go on with this computer's own
+/// microphone in the same file (`own-microphone`). `{live, name}`: whether it records, and what it is called.
+#[tauri::command]
+pub async fn studio_recorder_source(app: AppHandle, session_id: String, role: String, action: String) -> Result<Value, String> {
+    source_action(&role, &action)?;
+    let recorder = app.state::<StudioRecorder>();
+    if !recorder.takes.lock().unwrap().get(&session_id).is_some_and(|take| take.stopped.is_none()) {
+        return Err(refusal("not-found", "no such take"));
+    }
+    recorder.call(&app, "source", json!({ "sessionId": session_id, "role": role, "action": action }), CALL_TIMEOUT).await
 }
 
 /// Delete a stopped take's files (after its uploads committed). A take still
@@ -2964,6 +3003,23 @@ mod tests {
         std::fs::create_dir_all(&fresh).unwrap();
         assert_eq!(sweep(base.path(), KEEP_TAKES_FOR, SystemTime::now()), 0);
         assert!(fresh.exists());
+    }
+
+    #[test]
+    fn a_source_that_goes_or_comes_is_told_to_the_page_as_it_is() {
+        let lost = json!({ "event": "source", "sessionId": SESSION, "role": "camera-1", "state": "lost", "name": "Desk camera", "atMs": 51000.0 });
+        assert_eq!(source_payload(&lost), Some(json!({ "sessionId": SESSION, "role": "camera-1", "state": "lost", "name": "Desk camera", "atMs": 51000.0 })));
+        // A role or a state the page has no words for is never passed on.
+        assert_eq!(source_payload(&json!({ "sessionId": SESSION, "role": "camera-9", "state": "lost" })), None);
+        assert_eq!(source_payload(&json!({ "sessionId": SESSION, "role": "camera", "state": "odd" })), None);
+    }
+
+    #[test]
+    fn a_source_takes_only_the_two_actions_and_only_the_microphone_can_be_swapped() {
+        assert!(source_action("camera-2", "retry").is_ok() && source_action("microphone", "retry").is_ok());
+        assert!(source_action("microphone", "own-microphone").is_ok());
+        assert!(source_action("camera", "own-microphone").is_err() && source_action("screen", "retry").is_err());
+        assert!(source_action("system-audio", "retry").is_err() && source_action("microphone", "stop").is_err());
     }
 
     #[test]

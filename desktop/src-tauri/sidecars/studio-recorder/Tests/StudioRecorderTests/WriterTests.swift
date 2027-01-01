@@ -385,6 +385,95 @@ final class WriterTests: XCTestCase {
         XCTAssertLessThan(error / 4000, 1e-6, "the sound after the gap kept its time")
     }
 
+    /// A camera that goes and comes back: one file on the take's clock, its last picture held meanwhile (so it keeps
+    /// going up), and where it was gone is said.
+    func testACameraThatComesBackCarriesOnInItsFile() async throws {
+        let path = dir.appendingPathComponent("camera-back.mp4").path
+        let gate = CaptureGate()
+        let track = TrackWriter(role: "camera-1", kind: "camera", sourceID: "made-up", name: "Made-up Camera", path: path, gate: gate)
+        gate.begin(5000)
+        for n in 0..<30 { track.append(yuv(480, 270, n), hostSeconds: 5000 + Double(n) / 30) }
+        track.lost(at: 5001)
+        for step in 1...6 { track.hold(until: 5001 + Double(step) * 0.3) }
+        // Another size of picture when it is back (a phone turned, another format): still the same file.
+        for n in 0..<30 { track.append(yuv(640, 360, n), hostSeconds: 5003 + Double(n) / 30) }
+        let row = await track.finish(holdUntil: nil)
+        XCTAssertNil(row["error"], "\(row)")
+        XCTAssertEqual(row["frames"] as? Int64, 120)
+        XCTAssertEqual((row["gaps"] as? [[Double]])?.first?[0] ?? -1, 1, accuracy: 0.001)
+        XCTAssertEqual((row["gaps"] as? [[Double]])?.first?[1] ?? -1, 3, accuracy: 0.001)
+        try assertEditorReady(path, fps: 30, frames: 120, width: 480, height: 270)
+    }
+
+    /// One that never comes back is gone until the end, and one that never went has no gaps.
+    func testACameraGoneForGoodIsGoneUntilTheEnd() async throws {
+        let gate = CaptureGate()
+        let track = TrackWriter(role: "camera", kind: "camera", sourceID: "made-up", name: "Made-up Camera", path: dir.appendingPathComponent("camera-gone.mp4").path, gate: gate)
+        gate.begin(5000)
+        for n in 0..<30 { track.append(yuv(480, 270, n), hostSeconds: 5000 + Double(n) / 30) }
+        track.lost(at: 5001)
+        track.hold(until: 5002)
+        let row = await track.finish(holdUntil: nil)
+        XCTAssertEqual((row["gaps"] as? [[Double]])?.first ?? [], [1, 2])
+    }
+
+    /// A device that goes: said once, its file held meanwhile, opened again when it is there; and another one in its place.
+    func testADeviceThatGoesIsLookedForAgain() async throws {
+        let told = Locked<[String]>([]), held = Locked<Int>(0), there = Locked<Set<String>>([])
+        let source = DeviceSource(role: "microphone", deviceID: "pods", name: "Made-up pods", session: nil, label: "test",
+            open: { id in
+                guard there.get().contains(id) else { throw Fail("not connected") }
+                return (AVCaptureSession(), id == "pods" ? "Made-up pods" : "Made-up Mac microphone")
+            },
+            lost: { _ in }, hold: { _ in held.update { $0 += 1 } }, tell: { e in told.update { $0.append("\(e.state) \(e.name)") } })
+        source.disconnected(); source.disconnected()
+        XCTAssertEqual(told.get(), ["lost Made-up pods"])
+        XCTAssertFalse(source.retry(), "not there yet")
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        XCTAssertGreaterThanOrEqual(held.get(), 1)
+        there.set(["own"])
+        XCTAssertTrue(source.use("own"))
+        XCTAssertEqual(told.get(), ["lost Made-up pods", "live Made-up Mac microphone"])
+        XCTAssertEqual(source.deviceID, "own", "the old one coming back changes nothing")
+        source.disconnected()
+        try await Task.sleep(nanoseconds: 2_300_000_000)
+        XCTAssertEqual(told.get().last, "live Made-up Mac microphone", "found again without being told")
+        source.end()
+        let after = held.get()
+        source.disconnected()
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertEqual(held.get(), after, "nothing once the take ended")
+        XCTAssertFalse(source.retry())
+    }
+
+    /// A microphone gone for longer than any fill: silence goes in while it is away, so its voice after keeps its time.
+    func testAMicrophoneGoneForTwelveSecondsKeepsItsTime() async throws {
+        let (writer, path) = microphone("microphone-back.m4a")
+        let gapFrom = 94 * 1024, gapTo = gapFrom + 563 * 1024 // about 12 s, on buffer edges
+        for first in stride(from: 0, to: gapFrom, by: 1024) {
+            let at = 9000 + Double(first) / 48_000
+            try await feed(writer, pcm(first: first, count: 1024, seconds: at), at: at)
+        }
+        let goneAt = 9000 + Double(gapFrom) / 48_000, backAt = 9000 + Double(gapTo) / 48_000
+        writer.lost(at: goneAt)
+        for at in stride(from: goneAt + 0.5, to: backAt - 0.3, by: 0.5) {
+            writer.hold(until: at)
+            try await Task.sleep(nanoseconds: 3_000_000)
+        }
+        for first in stride(from: gapTo, to: gapTo + 96 * 1024, by: 1024) {
+            let at = 9000 + Double(first) / 48_000
+            try await feed(writer, pcm(first: first, count: 1024, seconds: at), at: at)
+        }
+        let row = await writer.finish()
+        XCTAssertNil(row["error"], "\(row)")
+        XCTAssertEqual(row["silenceFilledSeconds"] as? Double ?? 0, backAt - goneAt, accuracy: 0.002)
+        XCTAssertEqual((row["gaps"] as? [[Double]])?.count, 1)
+        let decoded = try decode(path)
+        var error = 0.0
+        for m in (gapTo + 20_000)..<(gapTo + 24_000) { error += pow(Double(decoded[m]) - Self.chirp(m - 2112), 2) }
+        XCTAssertLessThan(error / 4000, 1e-4, "the voice after the gap kept its time")
+    }
+
     /// Timestamps that wobble by up to 3 ms either way, over thousands of buffers: no silence put in.
     func testJitterFillsNothing() async throws {
         let (writer, _) = microphone("microphone-jitter.m4a")

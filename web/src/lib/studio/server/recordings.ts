@@ -76,7 +76,9 @@ const frameRate = z.number().finite().positive().max(240).optional()
 /** The recorder's own hash of the file as it wrote it (the Mac app): the import refuses bytes that do not match it. */
 const fileSha256 = z.string().regex(/^[a-f0-9]{64}$/).optional()
 const MainFileSchema = z.object({ uploadKey, name: fileName, pieces, partial, frameRate, sha256: fileSha256 }).strict()
-const SyncedFileSchema = z.object({ uploadKey, name: fileName, offsetSeconds: offset, pieces, partial, frameRate, sha256: fileSha256 }).strict()
+/** Where its device was gone while the take went on, in seconds of the file (engine/camera-gaps.ts). */
+const gaps = z.array(z.tuple([z.number().finite().nonnegative(), z.number().finite().positive().max(24 * 3600)]).refine(([from, to]) => to > from, 'Not a stretch')).max(200).optional()
+const SyncedFileSchema = z.object({ uploadKey, name: fileName, offsetSeconds: offset, pieces, partial, frameRate, sha256: fileSha256, gaps }).strict()
 /** Cameras B to D (take-cameras.ts): the letter each was chosen for. */
 const ExtraCameraSchema = SyncedFileSchema.extend({ slot: z.enum(EXTRA_CAMERA_SLOTS) }).strict()
 const WordSchema = z.object({ text: z.string().trim().min(1).max(500), startMs: z.number().finite().nonnegative(), endMs: z.number().finite().nonnegative() }).strict()
@@ -231,6 +233,8 @@ function receivedOf(asset: EditorAsset): { sha256: string; bytes: number } {
   const p = (asset.provenance ?? {}) as { rawSha256?: unknown; rawBytes?: unknown }
   return { sha256: typeof p.rawSha256 === 'string' ? p.rawSha256 : asset.sha256, bytes: typeof p.rawBytes === 'number' ? p.rawBytes : asset.bytes }
 }
+/** Kept with the imported file, so the edit knows where not to show it. */
+const gapsOf = (input: RecordingInput, role: Role) => { const found = role === 'screen' ? undefined : input[role]?.gaps; return found?.length ? { gaps: found } : {} }
 /** A track in plain words: "the microphone", "Camera B". */
 const trackWord = (role: Role, input?: RecordingInput) => (isExtraCamera(role) ? cameraName(input?.[role]?.slot ?? slotOfRole(role)) : role === 'systemAudio' ? 'the system sound' : `the ${role}`)
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
@@ -382,7 +386,7 @@ async function queueRecording(
     const importInput: ImportInput = {
       uploadKey: file.uploadKey,
       name: file.name,
-      provenance: { recording: id, role, recorder: input.recorder, ...(sealedTrack ? { live: true } : {}) },
+      provenance: { recording: id, role, recorder: input.recorder, ...(sealedTrack ? { live: true } : {}), ...gapsOf(input, role) },
       ...(sealedTrack && !sealedTrack.complete ? { partial: true } : {}),
       ...(hint ? { durationHint: Math.round(hint) } : {}),
       ...(file.sha256 ? { expectSha256: file.sha256 } : {}),
@@ -877,7 +881,7 @@ export async function attachTrack(ctx: StudioContext, id: string, body: unknown)
   const name = record.input[input.role]?.name ?? `${input.role}.${picture ? 'mp4' : 'm4a'}`
   const row = await queueJob(ctx, 'import', {
     uploadKey: input.uploadKey, name, sourceCursorHidden: false,
-    provenance: { recording: id, role: input.role, recorder: record.input.recorder, attached: true },
+    provenance: { recording: id, role: input.role, recorder: record.input.recorder, attached: true, ...gapsOf(record.input, input.role) },
     ...(picture ? { conform: { fps: 30 } } : {}),
     ...(input.sha256 ? { expectSha256: input.sha256 } : {}),
   })

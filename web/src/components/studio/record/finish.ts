@@ -67,7 +67,7 @@ export function recordingRequest(take: FinishedTake, keys: Partial<Record<TakeRo
   const synced = (role: TakeRole) => {
     const f = file(role)
     const key = keys[role]
-    return f && key ? { uploadKey: key, name: f.name, offsetSeconds: Math.round(f.offsetSeconds * 1000) / 1000, ...pieces(f) } : undefined
+    return f && key ? { uploadKey: key, name: f.name, offsetSeconds: Math.round(f.offsetSeconds * 1000) / 1000, ...pieces(f), ...(f.gaps?.length ? { gaps: f.gaps } : {}) } : undefined
   }
   const camera = synced('camera')
   const extras = Object.fromEntries(EXTRA_CAMERA_ROLES.flatMap((role) => { const extra = synced(role); return extra ? [[role, { ...extra, slot: file(role)!.slot ?? slotOfRole(role) }]] : [] }))
