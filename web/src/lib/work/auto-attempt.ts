@@ -17,7 +17,7 @@
  * the deployment's env kill switch `AGENT_AUTO_ATTEMPT_ENABLED` (exactly
  * 'false' turns attempts off everywhere; unset means on) and the workspace's
  * own kill switch, `settings.agent_autonomy.mode` (default 'attempt'; 'off'
- * from Settings → Autonomy stops it, and a malformed policy fails closed to
+ * from Settings → What your agent can do stops it, and a malformed policy fails closed to
  * 'propose', which also refuses). The role teammates an attempt needs are
  * created on first need (ensureRoleTeammates, role-routing.ts), so a new
  * workspace attempts without anyone visiting a settings page.

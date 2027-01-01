@@ -30,7 +30,6 @@ import { toast } from '@/lib/toast'
 import { VoiceIdService, type SpeakerIdentification, type AutoAcceptDelay, type TrustTier, getTrustTier, getTrustTierLabel, getNextTierThreshold } from '@/lib/voice-id-service'
 import { SpeakerContactSearch } from '@/components/desktop/speaker-contact-search'
 import { Switch } from '@/components/ui/switch'
-import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import {
@@ -56,7 +55,9 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { AudioLevelMeter } from '@/components/desktop/audio-level-meter'
 import { AudioPermissionsPanel } from '@/components/desktop/audio-permissions-panel'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Monitor, Phone, Radio, Play, Square, FlaskConical, AlertCircle, UserRound, CircleHelp, Check, Link2, AlertTriangle, RotateCcw, Timer, AudioLines } from 'lucide-react'
+import { Play, Square, AlertCircle, UserRound, CircleHelp, Check, Link2, RotateCcw, Timer } from 'lucide-react'
+import { useDesktopOS } from '@/components/desktop-titlebar'
+import { SettingsGroup, SettingsPage, SettingsRow } from '../settings-parts'
 
 // The local-stt models' licenses — the same pages the desktop's bundled
 // notices link (desktop/sidecars/local-stt/build.sh). The desktop
@@ -65,7 +66,10 @@ const NVIDIA_OPEN_MODEL_LICENSE_URL =
   'https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/'
 const OPENMDW_LICENSE_URL = 'https://openmdw.ai/license/1-1/'
 
+const LINE = 'How meetings are recorded and turned into text.'
+
 export function RecordingSettingsView() {
+  const windows = useDesktopOS() === 'windows'
   const [isDesktop, setIsDesktop] = useState<boolean | null>(null)
   const [detectionStatus, setDetectionStatus] =
     useState<MeetingDetectionStatus | null>(null)
@@ -690,25 +694,17 @@ export function RecordingSettingsView() {
   // Server render & initial client render: show loading placeholder
   if (isDesktop === null) {
     return (
-      <div className="h-full overflow-y-auto">
-        <div className="mx-auto max-w-4xl px-8 py-10">
-          <h1 className="text-2xl font-bold">Recording</h1>
-          <p className="mt-1 text-muted-foreground">Loading...</p>
-        </div>
-      </div>
+      <SettingsPage title="Recording" line={LINE}>
+        <p className="st-foot">Loading...</p>
+      </SettingsPage>
     )
   }
 
   if (!isDesktop) {
     return (
-      <div className="h-full overflow-y-auto">
-        <div className="mx-auto max-w-4xl px-8 py-10">
-          <h1 className="text-2xl font-bold">Recording</h1>
-          <p className="mt-4 text-sm text-muted-foreground">
-            Recording settings are only available in the Native Intelligence desktop app.
-          </p>
-        </div>
-      </div>
+      <SettingsPage title="Recording" line={LINE}>
+        <p className="st-note !mt-0">Recording settings are only available in the Native Intelligence desktop app.</p>
+      </SettingsPage>
     )
   }
 
@@ -723,214 +719,154 @@ export function RecordingSettingsView() {
   const showMeetingDetection = isDesktop
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-4xl px-8 py-10">
-        <h1 className="text-2xl font-bold">Recording</h1>
-        <p className="mt-1 text-muted-foreground">
-          {showMeetingDetection
-            ? 'Choose how meetings are recorded, and grant audio permissions.'
-            : 'Grant audio permissions for recording.'}
-        </p>
-
-        {/* Meetings — desktop only (the switch drives a Tauri command; there
-            is nothing to configure from a plain browser). One decision
-            (Liam, 2026-10-08): whether a meeting records by itself. Detecting
-            meetings is not a setting: it is always on (DesktopSetupMount
-            turns it back on where an older switch turned it off), and with
-            Auto-record off Native Intelligence asks before recording. */}
-        {showMeetingDetection && (
-        <div className="mt-10">
-          <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            <Phone className="h-4 w-4" />
-            Meetings
-          </div>
-          <Separator className="mt-2 mb-4" />
-
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-4" data-testid="auto-record-row">
-              <div>
-                <Label htmlFor="auto-record-switch" className="text-sm font-medium">
-                  Auto-record meetings
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  Start recording on its own when you join a call on Zoom,
-                  Teams, Slack, Discord, Google Meet or FaceTime. When off,
-                  Native Intelligence asks before it records.
-                </p>
-              </div>
+    <SettingsPage title="Recording" line={LINE}>
+      {/* Desktop only (the switch drives a Tauri command; there is nothing to
+          configure from a plain browser). One decision (Liam, 2026-10-08):
+          whether a meeting records by itself. Detecting meetings is not a
+          setting: it is always on (DesktopSetupMount turns it back on where
+          an older switch turned it off), and with this off Native
+          Intelligence asks before recording. */}
+      {showMeetingDetection && (
+        <SettingsGroup title="Meetings">
+          <div data-testid="auto-record-row">
+            <SettingsRow
+              label="Record by itself"
+              labelFor="auto-record-switch"
+              hint="Starts when you join a call. When it’s off, Native Intelligence asks first."
+            >
               <Switch
                 id="auto-record-switch"
                 checked={detectionStatus?.isAutoRecord ?? false}
                 onCheckedChange={handleAutoRecordToggle}
               />
-            </div>
-
+            </SettingsRow>
+          </div>
+          <SettingsRow
+            label="Apps it knows"
+            hint="Zoom, Microsoft Teams, Slack, Discord, Cisco Webex, Google Meet in Chrome, Safari and FaceTime"
+          >
             {detectionStatus?.isEnabled && (
-              <div className="mt-2 flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2">
-                <Radio className="h-4 w-4 text-green-500" />
-                <span className="text-xs text-muted-foreground">
-                  {detectionStatus.state === 'monitoring'
-                    ? 'Monitoring for meeting apps...'
-                    : detectionStatus.state === 'detected'
-                      ? `Meeting detected: ${detectionStatus.detectedApp?.displayName}`
-                      : detectionStatus.state === 'recording'
-                        ? 'Recording meeting...'
-                        : 'Idle'}
-                </span>
-              </div>
+              <span className="st-hint !mt-0 inline-flex items-center gap-2">
+                <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-green-500" />
+                {detectionStatus.state === 'monitoring'
+                  ? 'Watching for calls'
+                  : detectionStatus.state === 'detected'
+                    ? `Meeting detected: ${detectionStatus.detectedApp?.displayName}`
+                    : detectionStatus.state === 'recording'
+                      ? 'Recording meeting...'
+                      : 'Idle'}
+              </span>
             )}
+          </SettingsRow>
+        </SettingsGroup>
+      )}
 
-            <div className="rounded-lg border border-border bg-muted/30 px-4 py-3">
-              <p className="text-xs font-medium text-muted-foreground">
-                Supported apps
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground/80">
-                Zoom, Microsoft Teams, Slack, Discord, Cisco Webex, Google Meet
-                (Chrome), Safari, FaceTime
-              </p>
-            </div>
-          </div>
-        </div>
-        )}
-
-        {/* Transcription — desktop only, when this build ships the on-device
-            engine (modules_list includes local-stt). Browsers and older
-            desktop builds don't see it. Nothing here is a choice: the model
-            downloads and is used on its own, and echo cancellation always
-            runs while system audio is captured (Liam, 2026-10-08). */}
-        {isDesktop && localStt.supported && (
-        <div className="mt-10">
-          <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            <AudioLines className="h-4 w-4" />
-            Transcription
-          </div>
-          <Separator className="mt-2 mb-4" />
-
-          <div className="space-y-4">
-          <LocalModuleRow
-            module={localStt}
-            testId="local-module-row-local-stt"
-            title="Local transcription"
-            badge="Beta"
-            description="Transcribe and identify speakers on this Mac. Meeting audio never leaves your device. Free and unlimited."
-            pendingNote={
-              freeAccount
-                ? "Until it's ready, meetings are recorded without a transcript. Dictation and voice mode appear once it's ready."
-                : "Until it's ready, meetings are transcribed in the cloud. Dictation and voice mode appear once it's ready."
-            }
-            attribution={
-              <>
-                Speech models by NVIDIA — Nemotron Speech Streaming (<LocalModuleLink href={NVIDIA_OPEN_MODEL_LICENSE_URL}>NVIDIA Open Model License</LocalModuleLink>)
-                and Nemotron 3 Diarization (<LocalModuleLink href={OPENMDW_LICENSE_URL}>OpenMDW-1.1</LocalModuleLink>)
-              </>
-            }
-          />
-          </div>
-        </div>
-        )}
-
-        {/* Permissions — ALWAYS visible (real users need both grants to capture
-            a meeting), even though the rest of the recording-test harness
-            below is lower-environment-only. The panel polls the passive TCC
-            checks, so a toggle flipped in System Settings shows up here on
-            its own. (The browser branch is a guard: this view currently
-            returns early on web, above.) */}
-        <div className="mt-10">
-          <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            <Radio className="h-4 w-4" />
-            Permissions
-          </div>
-          <Separator className="mt-2 mb-4" />
-
-          {isDesktop ? (
+      {/* ALWAYS visible (real users need both grants to capture a meeting),
+          even though the recording-test harness below is
+          lower-environment-only. The panel polls the passive TCC checks, so a
+          toggle flipped in System Settings shows up here on its own. (The
+          browser branch is a guard: this view currently returns early on
+          web, above.) */}
+      <SettingsGroup title={windows ? 'What this computer lets it hear' : 'What the Mac lets it hear'}>
+        {isDesktop ? (
+          // The panel's own box, taken off inside this card.
+          <div className="[&>div]:space-y-4 [&>div]:rounded-none [&>div]:border-0 [&>div]:bg-transparent [&>div]:px-0 [&>div]:py-4 [&_p]:text-[14px] [&_p]:leading-5 [&_p.font-medium]:text-[16px] [&_p.font-medium]:leading-[22px]">
             <AudioPermissionsPanel />
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              {"Recording in the browser uses your browser's microphone permission. Install the desktop app to capture system audio."}
-            </p>
-          )}
-        </div>
-
-        {/* Recording Test — lower-environment-only diagnostic harness. */}
-        {showTestingUI && (
-        <div className="mt-10">
-          <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            <FlaskConical className="h-4 w-4" />
-            Recording Test
           </div>
-          <Separator className="mt-2 mb-4" />
+        ) : (
+          <SettingsRow
+            label="Microphone"
+            hint="Recording in the browser uses your browser's microphone permission. Install the desktop app to capture system audio."
+          />
+        )}
+      </SettingsGroup>
 
-          <div className="space-y-4">
-            {/* Transcription Config */}
-            <div className="space-y-3 rounded-lg border border-border bg-muted/30 px-4 py-3">
-              <p className="text-xs font-medium text-muted-foreground">
-                Transcription Configuration
-              </p>
+      {/* Desktop only, when this build ships the on-device engine
+          (modules_list includes local-stt). Browsers and older desktop builds
+          don't see it. Nothing here is a choice: the model downloads and is
+          used on its own, and echo cancellation always runs while system
+          audio is captured (Liam, 2026-10-08). */}
+      {isDesktop && localStt.supported && (
+        <SettingsGroup title="Turning it into text">
+          {/* The row other pages share, at this page's sizes. */}
+          <div className="py-3.5 [&_label]:text-[16px] [&_label]:leading-[22px] [&_p]:text-[14px] [&_p]:leading-5">
+            <LocalModuleRow
+              module={localStt}
+              testId="local-module-row-local-stt"
+              title={windows ? 'On this computer' : 'On this Mac'}
+              badge="Beta"
+              description={`Writes down what’s said and who said it. The audio never leaves your ${windows ? 'computer' : 'Mac'}. Free, with no limit.`}
+              pendingNote={
+                freeAccount
+                  ? "Until it's ready, meetings are recorded without a transcript. Dictation and voice mode appear once it's ready."
+                  : "Until it's ready, meetings are transcribed in the cloud. Dictation and voice mode appear once it's ready."
+              }
+              attribution={
+                <>
+                  Speech models by NVIDIA: Nemotron Speech Streaming (<LocalModuleLink href={NVIDIA_OPEN_MODEL_LICENSE_URL}>NVIDIA Open Model License</LocalModuleLink>)
+                  and Nemotron 3 Diarization (<LocalModuleLink href={OPENMDW_LICENSE_URL}>OpenMDW-1.1</LocalModuleLink>)
+                </>
+              }
+            />
+          </div>
+        </SettingsGroup>
+      )}
 
-              <p className="text-[10px] text-muted-foreground">
-                Uses Deepgram Nova-3 with real-time streaming, diarization, and smart formatting.
-              </p>
-
-              <Separator />
-
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-xs font-medium">Voice ID Model</p>
-                  <p className="text-[10px] text-muted-foreground">
-                    Speaker identification model (~100MB, cached locally).
-                    {voiceIdReady && <span className="ml-1 text-emerald-600 dark:text-emerald-400">Loaded</span>}
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={isRecording}
-                  onClick={async () => {
-                    await VoiceIdService.clearModelCache()
-                    alert('Voice ID model cache cleared. It will re-download on next page load.')
-                    window.location.reload()
-                  }}
-                >
-                  Clear Cache
-                </Button>
-              </div>
-
-              <Separator />
-
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-xs font-medium">Voice ID auto-accept delay</p>
-                  <p className="text-[10px] text-muted-foreground">
-                    How long to wait before auto-accepting recognized speakers. &ldquo;Off&rdquo; requires manual accept.
-                  </p>
-                </div>
-                <Select
-                  value={String(autoAcceptDelay)}
-                  onValueChange={(v) => {
-                    const val = Number(v) as AutoAcceptDelay
-                    setAutoAcceptDelay(val)
-                    localStorage.setItem('voiceId.autoAcceptDelay', v)
-                  }}
-                  disabled={isRecording}
-                >
-                  <SelectTrigger className="w-24">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="5">5s</SelectItem>
-                    <SelectItem value="10">10s</SelectItem>
-                    <SelectItem value="15">15s</SelectItem>
-                    <SelectItem value="0">Off</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
+      {/* Lower-environment-only diagnostic harness. */}
+      {showTestingUI && (
+        <SettingsGroup title="Recording test" line="Uses Deepgram Nova-3 with real-time streaming, diarization, and smart formatting.">
+            <SettingsRow
+              label="Voice ID model"
+              hint={
+                <>
+                  Speaker identification model (~100MB, cached locally).
+                  {voiceIdReady && <span className="ml-1 text-emerald-600 dark:text-emerald-400">Loaded</span>}
+                </>
+              }
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isRecording}
+                onClick={async () => {
+                  await VoiceIdService.clearModelCache()
+                  alert('Voice ID model cache cleared. It will re-download on next page load.')
+                  window.location.reload()
+                }}
+              >
+                Clear cache
+              </Button>
+            </SettingsRow>
+            <SettingsRow
+              label="Voice ID auto-accept delay"
+              hint="How long to wait before auto-accepting recognized speakers. “Off” requires manual accept."
+            >
+              <Select
+                value={String(autoAcceptDelay)}
+                onValueChange={(v) => {
+                  const val = Number(v) as AutoAcceptDelay
+                  setAutoAcceptDelay(val)
+                  localStorage.setItem('voiceId.autoAcceptDelay', v)
+                }}
+                disabled={isRecording}
+              >
+                <SelectTrigger className="w-24" aria-label="Voice ID auto-accept delay">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="5">5s</SelectItem>
+                  <SelectItem value="10">10s</SelectItem>
+                  <SelectItem value="15">15s</SelectItem>
+                  <SelectItem value="0">Off</SelectItem>
+                </SelectContent>
+              </Select>
+            </SettingsRow>
 
             {/* Voice Enrollments — Trust Levels */}
             {enrolledContacts.length > 0 && (
-              <div className="space-y-2 rounded-lg border border-border bg-muted/30 px-4 py-3">
+              <div className="st-line space-y-2 py-4">
                 <p className="text-xs font-medium text-muted-foreground">
-                  Voice Enrollments ({enrolledContacts.length} contact{enrolledContacts.length !== 1 ? 's' : ''})
+                  Voice enrollments ({enrolledContacts.length} contact{enrolledContacts.length !== 1 ? 's' : ''})
                 </p>
                 <div className="space-y-2">
                   {enrolledContacts.map((contact) => {
@@ -967,7 +903,7 @@ export function RecordingSettingsView() {
                               {tierLabel}
                             </span>
                             {hasCorrections && (
-                              <span className="text-[9px] text-amber-600 dark:text-amber-400 shrink-0" title={`${contact.correctionCount} correction${contact.correctionCount !== 1 ? 's' : ''} — profile may be unreliable`}>
+                              <span className="text-[9px] text-amber-600 dark:text-amber-400 shrink-0" title={`${contact.correctionCount} correction${contact.correctionCount !== 1 ? 's' : ''}: profile may be unreliable`}>
                                 {contact.correctionCount} correction{contact.correctionCount !== 1 ? 's' : ''}
                               </span>
                             )}
@@ -1016,15 +952,14 @@ export function RecordingSettingsView() {
 
             {/* Recording Controls */}
             {!isRecording ? (
-              <Button
-                onClick={handleStartRecording}
-                className="w-full gap-2"
-              >
-                <Play className="h-4 w-4" />
-                Start Test Recording
-              </Button>
+              <div className="st-line py-4">
+                <Button onClick={handleStartRecording} className="gap-2 rounded-full">
+                  <Play className="h-4 w-4" />
+                  Start test recording
+                </Button>
+              </div>
             ) : (
-              <div className="space-y-3">
+              <div className="st-line space-y-3 py-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <div className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
@@ -1065,7 +1000,7 @@ export function RecordingSettingsView() {
 
             {/* Error */}
             {recordingError && (
-              <div className="flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2">
+              <div role="alert" className="st-line flex items-start gap-2 py-4">
                 <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
                 <p className="text-xs text-destructive">{recordingError}</p>
               </div>
@@ -1073,8 +1008,8 @@ export function RecordingSettingsView() {
 
             {/* Recording Result (after stop) */}
             {recordingResult && (
-              <div className="space-y-1 rounded-lg border border-border bg-muted/30 px-4 py-3">
-                <p className="text-xs font-medium text-muted-foreground">Recording Result</p>
+              <div className="st-line space-y-1 py-4">
+                <p className="text-xs font-medium text-muted-foreground">Recording result</p>
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
                   <span className="text-muted-foreground">Session</span>
                   <span className="font-mono truncate">{recordingResult.sessionId.slice(0, 8)}...</span>
@@ -1103,10 +1038,10 @@ export function RecordingSettingsView() {
                 reassigning penalizes the wrong contact and enrolls the right
                 one. Closing the panel saves nothing. */}
             {postSessionReview && postSessionReview.autoAssigned.length > 0 && (
-              <div className="rounded-lg border border-amber-400/50 bg-amber-50/50 px-4 py-3 dark:bg-amber-950/20 dark:border-amber-600/30">
+              <div className="st-line py-4">
                 <div className="flex items-center justify-between mb-2">
                   <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
-                    Auto-assigned speakers — review
+                    Auto-assigned speakers: review
                   </p>
                   <Button
                     variant="ghost"
@@ -1119,7 +1054,7 @@ export function RecordingSettingsView() {
                 </div>
                 <div className="space-y-2">
                   {postSessionReview.autoAssigned.map((entry) => (
-                    <div key={entry.speakerId} className="flex items-center justify-between gap-2 rounded border border-border bg-background/50 px-3 py-2">
+                    <div key={entry.speakerId} className="flex items-center justify-between gap-2 py-1">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="text-xs font-medium truncate">{entry.contactName}</span>
@@ -1236,7 +1171,7 @@ export function RecordingSettingsView() {
 
             {/* Speakers Panel — shows detected speakers with Voice ID status */}
             {detectedSpeakers.length > 0 && (
-              <div className="rounded-lg border border-border bg-muted/30 px-4 py-3">
+              <div className="st-line py-4">
                 <div className="flex items-center gap-2 mb-2">
                   <UserRound className="h-3.5 w-3.5 text-muted-foreground" />
                   <p className="text-xs font-medium text-muted-foreground">
@@ -1498,10 +1433,10 @@ export function RecordingSettingsView() {
 
             {/* Live Transcript */}
             {(isRecording || transcriptSegments.length > 0) && (
-              <div className="rounded-lg border border-border">
-                <div className="border-b px-3 py-2">
+              <div className="st-line py-4">
+                <div className="pb-2">
                   <p className="text-xs font-medium text-muted-foreground">
-                    Live Transcript
+                    Live transcript
                     {finalSegmentCount > 0 && (
                       <span className="ml-1 text-muted-foreground/60">
                         ({finalSegmentCount} final)
@@ -1515,7 +1450,7 @@ export function RecordingSettingsView() {
                       {isRecording ? 'Waiting for speech...' : 'No transcriptions received'}
                     </div>
                   ) : (
-                    <div className="space-y-2 p-3">
+                    <div className="space-y-2 py-1">
                       {transcriptSegments.map((segment) => {
                         const colorIdx = speakerColorIndex(segment.speaker)
                         const color = speakerColors[colorIdx]
@@ -1545,28 +1480,18 @@ export function RecordingSettingsView() {
                 </ScrollArea>
               </div>
             )}
-          </div>
-        </div>
-        )}
+        </SettingsGroup>
+      )}
 
-        {/* System Requirements — lower-environment only. */}
-        {showTestingUI && (
-        <div className="mt-10">
-          <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            <Monitor className="h-4 w-4" />
-            System Requirements
-          </div>
-          <Separator className="mt-2 mb-4" />
-
-          <div className="rounded-lg border border-border bg-muted/30 px-4 py-3">
-            <p className="text-xs text-muted-foreground">
-              System audio capture and meeting detection require macOS 14.4 or
-              later. Microphone recording works on all supported platforms.
-            </p>
-          </div>
-        </div>
-        )}
-      </div>
+      {/* Lower-environment only. */}
+      {showTestingUI && (
+        <SettingsGroup title="System requirements">
+          <SettingsRow
+            label="macOS 14.4 or later"
+            hint="System audio capture and meeting detection need it. Microphone recording works on all supported platforms."
+          />
+        </SettingsGroup>
+      )}
 
       {/* Reset voice data confirmation dialog */}
       <AlertDialog open={!!resetContactId} onOpenChange={(open) => { if (!open) setResetContactId(null) }}>
@@ -1599,6 +1524,6 @@ export function RecordingSettingsView() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </SettingsPage>
   )
 }

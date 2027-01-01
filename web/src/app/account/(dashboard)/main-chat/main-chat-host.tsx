@@ -508,7 +508,7 @@ const MainChatPanel = memo(function MainChatPanel({
     editorSelectionRef.current = editorSelection
   }, [editorSelection])
 
-  // The name the user gave their assistant on this device (Settings → Preferences),
+  // The name the user gave their assistant on this device (Settings → Name and model),
   // once they saved one: every turn carries it (assistant-name-store.ts). And
   // while a call is on, its capture: the main agent hears one line about it
   // (chat-system-prompt.ts `call`), and can read its transcript with the

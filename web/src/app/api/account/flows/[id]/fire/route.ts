@@ -99,7 +99,7 @@ export async function POST(
   if (!flowRow) return notFound('Flow not found')
 
   if (await checkAgentPaused(getServiceClient(), workspaceId, 'manual_fire')) {
-    return apiError('Agent work is switched off for this workspace, so loops can’t run, tests included. An admin can turn it back on in Settings → Autonomy.', {
+    return apiError('Agent work is switched off for this workspace, so loops can’t run, tests included. An admin can turn it back on in Settings → What your agent can do.', {
       status: 409,
       code: AGENT_PAUSED_CODE,
     })

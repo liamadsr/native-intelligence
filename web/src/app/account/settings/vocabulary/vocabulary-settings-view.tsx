@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { invalidateVocabulary } from '@/lib/vocabulary/client'
 import type { AutomaticKind, AutomaticTerm, VocabularyTerm } from '@/lib/vocabulary/store'
+import { SettingsPage } from '../settings-parts'
 
 interface Loaded {
   terms: VocabularyTerm[]
@@ -152,70 +153,59 @@ export function VocabularySettingsView() {
   )
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-8 py-8">
-        <h1 className="text-lg font-semibold">Vocabulary</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Native Intelligence learns the names and terms you use and spells them right in transcripts, getting better as you work. Remove anything it got wrong.
-        </p>
+    <SettingsPage title="Vocabulary" line="Names and terms it has learned to spell. Remove any it got wrong.">
+      {loadError && <p role="alert" className="st-note is-warn mb-7 !mt-0">{loadError}</p>}
 
-        {loadError && <p className="mt-8 text-sm text-destructive">{loadError}</p>}
+      {!data && !loadError && (
+        <div aria-label="Loading">
+          <Skeleton className="h-64 w-full rounded-3xl" />
+        </div>
+      )}
 
-        {!data && !loadError && (
-          <div className="mt-8 space-y-2" aria-label="Loading">
-            {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-9 w-full" />
-            ))}
-          </div>
-        )}
+      {data && words.length === 0 && <p className="st-note !mt-0">Nothing yet. Words appear here as Native Intelligence learns them.</p>}
 
-        {data && words.length === 0 && (
-          <p className="mt-8 text-sm text-muted-foreground">Nothing yet. Words appear here as Native Intelligence learns them.</p>
-        )}
-
-        {data && words.length > 0 && (
-          <section className="mt-8">
-            {words.length >= SEARCH_FROM && (
-              <Input
-                aria-label="Search words"
-                placeholder={`Search ${words.length.toLocaleString()} words`}
-                className="mb-3 h-8"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value)
-                  setLimit(PAGE)
-                }}
-              />
-            )}
-            {shown.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No words match.</p>
-            ) : (
-              <ul className="divide-y rounded-md border">
-                {shown.slice(0, limit).map((w) => (
-                  <li key={w.term.toLowerCase()} data-testid="vocabulary-word" className="group flex items-center gap-3 px-3 py-1.5 text-sm">
-                    <span className="min-w-0 flex-1 truncate">{w.term}</span>
-                    {w.label && <span className="shrink-0 text-xs text-muted-foreground">{w.label}</span>}
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Remove ${w.term}`}
-                      className="h-7 w-7 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
-                      onClick={() => void remove(w)}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {shown.length > limit && (
-              <Button size="sm" variant="ghost" className="mt-2 h-7 px-2 text-xs text-muted-foreground" onClick={() => setLimit((n) => n + PAGE * 4)}>
-                Show more
-              </Button>
-            )}
-          </section>
-        )}
-      </div>
-    </div>
+      {data && words.length > 0 && (
+        <>
+          {words.length >= SEARCH_FROM && (
+            <Input
+              aria-label="Search words"
+              placeholder={`Search ${words.length.toLocaleString()} words`}
+              className="mb-4 h-11 rounded-full px-5"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setLimit(PAGE)
+              }}
+            />
+          )}
+          {shown.length === 0 ? (
+            <p className="st-foot">No words match.</p>
+          ) : (
+            <ul className="st-rows">
+              {shown.slice(0, limit).map((w) => (
+                <li key={w.term.toLowerCase()} data-testid="vocabulary-word" className="st-row group !min-h-[52px] !py-2">
+                  <span className="min-w-0 flex-1 truncate text-[16px] leading-[22px]">{w.term}</span>
+                  {w.label && <span className="st-hint !mt-0 shrink-0">{w.label}</span>}
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`Remove ${w.term}`}
+                    className="h-[34px] w-[34px] shrink-0 rounded-full text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                    onClick={() => void remove(w)}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {shown.length > limit && (
+            <Button size="sm" variant="ghost" className="ml-2 mt-3 rounded-full text-muted-foreground" onClick={() => setLimit((n) => n + PAGE * 4)}>
+              Show more
+            </Button>
+          )}
+        </>
+      )}
+    </SettingsPage>
   )
 }

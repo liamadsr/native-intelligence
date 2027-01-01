@@ -94,7 +94,7 @@ export async function roleDefaultTeammateId(
  * Give a workspace its role teammates (Researcher, Writer, Correspondent,
  * Developer) the first time its role work needs one. Attempts are on by
  * default (Liam, 2026-10-17: opinionated platform, no configuration fatigue),
- * so a new workspace must not wait for someone to open Settings → Autonomy to
+ * so a new workspace must not wait for someone to open Settings → What your agent can do to
  * get the teammates an attempt routes to.
  *
  * It seeds ONLY a workspace where no teammate holds any role yet. A workspace

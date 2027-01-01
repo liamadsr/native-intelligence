@@ -64,9 +64,9 @@ describe('VoiceFocusSection', () => {
 
   it('says what it does', () => {
     mount(true)
-    expect(container.textContent).toContain('Voice focus')
+    expect(container.textContent).toContain('Listen only to people it knows')
     expect(container.textContent).toContain(
-      'Only respond to you and people Native Intelligence recognises by voice. Voices it doesn’t know, like a TV or people nearby, are ignored. Turn it off to hear everyone.',
+      'Voice mode answers you and people it knows by voice. A TV or people nearby are ignored.',
     )
   })
 
@@ -76,7 +76,7 @@ describe('VoiceFocusSection', () => {
     expect(container.querySelector('[data-testid="voice-focus-section"]')?.getAttribute('data-trained')).toBe('false')
     expect(toggle()?.getAttribute('aria-checked')).toBe('false')
     expect(toggle()?.disabled).toBe(true)
-    expect(container.textContent).toContain('Train your voice first so Native Intelligence knows it’s you.')
+    expect(container.textContent).toContain('Train your voice first, so it knows who you are.')
     act(() => trainButton()!.click())
     expect(onTrain).toHaveBeenCalledTimes(1)
   })

@@ -361,7 +361,7 @@ function InviteStep({
         return r.status === 'rejected' || !r.value.ok
       })
       // A 201 can still carry `email_sent: false`: the invite row exists (it
-      // shows under Settings → Workspace, where it can be resent) but the
+      // shows under Settings → People, where it can be resent) but the
       // email never left. Retrying here would hit "already invited".
       const unsentEmails: string[] = []
       await Promise.all(
@@ -379,7 +379,7 @@ function InviteStep({
         if (failedEmails.length > 0) messages.push(`${failedEmails.length} invite(s) failed to send.`)
         if (unsentEmails.length > 0) {
           messages.push(
-            `Invite created, but the email could not be sent to ${unsentEmails.join(', ')}. You can resend it from Settings → Workspace.`,
+            `Invite created, but the email could not be sent to ${unsentEmails.join(', ')}. You can resend it from Settings → People.`,
           )
         }
         setError(messages.join(' '))

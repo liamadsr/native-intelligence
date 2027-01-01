@@ -246,7 +246,7 @@ export function withTeammateIdentity(base: string, teammateName: string): string
 
 /**
  * The base prompt (`SystemPromptParts.base`) for the user's main chat when they
- * have named their assistant (Settings → Preferences, kept on their device and sent
+ * have named their assistant (Settings → Name and model, kept on their device and sent
  * with each turn as systemContext.assistantName, src/lib/voice/assistant-name.ts):
  * its opening identity sentence goes by
  * that name, as withTeammateIdentity does for a teammate. `name` must already

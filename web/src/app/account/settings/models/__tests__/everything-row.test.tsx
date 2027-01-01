@@ -183,7 +183,7 @@ describe('Everything', () => {
     const done = section()!.querySelector('[data-everything-done]')!.textContent!
     expect(done).toBe('9 jobs now run on Claude Opus 5.5. 1 uses Auto instead, as it can’t run Claude Opus 5.5: Meeting copilot and replies. Undo')
     expect(section()!.querySelector('[data-everything-failed]')?.textContent).toBe(
-      '1 couldn’t be saved and keeps its setting: Drafts and writing help (That computer can’t run this job. Add a local model on it under Configured providers first).',
+      '1 couldn’t be saved and keeps its setting: Drafts and writing help (That computer can’t run this job. Add a local model on it under “Where work can run” first).',
     )
 
     state.refuse = new Set()

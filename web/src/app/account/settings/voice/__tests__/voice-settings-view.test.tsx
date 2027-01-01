@@ -82,12 +82,12 @@ describe('VoiceSettingsView — not enrolled', () => {
   it('shows the training pitch + CTA and navigates to the flow', () => {
     hoisted.status = { enrolled: false, quality: null, chunkCount: 0, createdAt: null }
     mount()
-    expect(text()).toContain('Teach Native Intelligence your voice')
+    expect(text()).toContain('Teach it your voice')
     // Cross-workspace + privacy explainer is always present.
     expect(text()).toContain('you only need to do it once')
 
     const cta = [...container.querySelectorAll('button')].find((b) =>
-      /teach native intelligence your voice/i.test(b.textContent || ''),
+      /^start$/i.test(b.textContent || ''),
     )
     expect(cta).toBeTruthy()
     act(() => cta!.click())
@@ -101,7 +101,7 @@ describe('VoiceSettingsView — read aloud', () => {
     mount()
     await flush()
     expect(container.querySelector('[data-testid="read-aloud-section"]')).toBeNull()
-    expect(text()).not.toContain('Read aloud')
+    expect(text()).not.toContain('Reading aloud')
   })
 })
 
@@ -117,9 +117,9 @@ describe('VoiceSettingsView — enrolled', () => {
 
   it('shows trained status with the Excellent quality label', () => {
     mount()
-    expect(text()).toContain('Voice trained')
+    expect(text()).toContain('Trained')
     expect(text()).toContain('Excellent')
-    expect(text()).toContain('Re-train')
+    expect(text()).toContain('Train again')
     expect(text()).toContain('Remove')
   })
 
@@ -132,7 +132,7 @@ describe('VoiceSettingsView — enrolled', () => {
     }
     mount()
     expect(text()).toContain('Fair')
-    expect(text()).toContain('Consider re-training')
+    expect(text()).toContain('Train it again in a quieter room')
   })
 
   it('Remove requires the confirm dialog, then DELETEs and refreshes', async () => {

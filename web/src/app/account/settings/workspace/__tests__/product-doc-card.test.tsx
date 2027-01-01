@@ -83,7 +83,7 @@ describe('ProductDocCard', () => {
     productDoc = SET
     const { container, unmount } = await render(false)
     expect(container.textContent).toContain('Product facts')
-    expect(container.textContent).toContain('Your agent states product facts only from this doc on calls.')
+    expect(container.textContent).toContain('On calls, your agent states facts about your product only from this document.')
     const link = container.querySelector('a')
     expect(link?.getAttribute('href')).toBe('/account/wiki/doc-1')
     expect(link?.textContent).toBe('Pricing & plans')

@@ -248,7 +248,7 @@ function AuthorizeContent() {
             <div className="flex items-start gap-2 text-xs text-muted-foreground">
               <Shield className="h-3.5 w-3.5 shrink-0 mt-0.5" />
               <span>
-                You can revoke access at any time from Settings &rarr; NI MCP.{' '}
+                You can revoke access at any time from Settings &rarr; Other AI apps.{' '}
                 {clientName} will only access workspaces you&apos;re a member of.
               </span>
             </div>

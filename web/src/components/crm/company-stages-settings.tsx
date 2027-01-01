@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Settings › Email & CRM › Company stages (migration 679): the workspace's
+ * Settings › Email and CRM › Company stages (migration 679): the workspace's
  * company lifecycle stages. An owner or admin renames, reorders, adds and
  * deletes them, or resets them to Lead, Demo, Customer, Churned. Deleting a
  * stage moves its companies to No stage (the dialog says how many moved).

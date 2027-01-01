@@ -2561,7 +2561,7 @@ export function createFlowTools(
           return {
             success: false,
             code: AGENT_PAUSED_CODE,
-            error: 'Agent work is switched off for this workspace, so loops can’t run, tests included. An admin can turn it back on in Settings → Autonomy.',
+            error: 'Agent work is switched off for this workspace, so loops can’t run, tests included. An admin can turn it back on in Settings → What your agent can do.',
           }
         }
         const actions = (Array.isArray(row.actions) ? row.actions : []) as FlowAction[]

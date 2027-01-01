@@ -2,7 +2,7 @@
 
 /**
  * What a configured provider shows when it is opened ("Manage") in the
- * providers list of Settings › Model providers (./providers-section.tsx),
+ * providers list of Settings › Models (./providers-section.tsx),
  * from GET /api/account/ai-jobs/engines (src/lib/ai/jobs/engines.ts). Until
  * 2026-12-08 these were the cards of the Engines tab (docs/plans/models-and-jobs.md,
  * phase 2); everything those cards could do is here.

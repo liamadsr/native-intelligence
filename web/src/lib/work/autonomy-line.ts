@@ -1,5 +1,5 @@
 /**
- * What a teammate may do on its own, in words: Settings → Autonomy's line per
+ * What a teammate may do on its own, in words: Settings → What your agent can do's line per
  * role, and a bot's page's About (docs/plans/bots-v4.md, "A bot's page").
  * Pure, and client-safe.
  */

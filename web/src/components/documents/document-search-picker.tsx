@@ -13,7 +13,7 @@ export interface DocumentOption {
 /**
  * A popover that searches a list of documents by title and hands back the
  * picked id. The trigger is a full-width row ("+ <label>"). Used by an action's
- * Documents row and the Product facts card in Settings → Workspace.
+ * Documents row and the Product facts card in Settings → Workspace → General.
  */
 export function DocumentSearchPicker({
   open,

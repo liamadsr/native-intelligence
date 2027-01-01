@@ -117,7 +117,7 @@ describe('ReadAnywhereSection', () => {
 
   it('has no voice picker of its own, and brings the voice in step on show', async () => {
     await render()
-    expect(container.textContent).toContain('Read anywhere')
+    expect(container.textContent).toContain('Read what you select')
     expect(container.textContent).toContain('in the voice above')
     expect(container.querySelector('[aria-label="Voice"]')).toBeNull()
     expect(state.synced).toBe(1)
