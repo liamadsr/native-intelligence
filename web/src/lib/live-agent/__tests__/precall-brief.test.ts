@@ -87,7 +87,7 @@ function world(w: World) {
     }
     if (q.table === 'tracked_job') {
       if (eqValue(q, 'member_id') !== 'mem-1' || eqValue(q, 'workspace_id') !== WS) return { data: [], error: null }
-      const wanted = (q.filters.find(([m]) => m === 'contains')?.[2] as Array<{ id: string }>)[0].id
+      const wanted = (JSON.parse(q.filters.find(([m]) => m === 'contains')?.[2] as string) as Array<{ id: string }>)[0].id
       const proven = w.proven ?? (w.docs ?? []).map((d) => d.id as string)
       return { data: proven.includes(wanted) ? [{ agent_run_id: 'run-1', deliverables: [{ type: 'document', id: wanted }] }] : [], error: null }
     }

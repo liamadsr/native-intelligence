@@ -82,6 +82,7 @@ import { appendLogLine, logDedupeKey, logLineFor } from '@/lib/log/agent-log'
 import { isMissingColumnError } from '@/lib/mcp-client/public-row'
 import { fieldCurrency, formatFieldValue, isCustomFieldType, optionOutcome } from '@/lib/crm/custom-field-types'
 import type { CustomFieldValue } from '@/lib/crm/custom-fields'
+import { jsonbNeedle } from '@/lib/supabase/jsonb-needle'
 import { applyOps, listColumns, undoChange } from '@/lib/tables/store'
 import { TABLE_LIMITS, type DataColumn } from '@/lib/tables/types'
 import { FORM_ROW_NAME, isFormRow } from '@/lib/knowledge/form-rows'
@@ -344,7 +345,7 @@ export async function readPriorChanges(
             .eq('table_id', r.tableId)
             .eq('source', 'person')
             .gte('created_at', since)
-            .contains('changes', [{ row_id: r.id }])
+            .contains('changes', jsonbNeedle([{ row_id: r.id }]))
             .order('created_at', { ascending: false })
             .limit(50),
         ),
