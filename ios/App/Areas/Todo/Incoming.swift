@@ -188,6 +188,7 @@ final class Incoming: ObservableObject {
 
     /// Done with it: it leaves at once, and comes back when that didn't work or on Undo.
     func finish(_ item: IncomingItem) async {
+        let here = AppAPI.workspace
         done[item.key] = Done(ids: item.notificationIds ?? [], messages: item.messages, at: Date())
         keep()
         do {
@@ -195,8 +196,10 @@ final class Incoming: ObservableObject {
                 guard let thread = item.open.providerThreadId else { return }
                 let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/email/threads/\(AppAPI.segment(thread))/archive")
             } else { try await mark(item, "done") }
+            guard AppAPI.workspace == here else { return }
             Toasts.shared.show("Done") { [weak self] in await self?.bringBack(item) }
         } catch {
+            guard AppAPI.workspace == here else { return }
             done[item.key] = nil
             keep()
             Toasts.shared.show(AppAPI.words(error))
@@ -205,11 +208,13 @@ final class Incoming: ObservableObject {
 
     private func bringBack(_ item: IncomingItem) async {
         struct Answer: Decodable { let changed: Int? }
+        let here = AppAPI.workspace
         do {
             if item.isMail {
                 let answer: Answer = try await AppAPI.call("POST", "/api/account/email/threads/triage", body: ["thread_ids": [item.open.providerThreadId ?? ""], "change": ["archive": false]])
                 if answer.changed == 0 { throw AIBackendError.serverError("It couldn’t be put back. It’s in your archive.") }
             } else { try await mark(item, "undone") }
+            guard AppAPI.workspace == here else { return }
             done[item.key] = nil
             keep()
             if !all.contains(where: { $0.key == item.key }) { all.append(item); all.sort { (AppAPI.date($0.at) ?? .distantPast) > (AppAPI.date($1.at) ?? .distantPast) } }

@@ -130,6 +130,7 @@ final class iOSEveChatViewModel: ObservableObject {
         selectedAgent = nil
         messages = []
         pieces = [:]
+        before = nil
         streamingPieces = []
         localIDs = []
         streamingContent = nil
@@ -237,7 +238,8 @@ final class iOSEveChatViewModel: ObservableObject {
             let cards = all.compactMap { piece -> EmailDraftCard? in
                 switch piece {
                 // What the website has now, so what goes is what the card shows.
-                case .card(.email(let draft)): draft.rowID.flatMap { WaitingDrafts.shared.held($0).card } ?? draft
+                case .card(.email(let draft)):
+                    if let row = draft.rowID { WaitingDrafts.shared.held(row).confirmed == draft ? WaitingDrafts.shared.held(row).card : nil } else { draft.threadID.isEmpty ? nil : draft }
                 case .card(.drafts(let refs)): WaitingDrafts.shared.meant(refs, all.said)
                 default: nil
                 }
@@ -277,6 +279,7 @@ final class iOSEveChatViewModel: ObservableObject {
         }
         guard let session else { return }
         isProcessing = true
+        before = nil
         accepted = false
         lastError = nil
         userInput = ""
@@ -352,6 +355,7 @@ final class iOSEveChatViewModel: ObservableObject {
                         if let index = messages.firstIndex(where: { $0.id == id }) { messages[index] = reply }
                         else { messages.append(reply) }
                         pieces[id] = ChatPieces.from(turn.parts)
+                        before?[id] = pieces[id]
                     } else {
                         let left = ChatPieces.from(turn.parts)
                         if !left.isEmpty {
@@ -369,15 +373,21 @@ final class iOSEveChatViewModel: ObservableObject {
         }
     }
 
-    /// A draft the agent changed stands only where it was last written.
-    private func settleDrafts() {
-        for (message, now) in zip(messages, ChatPieces.settled(messages.map { pieces[$0.id] ?? [] })) where pieces[message.id] != nil { pieces[message.id] = now }
+    /// The messages as they were before this answer began. Every part of it is read against them, so a
+    /// changed draft still finds its old words after the old card is gone.
+    private var before: [UUID: [ChatPiece]]?
+
+    /// A draft the agent changed stands only where it was last written, from the moment the change comes in.
+    private func settleDrafts(with coming: [ChatPiece]? = nil) {
+        if before == nil { before = pieces }
+        let all = ChatPieces.settled(messages.map { before?[$0.id] ?? pieces[$0.id] ?? [] } + [coming ?? []])
+        for (message, now) in zip(messages, all) where pieces[message.id] != nil && pieces[message.id] != now { pieces[message.id] = now }
+        if coming != nil { streamingPieces = all.last ?? [] } else { before = nil }
     }
 
     private func apply(_ turn: EveTurnProjection) {
         streamingContent = turn.text
-        // With what came before it, so a changed draft knows its conversation and its old words.
-        streamingPieces = ChatPieces.settled(messages.map { pieces[$0.id] ?? [] } + [ChatPieces.from(turn.parts)]).last ?? []
+        settleDrafts(with: ChatPieces.from(turn.parts))
         inputRequests = turn.requests
         streamingToolCalls = turn.tools.map { tool in
             let id = toolIDs[tool.id] ?? UUID()
@@ -524,6 +534,7 @@ final class iOSEveChatViewModel: ObservableObject {
                 return AgentMessage(id: messageID, threadId: id, role: role, content: text, timestamp: AppAPI.date(row["created_at"] as? String) ?? Date())
             }
             pieces = cards
+            before = nil
             settleDrafts()
             photos = pictures
             currentSessionId = id

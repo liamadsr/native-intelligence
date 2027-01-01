@@ -186,7 +186,7 @@ final class DraftFacts: ObservableObject {
             facts.answered = Answered(name: letter.from?.shown ?? "Unknown sender", at: AppAPI.date(letter.date), words: String(words.prefix(300)), account: thread.accountId)
         }
         // One only the website holds was never in the mailbox.
-        facts.gone = drafts.isEmpty && !(thread.messages ?? []).isEmpty && draft.draftID != draft.rowID
+        facts.gone = drafts.isEmpty && !(thread.messages ?? []).isEmpty && draft.inMailbox
         return facts
     }
 }

@@ -93,6 +93,7 @@ final class MadeStore: ObservableObject {
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch {
+            guard space == here, AppAPI.workspace == here else { return }
             problem = AppAPI.words(error)
             if loaded { Toasts.shared.show(AppAPI.words(error)) }
         }

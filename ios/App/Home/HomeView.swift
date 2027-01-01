@@ -7,6 +7,7 @@ struct HomeView: View {
     @ObservedObject private var call = AgentCall.shared
     @ObservedObject private var needs = NeedsYou.shared
     @ObservedObject private var account = SupabaseManager.shared
+    @ObservedObject private var cards = CardActions.shared
     @ObservedObject private var first = FirstTalk.shared
     @ObservedObject private var drafts = AskDrafts.shared
 
@@ -265,6 +266,7 @@ private struct CallHints: View {
     @ObservedObject var chat: iOSEveChatViewModel
     @ObservedObject private var needs = NeedsYou.shared
     @ObservedObject private var actions = CardActions.shared
+    @ObservedObject private var drafts = WaitingDrafts.shared
     /// Saying "send it" would be enough for the message on the screen.
     @State private var byVoice = false
 
@@ -446,6 +448,7 @@ struct EarlierChatPage: View {
     let id: UUID
     let title: String
     @StateObject private var chat = iOSEveChatViewModel()
+    @ObservedObject private var cards = CardActions.shared
 
     var body: some View {
         NIPageFrame(leading: .back, ask: NIAsk(placeholder: !chat.inputRequests.isEmpty ? "Or say it your way" : chat.justChanged ? "What else should change?" : "Message",

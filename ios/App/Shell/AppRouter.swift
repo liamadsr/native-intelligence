@@ -57,6 +57,7 @@ final class AppRouter: ObservableObject {
 
     /// Nothing of one space, or one person, goes along to the next.
     func forget(signedOut: Bool) {
+        Toasts.shared.clear()
         AgentCall.shared.forget()
         ChatTray.shared.forget()
         AskAnywhere.shared.answer = nil

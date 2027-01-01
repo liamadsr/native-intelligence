@@ -216,7 +216,11 @@ final class NeedsYou: ObservableObject {
             let (held, jobs) = try await (cards, work)
             let waiting = await written
             guard AppAPI.workspace == current else { return }
-            if let waiting { drafts = waiting.drafts }
+            if let waiting {
+                drafts = waiting.drafts
+                // Once the website's list agrees, one put back there shows again.
+                leaving = leaving.filter { id in drafts.contains { $0.id == id && $0.waits } }
+            }
             var found = (held.items + (held.asks ?? [])).filter { $0.workspaceId.lowercased() == here }.map { card in
                 NeedItem(id: card.id, source: .card, kind: card.kind, title: card.title ?? card.payload?.displayText ?? "Something to look at",
                          detail: card.why ?? card.payload?.description, at: AppAPI.date(card.createdAt), actionID: nil,

@@ -26,18 +26,25 @@ private struct HeldCard: View {
 
     /// The change is only known for the words it was made in.
     private var was: EmailDraftCard.Words? {
-        guard let original, let card = held.card ?? self.original, card.body == original.body, card.subject == original.subject else { return nil }
+        guard let original, let card = shown, card.body == original.body, card.subject == original.subject else { return nil }
         return original.was
     }
 
+    /// What the website has, once it was read for this very card. A change the agent just made isn't in what was read before.
+    private var shown: EmailDraftCard? { original == nil || held.confirmed == original ? held.card ?? original : original }
+
     var body: some View {
         Group {
-            if let card = held.card ?? original {
+            if let card = shown {
                 if held.gone, CardActions.shared.state(of: card) == .waiting { GoneCard(draft: card) }
                 else {
                     DraftCard(original: card, head: head, addressed: addressed, was: was, from: held.from?.accountEmail, sent: sent) {
-                        if held.card == nil { await held.load(row, name: nil) }
-                        return await held.send() ? nil : ""
+                        // Only what is on the card goes: if the website has other words by now, it says so and shows them.
+                        if let original, held.confirmed != original {
+                            await held.confirm(original)
+                            guard held.confirmed == original else { return held.problem ?? "This draft was sent or put away." }
+                        }
+                        return await held.send(card) ? nil : ""
                     }
                 }
             } else if let problem = held.problem {
@@ -46,7 +53,9 @@ private struct HeldCard: View {
                 NICardFrame { NICardHead(section: .mail, text: "Email"); ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24) }
             }
         }
-        .task(id: original) { await held.load(row, name: original?.to.first.flatMap { EmailDraftCard.split($0).name }) }
+        .task(id: original) {
+            if let original { await held.confirm(original) } else if held.card == nil { await held.load(row, name: nil) }
+        }
     }
 }
 
@@ -65,6 +74,9 @@ struct WaitingDraftsCard: View {
         VStack(alignment: .leading, spacing: 12) {
             if !drafts.isRead(refs) {
                 NICardFrame { NICardHead(section: .mail, text: "Email"); ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24) }
+            }
+            if let failed = refs.lazy.map({ drafts.held($0.id) }).first(where: { $0.card == nil && !$0.gone })?.problem, drafts.isRead(refs) {
+                NICardFrame { NILoadFailed(message: failed) { Task { await drafts.load(refs) } } }
             }
             ForEach(line.away, id: \.self) { HeldCard(held: drafts.held($0), row: $0) }
             if let now = line.now { HeldCard(held: drafts.held(now), row: now).id(now) }
@@ -116,6 +128,16 @@ final class WaitingDrafts: ObservableObject {
         return held
     }
 
+    /// Something about a draft is known now that wasn't.
+    func changed() { objectWillChange.send() }
+
+    /// Reads one again, if it is on a card.
+    func reload(_ row: String) async {
+        guard let held = all[row] else { return }
+        await held.load(row, name: held.card?.to.first.flatMap { EmailDraftCard.split($0).name })
+        changed()
+    }
+
     /// Goes up when drafts have been read, and when another one is opened.
     var reads: Int { read.count + chosen.count }
 
@@ -146,7 +168,8 @@ final class WaitingDrafts: ObservableObject {
         let at = picked ?? 0
         line.now = rows[at]
         line.next = rows.count > 1 ? rows[(at + 1) % rows.count] : nil
-        line.sure = picked != nil || named > 0 || (rows.count == 1 && refs.count == 1)
+        // Once one of them went, "send it" said again may mean that one still.
+        line.sure = picked != nil || (line.away.isEmpty && (named > 0 || (rows.count == 1 && refs.count == 1)))
         return line
     }
 
@@ -189,6 +212,8 @@ private struct DraftCard: View {
     @State private var sending = false
 
     private var draft: EmailDraftCard { actions.shown(original) }
+    /// Without its conversation or the website's id, there is nothing to send it by.
+    private var reachable: Bool { original.rowID != nil || !original.threadID.isEmpty }
     /// The agent's change, until the person changes it again or takes it back.
     private var changed: EmailDraftCard.Words? { draft.body == original.body && draft.subject == original.subject ? was : nil }
 
@@ -226,10 +251,11 @@ private struct DraftCard: View {
                     }
                 }
                 .buttonStyle(.niCard(.primary))
-                .disabled(sending || actions.busy.contains(original.draftID) || draft.to.isEmpty)
+                .disabled(sending || actions.busy.contains(original.key) || draft.to.isEmpty || !reachable)
             }
             .padding(.top, 14)
-            if let why { PressWhy(reason: why) }
+            if !reachable { Text("I can’t send this one from here. It’s in your drafts, in Mail.").ni(.small).foregroundStyle(NI.quiet).padding(.top, 12) }
+            else if let why { PressWhy(reason: why) }
         }
         .task(id: Checked(draft: draft, files: facts.of(original)?.files)) { why = await actions.needsPress(original) }
         .sheet(isPresented: $editing) { DraftEditor(draft: draft) }

@@ -12,6 +12,8 @@ final class HeldDraft: ObservableObject {
     @Published private(set) var sending = false
     /// It was sent or thrown away somewhere else, so there is nothing left to send.
     @Published private(set) var gone = false
+    /// The chat's card this was read again for. Until then the card's words are only what the chat says.
+    @Published private(set) var confirmed: EmailDraftCard?
     private var row: Row?
     /// It was sent and nobody knows whether the website heard: looked up before it is sent again.
     private var unsure = false
@@ -54,7 +56,8 @@ final class HeldDraft: ObservableObject {
     private var inMailbox: Bool { !(row?.providerDraftId ?? "").isEmpty && !(row?.providerThreadId ?? "").isEmpty }
 
     /// - Parameter name: who it is to, when the card knows: the draft holds addresses alone.
-    func load(_ id: String, name: String?) async {
+    @discardableResult
+    func load(_ id: String, name: String?) async -> Bool {
         do {
             let answer: Draft = try await AppAPI.call("GET", "/api/account/email/drafts/\(AppAPI.segment(id))")
             let row = answer.draft
@@ -65,7 +68,8 @@ final class HeldDraft: ObservableObject {
             card = EmailDraftCard(draftID: inMailbox ? row.providerDraftId ?? row.id : row.id, threadID: row.providerThreadId ?? "", subject: row.subject ?? "", to: to,
                                   cc: row.ccEmails ?? [], bcc: [], body: row.bodyText ?? Self.plain(row.bodyHtml), isReply: row.isReply ?? !(row.providerThreadId ?? "").isEmpty, rowID: row.id)
             problem = nil
-            gone = !["pending_review", "edited"].contains(row.status ?? "pending_review")
+            // One on its way out from this phone is marked as approved, and can still be taken back.
+            gone = !["pending_review", "edited"].contains(row.status ?? "pending_review") && card.map(CardActions.shared.state) == .waiting
             if !inMailbox { await findMailbox() }
             if let now = card { await DraftFacts.shared.load(now) }
             // The draft holds addresses alone; its conversation may know who they are.
@@ -74,6 +78,7 @@ final class HeldDraft: ObservableObject {
                 card?.to = named(card?.to ?? [])
                 card?.cc = named(card?.cc ?? [])
             }
+            return true
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch let error as EveHTTPError where error.status == 404 || error.message.contains("single JSON object") || error.message.contains("no) rows") {
@@ -81,6 +86,14 @@ final class HeldDraft: ObservableObject {
             gone = true
             problem = card == nil ? "This draft was sent or put away." : nil
         } catch { problem = AppAPI.words(error) }
+        return false
+    }
+
+    /// Reads it again for a card in the chat.
+    func confirm(_ original: EmailDraftCard) async {
+        guard let row = original.rowID, await load(row, name: original.to.first.flatMap { EmailDraftCard.split($0).name }) else { return }
+        confirmed = original
+        WaitingDrafts.shared.changed()
     }
 
     /// A new message, written here and shown before it goes.
@@ -101,14 +114,16 @@ final class HeldDraft: ObservableObject {
     }
 
     /// Sends it in a minute. True when it is on its way.
-    func send() async -> Bool {
+    /// - Parameter seen: the card the person looked at. Nothing else is sent in its place.
+    func send(_ seen: EmailDraftCard? = nil) async -> Bool {
         guard let card, !sending else { return false }
+        if let seen, !CardActions.same(seen, card) { Toasts.shared.show("It has changed since. Look at it again before you send it."); return false }
         guard !gone, CardActions.shared.state(of: card) == .waiting else { Toasts.shared.show("This one isn’t waiting any more."); return false }
         sending = true
         defer { sending = false }
         if inMailbox {
             if let problem = await CardActions.shared.send(card) { Toasts.shared.show(problem); return false }
-            CardActions.shared.onTakenBack[card.draftID] = takenBack
+            CardActions.shared.onTakenBack[card.key] = takenBack
             // Whether it really went, so one that failed can be sent again.
             Task { await CardActions.shared.settle(card) }
             return true
@@ -119,6 +134,9 @@ final class HeldDraft: ObservableObject {
         }
         let shown = CardActions.shared.shown(card)
         guard !shown.to.isEmpty else { Toasts.shared.show("It has nobody to go to yet."); return false }
+        // The same draft can be open on two pages.
+        guard CardActions.shared.begin(card) else { return false }
+        defer { CardActions.shared.end(card) }
         let at = Date().addingTimeInterval(SendByVoice.undoSeconds)
         var body: [String: Any] = ["send_at": at.formatted(.iso8601), "account_id": from.id,
                                    "to": shown.to.map { EmailDraftCard.split($0).address }, "cc": shown.cc.map { EmailDraftCard.split($0).address },
@@ -129,21 +147,15 @@ final class HeldDraft: ObservableObject {
         }
         do {
             let id = try await schedule(body, shown)
-            let kept = row?.id
-            if let kept { await Self.mark(kept, "approved") }
-            let back = takenBack
             CardActions.shared.took(card, as: id, at: at)
-            CardActions.shared.onTakenBack[card.draftID] = {
-                if let kept { Task { await Self.mark(kept, "pending_review") } }
-                back?()
+            CardActions.shared.onTakenBack[card.key] = takenBack
+            if let kept = row?.id {
+                await Self.mark(kept, "approved")
+                // Taken back while that was on its way.
+                if CardActions.shared.state(of: card) == .waiting { await Self.mark(kept, "pending_review") }
             }
-            if let kept {
-                // One that failed after all waits again.
-                Task {
-                    await CardActions.shared.settle(card)
-                    if CardActions.shared.state(of: card) == .waiting { await Self.mark(kept, "pending_review") }
-                }
-            }
+            // Whether it really went, so one that failed can be sent again.
+            Task { await CardActions.shared.settle(card) }
             return true
         } catch { Toasts.shared.show(AppAPI.words(error)); return false }
     }
@@ -169,7 +181,7 @@ final class HeldDraft: ObservableObject {
     }
 
     /// Whether it still waits to be looked at. Best effort: the message itself is already on its way.
-    private static func mark(_ id: String, _ status: String) async {
+    static func mark(_ id: String, _ status: String) async {
         _ = try? await AppAPI.data("PATCH", "/api/account/email/drafts/\(AppAPI.segment(id))", body: ["status": status])
     }
 

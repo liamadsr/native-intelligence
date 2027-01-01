@@ -40,6 +40,11 @@ struct EmailDraftCard: Equatable {
     /// What it said before the agent's last change.
     var was: Words?
 
+    /// The id that stays with it, where it has one.
+    var key: String { rowID ?? draftID }
+    /// Whether a mailbox holds it. Otherwise only the website does.
+    var inMailbox: Bool { !threadID.isEmpty && draftID != rowID }
+
     /// With other words, and everything else as it was.
     func saying(_ subject: String, _ body: String) -> EmailDraftCard {
         var card = self

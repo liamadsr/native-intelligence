@@ -31,7 +31,8 @@ final class CardActions: ObservableObject {
     private init() {}
 
     func state(of draft: EmailDraftCard) -> State {
-        kept[draft.draftID]?.state ?? .waiting
+        // By the id that lasts, where there is one: a changed draft has a new id in the mailbox.
+        (draft.rowID.flatMap { kept[$0] } ?? kept[draft.draftID])?.state ?? .waiting
     }
 
     /// Whether a draft, by its id in the mailbox, was sent from this phone or put away.
@@ -50,6 +51,7 @@ final class CardActions: ObservableObject {
                 guard let row = rows.first(where: { $0.id == id }) else { return set(original, .sent(at: at)) }
                 if row.status == "failed" {
                     set(original, .waiting)
+                    await reopen(original)
                     return Toasts.shared.show("“\(original.subject)” didn’t go. It’s still a draft.", seconds: 7)
                 }
             }
@@ -72,7 +74,7 @@ final class CardActions: ObservableObject {
         return draft
     }
 
-    private static func same(_ a: EmailDraftCard, _ b: EmailDraftCard) -> Bool {
+    static func same(_ a: EmailDraftCard, _ b: EmailDraftCard) -> Bool {
         func people(_ list: [String]) -> [String] { list.map { EmailDraftCard.split($0).address.lowercased() } }
         return a.subject == b.subject && a.body == b.body && people(a.to) == people(b.to) && people(a.cc) == people(b.cc) && people(a.bcc) == people(b.bcc)
     }
@@ -92,7 +94,7 @@ final class CardActions: ObservableObject {
         // Changed by hand while it was being checked.
         guard shown(original) == draft else { return SendByVoice.Reason.unchecked.said }
         if let row = original.rowID {
-            guard await WaitingDrafts.shared.held(row).send() else { return "It didn’t go. It’s still a draft." }
+            guard await WaitingDrafts.shared.held(row).send(original) else { return "It didn’t go. It’s still a draft." }
         } else if let problem = await send(original) { return problem }
         let others = draft.recipients.count - 1
         return "Sending it to \(draft.toName)\(others > 0 ? " and \(others) more" : ""). You have a minute to undo."
@@ -102,13 +104,20 @@ final class CardActions: ObservableObject {
     func needsPress(_ original: EmailDraftCard) async -> SendByVoice.Reason? {
         let draft = shown(original)
         // It was sent with changes once and taken back: the words in the mailbox aren't the card's any more.
-        if draft == original, kept[original.draftID]?.changed == true { return .unchecked }
+        if draft == original, (original.rowID.flatMap { kept[$0] } ?? kept[original.draftID])?.changed == true { return .unchecked }
+        if DraftFacts.shared.of(original) == nil { await DraftFacts.shared.load(original) }
         let facts = DraftFacts.shared.of(original)
         let people = draft.recipients + (draft.bcc.isEmpty ? facts?.bcc ?? [] : []).map(EmailDraftCard.split)
         let known = await KnownPeople.among(people.map(\.address))
         if case .needsPress(let reason) = SendByVoice.decide(recipients: people, subject: draft.subject, body: draft.body, files: facts?.files ?? [], known: known) { return reason }
+        // Hidden copies and what is attached are only in the mailbox. Not read yet, or not readable: not known.
+        if facts == nil, original.inMailbox { return .unchecked }
         return nil
     }
+
+    /// Takes a draft for sending, so a second press anywhere does nothing. False when it is taken already.
+    func begin(_ draft: EmailDraftCard) -> Bool { busy.insert(draft.key).inserted }
+    func end(_ draft: EmailDraftCard) { busy.remove(draft.key) }
 
     /// Sends the draft in a minute. Returns what went wrong, or nil.
     @discardableResult
@@ -119,8 +128,9 @@ final class CardActions: ObservableObject {
         case .sent: return "It has already gone."
         case .discarded: return "This one was put away."
         }
-        guard busy.insert(original.draftID).inserted else { return "It’s being sent." }
-        defer { busy.remove(original.draftID) }
+        guard !original.threadID.isEmpty else { return "I can’t send this one from here. It’s in your drafts, in Mail." }
+        guard begin(original) else { return "It’s being sent." }
+        defer { end(original) }
         let draft = shown(original)
         let at = Date().addingTimeInterval(SendByVoice.undoSeconds)
         var body: [String: Any] = ["send_at": at.formatted(.iso8601), "thread_id": draft.threadID, "draft_id": draft.draftID,
@@ -157,13 +167,30 @@ final class CardActions: ObservableObject {
             let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/email/scheduled/\(AppAPI.segment(id))/cancel")
             set(original, .waiting)
             takenBack.insert(original.draftID)
-            onTakenBack.removeValue(forKey: original.draftID)?()
+            await reopen(original)
+            onTakenBack.removeValue(forKey: original.key)?()
             AgentCall.shared.note("The email “\(original.subject)” was taken back and is a draft again")
             Toasts.shared.show("Taken back. It’s still a draft.")
         } catch let error as EveHTTPError where error.status == 409 {
             set(original, .sent(at: Date()))
             Toasts.shared.show("It has already gone.")
         } catch { Toasts.shared.show(AppAPI.words(error)) }
+    }
+
+    /// A send marks the website's draft as approved, and taking it back doesn't undo that: it waits again.
+    private func reopen(_ original: EmailDraftCard) async {
+        var row = original.rowID
+        if row == nil, !original.threadID.isEmpty {
+            struct Row: Decodable { let id: String; let status: String?; let providerDraftId: String?; let providerThreadId: String? }
+            struct Answer: Decodable { let drafts: [Row]? }
+            let answer: Answer? = try? await AppAPI.call("GET", "/api/account/email/drafts", query: ["status": "approved", "limit": "100"])
+            let rows = answer?.drafts ?? [], there = rows.filter { $0.providerThreadId == original.threadID }
+            // Sending it with changes may have given it a new id. Its conversation has one draft at a time.
+            row = (rows.first { $0.providerDraftId == original.draftID } ?? (there.count == 1 ? there[0] : nil))?.id
+        }
+        guard let row else { return }
+        await HeldDraft.mark(row, "pending_review")
+        await WaitingDrafts.shared.reload(row)
     }
 
     /// What a page wants done when its draft is taken back, by draft. The page may be gone by then.
@@ -204,7 +231,8 @@ final class CardActions: ObservableObject {
     private static let key = "ni.agent.cards.2"
 
     private func set(_ draft: EmailDraftCard, _ state: State, changed: Bool = false) {
-        kept[draft.draftID] = Kept(state: state, at: Date(), changed: changed || kept[draft.draftID]?.changed == true)
+        let now = Kept(state: state, at: Date(), changed: changed || (draft.rowID.flatMap { kept[$0] } ?? kept[draft.draftID])?.changed == true)
+        for id in Set([draft.draftID, draft.key]) { kept[id] = now }
         // A hundred are plenty: older cards have scrolled far away. One on its way out is never forgotten.
         if kept.count > 120 {
             let old = kept.filter { if case .going = $0.value.state { false } else { true } }.sorted { $0.value.at < $1.value.at }
