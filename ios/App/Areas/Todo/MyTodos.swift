@@ -105,7 +105,7 @@ final class MyTodos: ObservableObject {
 
     @discardableResult
     func finish(_ todo: Action) async -> Bool {
-        leaving.insert(todo.id)
+        guard leaving.insert(todo.id).inserted else { return false }
         let done = await attempt { _ = try await ActionsService.shared.completeAction(id: todo.id) }
         leaving.remove(todo.id)
         guard done else { return false }

@@ -152,6 +152,7 @@ struct NIRow<Lead: View, Trail: View>: View {
     var isNew = false
     var minHeight: CGFloat = 64
     var line = true
+    var detailLines = 2
     @ViewBuilder var lead: Lead
     @ViewBuilder var trail: Trail
 
@@ -164,7 +165,7 @@ struct NIRow<Lead: View, Trail: View>: View {
                     if isNew { Circle().fill(NI.unread).frame(width: 8, height: 8).accessibilityLabel("New") }
                 }
                 if let detail {
-                    detail.ni(.small).foregroundStyle(NI.quiet).lineLimit(2).multilineTextAlignment(.leading)
+                    detail.ni(.small).foregroundStyle(NI.quiet).lineLimit(detailLines).multilineTextAlignment(.leading)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

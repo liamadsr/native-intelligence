@@ -7,6 +7,8 @@ enum ChatCard: Equatable {
     /// Drafts that already wait, by their lasting ids. Each is read from the server when it is shown.
     case drafts([DraftRef])
     case list(ListCard)
+    /// One thing from the business. What it says is read from the server when it is shown.
+    case record(RecordCard)
     /// Held until the person says yes: the approval's id. The card itself is read from the server.
     case approval(id: String, message: String)
 }
@@ -73,20 +75,84 @@ struct EmailDraftCard: Equatable {
     }
 }
 
-/// A list, a day or a record the agent put in the chat: its title and its first rows.
+/// What a card, or a line of one, is about.
+enum RecordKind: String {
+    case person, company, deal, todo, meeting, recording, project, document, spreadsheet, file, message, agent, change, website, outreach, search
+    /// An email: a line in a list, never a card of its own.
+    case email
+
+    /// The website's name for a kind of record → the phone's.
+    init?(entity: String?) {
+        switch entity {
+        case "contact": self = .person
+        case "company": self = .company
+        case "deal": self = .deal
+        case "action": self = .todo
+        case "capture": self = .recording
+        case "project": self = .project
+        case "document": self = .document
+        case "spreadsheet": self = .spreadsheet
+        case "sequence": self = .outreach
+        default: return nil
+        }
+    }
+
+    /// What it is called where several kinds stand together.
+    var word: String {
+        switch self {
+        case .person: "Contact"
+        case .company: "Company"
+        case .deal: "Deal"
+        case .todo: "To-do"
+        case .meeting: "Meeting"
+        case .recording: "Recording"
+        case .project: "Project"
+        case .document: "Document"
+        case .spreadsheet: "Spreadsheet"
+        case .file: "File"
+        case .message: "Message"
+        case .agent: "Agent"
+        case .change: "Change to your website"
+        case .website: "Website"
+        case .outreach: "Outreach"
+        case .search: "On Google"
+        case .email: "Email"
+        }
+    }
+}
+
+/// One thing the agent is talking about.
+struct RecordCard: Equatable {
+    let kind: RecordKind
+    let id: String
+    let title: String
+    /// A meeting's start: the calendar is read by month.
+    var start: String?
+    /// What it is inside of, where it can't be read without: a search's tracker.
+    var parent: String?
+}
+
+/// A list, a day or a page the agent put in the chat: its title and its first rows.
 struct ListCard: Equatable {
     struct Row: Equatable, Identifiable {
         let id: String
         let title: String
-        let detail: String?
+        var detail: String?
+        var kind: RecordKind?
+        var start: String?
     }
 
-    /// list, board, record, calendar, mail, or one of the pages' names.
-    let kind: String
-    let entity: String?
     let title: String
     let rows: [Row]
     let count: Int
+
+    /// What it is a list of, when its rows are all of one kind.
+    var kind: RecordKind? {
+        guard let first = rows.first?.kind, rows.allSatisfy({ $0.kind == first }) else { return nil }
+        return first
+    }
+    /// Different kinds together: each line then says what it is.
+    var isMixed: Bool { Set(rows.map(\.kind)).count > 1 }
 }
 
 /// One piece of a reply, in the order it came.
@@ -103,8 +169,10 @@ extension [ChatPiece] {
 enum ChatPieces {
     /// A message's parts → what the phone shows. Only the last version of a draft is kept: each
     /// rewrite takes the place of the one before it. Two emails to different people both stay.
-    static func from(_ parts: [[String: Any]]) -> [ChatPiece] {
+    /// What was only looked up gets a card too, once the answer is `whole`.
+    static func from(_ parts: [[String: Any]], whole: Bool = true) -> [ChatPiece] {
         var pieces: [ChatPiece] = []
+        var lookedUp: [RecordCard] = []
         for part in parts {
             switch part["type"] as? String {
             case "text":
@@ -113,6 +181,7 @@ enum ChatPieces {
             case let type? where type == "dynamic-tool" || type.hasPrefix("tool-"):
                 guard part["state"] as? String == "output-available" else { continue }
                 let name = part["toolName"] as? String ?? String(type.dropFirst("tool-".count))
+                if let record = looked(name, part["input"] as? [String: Any] ?? [:], part["output"] as? [String: Any] ?? [:]), !lookedUp.contains(where: { $0.kind == record.kind && $0.id == record.id }) { lookedUp.append(record) }
                 if name == "discard_email_draft" {
                     let gone = Set(strings((part["input"] as? [String: Any])?["draft_ids"]).map { $0.hasPrefix("draft:") ? String($0.dropFirst(6)) : $0 })
                     if (part["output"] as? [String: Any])?["success"] as? Bool == true { pieces = without(gone, pieces) }
@@ -127,7 +196,94 @@ enum ChatPieces {
             default: break
             }
         }
+        pieces = together(pieces)
+        // The agent can't put these up itself. One alone is what the answer is about; several, or one on the
+        // way to another card, were only looked at.
+        if whole, lookedUp.count == 1, !pieces.contains(where: { if case .card = $0 { true } else { false } }) { pieces.append(.card(.record(lookedUp[0]))) }
         return settled([pieces])[0]
+    }
+
+    /// Two or more records put up one after the other share one card.
+    private static func together(_ pieces: [ChatPiece]) -> [ChatPiece] {
+        var out: [ChatPiece] = [], run: [RecordCard] = []
+        func close() {
+            if run.count == 1 { out.append(.card(.record(run[0]))) }
+            else if !run.isEmpty {
+                let rows = run.map { ListCard.Row(id: $0.id, title: $0.title, kind: $0.kind, start: $0.start) }
+                out.append(.card(.list(ListCard(title: "", rows: rows, count: rows.count))))
+            }
+            run = []
+        }
+        for piece in pieces {
+            if case .card(.record(let record)) = piece {
+                if !run.contains(where: { $0.kind == record.kind && $0.id == record.id }) { run.append(record) }
+            } else { close(); out.append(piece) }
+        }
+        close()
+        return out
+    }
+
+    /// The one thing a lookup was about, of the kinds the agent has no way to put up.
+    /// By the id it asked with: a saved chat may keep nothing else.
+    private static func looked(_ name: String, _ input: [String: Any], _ output: [String: Any]) -> RecordCard? {
+        guard output["success"] as? Bool == true else { return nil }
+        func id(_ key: String) -> String? { (input[key] as? String)?.trimmingCharacters(in: .whitespaces).lowercased() }
+        switch name {
+        case "get_deal": return id("deal_id").map { RecordCard(kind: .deal, id: $0, title: "") }
+        case "read_team_chat_message": return id("message_id").map { RecordCard(kind: .message, id: $0, title: "") }
+        case "get_sequence": return id("sequence_id").map { RecordCard(kind: .outreach, id: $0, title: "") }
+        case "get_rank_history":
+            guard let word = id("keyword_id"), let tracker = id("tracker_id") else { return nil }
+            return RecordCard(kind: .search, id: word, title: "", parent: tracker)
+        case "list_attachments":
+            guard let all = output["attachments"] as? [[String: Any]], all.count == 1, let file = all[0]["id"] as? String else { return nil }
+            return RecordCard(kind: .file, id: file, title: all[0]["file_name"] as? String ?? "")
+        case "list_bot_work":
+            guard let bot = output["bot"] as? [String: Any], let found = bot["bot_id"] as? String, UUID(uuidString: found) != nil else { return nil }
+            return RecordCard(kind: .agent, id: found, title: bot["name"] as? String ?? "")
+        case "change_website", "undo_website_change":
+            // Without one, the page's words were only read.
+            return (output["change_id"] as? String).map { RecordCard(kind: .change, id: $0, title: "") }
+        case "get_google_analytics_traffic_acquisition", "get_google_analytics_page_performance", "get_google_analytics_organic_overview":
+            return RecordCard(kind: .website, id: "", title: "")
+        default: return nil
+        }
+    }
+
+    /// What `show` put up. One thing gets its own card, however it was asked for.
+    private static func shown(_ input: [String: Any], _ output: [String: Any]) -> ChatCard? {
+        guard output["success"] as? Bool == true, let spec = output["card"] as? [String: Any] else { return nil }
+        let page = spec["kind"] as? String ?? input["kind"] as? String ?? "list"
+        let title = spec["title"] as? String ?? input["title"] as? String ?? ""
+        if let target = spec["target"] as? [String: Any], let id = target["id"] as? String {
+            let name = target["label"] as? String ?? title
+            switch (page, target["type"] as? String) {
+            case ("pipelines", "data_row"): return .record(RecordCard(kind: .deal, id: id, title: name))
+            case ("spreadsheets", "spreadsheet"): return .record(RecordCard(kind: .spreadsheet, id: id, title: name))
+            case ("sequences", "sequence"): return .record(RecordCard(kind: .outreach, id: id, title: name))
+            default: break
+            }
+        }
+        let record = spec["record"] as? [String: Any]
+        let kind: RecordKind? = switch page {
+        case "record": RecordKind(entity: record?["type"] as? String)
+        case "calendar": .meeting
+        case "mail": .email
+        // Without a place in it, that page lists the pipelines themselves.
+        case "pipelines": spec["target"] == nil ? nil : .deal
+        case "spreadsheets": .spreadsheet
+        case "sequences": spec["target"] == nil ? .outreach : nil
+        default: RecordKind(entity: spec["entity_type"] as? String ?? input["entity_type"] as? String)
+        }
+        let items = output["items"] as? [[String: Any]] ?? (output["item"] as? [String: Any]).map { [$0] } ?? []
+        let rows = items.enumerated().map { index, item in
+            ListCard.Row(id: item["id"] as? String ?? item["thread_id"] as? String ?? "\(index)", title: label(item), detail: detail(item), kind: kind, start: item["start"] as? String)
+        }
+        let count = output["count"] as? Int ?? rows.count
+        if let kind, kind != .email, count == 1, rows.count == 1 {
+            return .record(RecordCard(kind: kind, id: rows[0].id, title: rows[0].title, start: rows[0].start))
+        }
+        return .list(ListCard(title: title, rows: rows, count: count))
     }
 
     /// A conversation's messages, oldest first, with each changed draft in the place of the one it changed,
@@ -217,16 +373,7 @@ enum ChatPieces {
             // A saved chat keeps the ids and not the mail.
             if refs.isEmpty { refs = strings(output["draft_ids"]).map { DraftRef(id: $0) } }
             return refs.isEmpty ? nil : .drafts(refs)
-        case "show":
-            guard output["success"] as? Bool == true, let spec = output["card"] as? [String: Any] else { return nil }
-            let items = output["items"] as? [[String: Any]] ?? (output["item"] as? [String: Any]).map { [$0] } ?? []
-            let rows = items.enumerated().map { index, item in
-                ListCard.Row(id: item["id"] as? String ?? "\(index)", title: label(item), detail: detail(item))
-            }
-            return .list(ListCard(kind: spec["kind"] as? String ?? input["kind"] as? String ?? "list",
-                                  entity: spec["entity_type"] as? String ?? input["entity_type"] as? String,
-                                  title: spec["title"] as? String ?? input["title"] as? String ?? "",
-                                  rows: rows, count: output["count"] as? Int ?? rows.count))
+        case "show": return shown(input, output)
         default:
             // A held call. Never a connected app's own tool, whose result is that app's words.
             guard !name.hasPrefix("mcp__"), let id = output["approval_id"] as? String, UUID(uuidString: id) != nil,

@@ -138,6 +138,19 @@ enum DriveStore {
         }.value
     }
 
+    /// No route has one file with where it is kept, so its row is read as the person.
+    static func one(_ id: String) async throws -> DriveFile {
+        #if DEBUG
+        if PreviewServer.on { return try await AppAPI.call("GET", "/preview/files/\(id)") }
+        #endif
+        guard let workspace = AppAPI.workspace, UUID(uuidString: id) != nil else { throw EveHTTPError(status: 404, code: nil, message: "This file isn’t here any more.") }
+        let rows = try await SupabaseManager.shared.client.from("attachments")
+            .select("id,file_name,file_size_bytes,mime_type,storage_path,created_at,user_id,from_form")
+            .eq("id", value: id).eq("workspace_id", value: workspace.uuidString.lowercased()).limit(1).execute().data
+        guard let row = try AppAPI.decoder.decode([DriveFile].self, from: rows).first else { throw EveHTTPError(status: 404, code: nil, message: "This file isn’t here any more.") }
+        return row
+    }
+
     struct Paper { let pages: Int; let first: UIImage? }
 
     /// How long a PDF is, and its first page.

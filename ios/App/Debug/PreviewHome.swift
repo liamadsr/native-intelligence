@@ -107,6 +107,7 @@ extension iOSEveChatViewModel {
         if page == "PhChatFail" { lines = [(.user, [.text("What did we sell on Saturday?")])] }
         if page == "PhChatAsk" { lines = [(.user, [.text("Put the spring flowers on the website")])] }
         if ["PhBrowSmall", "PhBrowAway"].contains(page) { lines = [(.user, [.text("What does Hollis Farm charge for 400 stems?")]), (.assistant, [.text("I’m on their website now. You can watch.")])] }
+        if page.hasPrefix("PhCard") { lines = PreviewServer.cardLines(page) }
         setPreview(lines)
         setPreview(state: page)
         if page == "PhAfter", let last = messages.last {
@@ -117,7 +118,7 @@ extension iOSEveChatViewModel {
 
 extension AgentCall {
     func showPreview(_ page: String) {
-        guard page.hasPrefix("PhTalk") || page == "PhTodoTalk" || ["PhNoMic", "PhConnect", "PhReading"].contains(page) else { return }
+        guard page.hasPrefix("PhTalk") || page.hasPrefix("PhCardTalk") || page == "PhTodoTalk" || ["PhNoMic", "PhConnect", "PhReading"].contains(page) else { return }
         setPreview(phase: ["PhTalkMail", "PhConnect"].contains(page) ? .speaking : .listening, muted: page == "PhTalkMuted",
                    deaf: page == "PhNoMic" ? "I can’t hear you. The microphone is off for Native Intelligence. Turn it on in your iPhone’s settings, or type." : nil,
                    hearing: page == "PhTodoTalk" ? "And tell Marcus that Theo can take it at seven" : "")

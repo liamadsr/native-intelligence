@@ -13,6 +13,7 @@ extension PreviewServer {
                     project(made(203).uuidString.lowercased(), "Harbor Road repairs", "", "#0A7E3A", "folder", more: #","note_count":1,"progress":{"total_actions":4,"completed_actions":0,"canceled_actions":0}"#)]
         if value("-previewPage") == "PhProjectNew" { rows.append(project(empty, "Harbor Road window", "", "#087970", "folder")) }
         return [
+            Answer("GET", "/api/account/projects/\(easter)", #"{"project":\#(rows[0])}"#),
             Answer("GET", "/api/account/projects", #"{"projects":[\#(rows.joined(separator: ","))]}"#),
             Answer("GET", "/api/account/actions?project_id=\(easter)*", #"{"actions":[{"id":"\#(made(19).uuidString.lowercased())","title":"Write Amara’s quote","confirmation":"confirmed","status_category":"started"},{"id":"\#(made(21).uuidString.lowercased())","title":"Ask who picks up the vases on Monday","confirmation":"confirmed","status_category":"unstarted","assignee_name":"You","due_at":"\#(at(0, day: 2))","all_day":true}]}"#),
             Answer("GET", "/api/account/captures?project_id=\(easter)*", #"{"captures":[{"id":"\#(amaraID)","title":"Amara, Easter at the hotel","summary":"20 tables in yellow and white. Something small for the front desk.","started_at":"\#(at(7))","participants":[{"name":"Amara Reyes"}]},{"id":"\#(marketID)","title":"Flower market","summary":"Yellow ranunculus, $12 a bunch.","started_at":"\#(at(7, day: -3))","participants":[]}]}"#),

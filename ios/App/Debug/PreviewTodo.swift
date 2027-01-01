@@ -26,7 +26,7 @@ extension PreviewServer {
             Answer("GET", "/api/account/activity/marcus", #"{"item":{"id":"marcus","title":"Pick a time for Larkspur","status":"needs_input","created_at":"\#(at(7, 41))","agent_run_id":"r2","ai_team_member_id":"t0","needs":{"kind":"question","questions":[{"question":"Lena starts at 7:30, so 7 AM needs Theo. He’s free until 9.","options":[{"label":"Keep 8 AM"},{"label":"Ask Theo"}]}]}}}"#),
         ]
         let page = value("-previewPage") ?? ""
-        guard page.hasPrefix("PhTodo") || ["PhRibbon", "PhFace", "PhDay", "PhWorkMore", "PhCaps"].contains(page) || ["PhCap", "PhShare", "PhProject"].contains(where: page.hasPrefix) else { return answers }
+        guard page.hasPrefix("PhTodo") || page.hasPrefix("PhCard") || ["PhRibbon", "PhFace", "PhDay", "PhWorkMore", "PhCaps"].contains(page) || ["PhCap", "PhShare", "PhProject"].contains(where: page.hasPrefix) else { return answers }
         let clear = page == "PhTodoClear", bought = page == "PhRibbon" || page == "PhFace"
         let quote = #"{"id":"quote","workspace_id":"\#(space)","kind":"draft_email","title":"Send Nora the wedding quote","why":"\#(page == "PhTodoOpen" ? "Joseph wrote it from yesterday’s meeting." : "$4,800")","payload":{"email_to_name":"Nora Whitfield","draft_id":"d1","capture_id":"\#(made(101))","capture_title":"Nora, wedding flowers"},"created_at":"\#(at(8, 3))"}"#
         let victor = #"{"id":"victor","workspace_id":"\#(space)","kind":"question","title":"Answer Victor Hale","why":"12 tables on Friday","payload":{},"created_at":"\#(at(6))"}"#

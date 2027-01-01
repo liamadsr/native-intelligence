@@ -10,7 +10,7 @@ enum AgentCallTests {
     }
 
     static func main() {
-        sentences(); echo(); turnEnd(); meansSend(); money(); decide(); cards()
+        sentences(); echo(); turnEnd(); meansSend(); money(); decide(); cards(); cardWords()
         if failures > 0 { print("\(failures) failed"); exit(1) }
         print("agent call rules: all passed")
     }
@@ -112,6 +112,79 @@ enum AgentCallTests {
         let list = ChatPieces.from([["type": "tool-show", "state": "output-available", "output": ["success": true, "card": ["kind": "list", "title": "Due"], "count": 12, "items": [["id": "a", "title": "Ribbon"]]]]])
         if case .card(.list(let card)) = list.first { check(card.count == 12 && card.rows.first?.title == "Ribbon", "a list") } else { check(false, "a saved list card") }
         changes(draft)
+        records(draft)
+    }
+
+    static func cardWords() {
+        let plan = CardWords.opening("June 12, a barn. **No lilies.**\n\n## What we’re making\n\n- [ ] An arch, [white roses](https://x.example)\n- 14 tables\n- 5 bouquets")
+        check(plan.map(\.text) == ["June 12, a barn. No lilies.", "What we’re making", "An arch, white roses", "14 tables"], "the first lines, without their marks: \(plan)")
+        check(plan.map(\.isHeading) == [false, true, false, false], "which are headings")
+        check(CardWords.opening("| a | b |\n---\n```\ncode\n```\nWords") == [.init(text: "Words")], "no tables, lines or code")
+        check(CardWords.opening("One\n\n## Next").map(\.text) == ["One"], "no heading at the end")
+        check(CardWords.opening("snake_case stays").first?.text == "snake_case stays", "an underscore in a word is a letter")
+        check(CardWords.cameOfIt(4, done: 2) == "4 things, 2 are done" && CardWords.cameOfIt(3, done: 1) == "3 things, 1 is done" && CardWords.cameOfIt(2, done: 2) == "2 things, all done" && CardWords.cameOfIt(0, done: 0) == nil, "what came of it")
+        check(CardWords.inside(notes: 2, files: 1) == "2 notes and 1 file" && CardWords.inside(notes: 0, files: 2) == "2 files" && CardWords.inside(notes: 0, files: 0) == nil, "what is in it")
+        check(CardWords.names(["A", "B", "C", "D"]) == "A, B and 2 more", "many names")
+        let stages = ["New", "Asked", "Quote", "Yes", "Won"]
+        check(CardWords.steps(stages, at: "Quote").map(\.name) == ["Asked", "Quote", "Yes", "Won"] && CardWords.steps(stages, at: "Quote").map(\.reached) == [true, true, false, false], "the stages around it")
+        check(CardWords.steps(stages, at: "New").map(\.name) == ["New", "Asked", "Quote", "Yes"] && CardWords.steps(stages, at: "Won").last?.now == true && CardWords.steps(stages, at: "Lost").isEmpty, "at the ends, and off the board")
+        let now = Date()
+        check(CardWords.waited(since: now.addingTimeInterval(-60), now: now) == "1 minute" && CardWords.waited(since: now.addingTimeInterval(-12 * 3600), now: now) == "12 hours" && CardWords.waited(since: now.addingTimeInterval(-72 * 3600), now: now) == "3 days", "how long")
+        check(CardWords.tile("10 AM") == ("10", "AM") && CardWords.tile("14:30") == ("14:30", nil) && CardWords.tile(place: "27th") == ("27", "th"), "tiles")
+    }
+
+    static func records(_ draft: (String, String) -> [String: Any]) {
+        func show(_ card: [String: Any], _ items: [[String: Any]], count: Int? = nil) -> [String: Any] {
+            ["type": "tool-show", "state": "output-available", "output": ["success": true, "card": card, "count": count ?? items.count, "items": items] as [String: Any]]
+        }
+        func one(_ type: String, _ id: String, _ title: String) -> [String: Any] {
+            ["type": "tool-show", "state": "output-available", "output": ["success": true, "card": ["kind": "record", "title": title, "record": ["type": type, "id": id]], "item": ["id": id, "title": title]] as [String: Any]]
+        }
+        func look(_ tool: String, _ input: [String: Any], _ output: [String: Any] = [:]) -> [String: Any] {
+            ["type": "tool-" + tool, "state": "output-available", "input": input, "output": ["success": true].merging(output) { $1 }]
+        }
+        func record(_ parts: [[String: Any]], whole: Bool = true) -> RecordCard? {
+            ChatPieces.from(parts, whole: whole).compactMap { if case .card(.record(let card)) = $0 { card } else { nil } }.first
+        }
+        func list(_ parts: [[String: Any]]) -> ListCard? { ChatPieces.from(parts).compactMap { if case .card(.list(let card)) = $0 { card } else { nil } }.first }
+
+        for (type, kind) in [("contact", RecordKind.person), ("company", .company), ("action", .todo), ("capture", .recording), ("project", .project), ("document", .document)] {
+            check(record([one(type, "a", "One")]) == RecordCard(kind: kind, id: "a", title: "One"), "a \(type) gets its own card")
+        }
+        check(list([one("initiative", "a", "Grow")])?.rows.first?.kind == nil, "a kind with no card stays a plain line")
+        check(record([show(["kind": "pipelines", "title": "Deals", "target": ["type": "data_row", "id": "d", "label": "June"]], [["id": "d", "title": "June"]])])?.kind == .deal, "a deal opened on its board")
+        check(record([show(["kind": "spreadsheets", "title": "Sheets", "target": ["type": "spreadsheet", "id": "s", "label": "Prices"]], [["id": "s:0", "title": "Tab 1"], ["id": "s:1", "title": "Tab 2"]])]) == RecordCard(kind: .spreadsheet, id: "s", title: "Prices"), "a spreadsheet, not its tabs")
+        check(record([show(["kind": "sequences", "title": "Out", "target": ["type": "sequence", "id": "q", "label": "Restaurants"]], [["id": "1", "title": "Step 1"]])])?.id == "q", "outreach, not its first email")
+        check(list([show(["kind": "pipelines", "title": "Deals"], [["id": "p", "name": "Sales"], ["id": "r", "name": "Repairs"]])])?.kind == nil, "pipelines aren’t deals")
+        let meeting = record([show(["kind": "calendar", "title": "Today"], [["id": "e", "title": "Amara", "start": "2026-01-05T10:00:00Z", "end": "2026-01-05T11:00:00Z"]])])
+        check(meeting?.kind == .meeting && meeting?.start == "2026-01-05T10:00:00Z", "one meeting, with the day to look on")
+        check(record([show(["kind": "list", "entity_type": "action", "title": "Due"], [["id": "a", "title": "Ribbon"]])])?.kind == .todo, "a list of one is that one")
+        let many = list([show(["kind": "list", "entity_type": "action", "title": "Due"], [["id": "a", "title": "Ribbon"], ["id": "b", "title": "Van"]], count: 12)])
+        check(many?.kind == .todo && many?.count == 12 && many?.isMixed == false, "a list of to-dos")
+        check(record([show(["kind": "list", "entity_type": "action", "title": "Due"], [["id": "a", "title": "Ribbon"]], count: 3)]) == nil, "the first of three isn’t the only one")
+        check(list([show(["kind": "mail", "title": "Inbox"], [["thread_id": "t", "subject": "Invoice"]])])?.rows.first?.id == "t", "an email opens by its conversation")
+
+        let mixed = list([one("company", "c", "Harbor & Pine"), one("contact", "p", "Hannah Cole"), one("company", "c", "Harbor & Pine")])
+        check(mixed?.rows.count == 2 && mixed?.isMixed == true && mixed?.kind == nil, "different kinds share one card, nothing twice")
+        check(ChatPieces.from([one("company", "c", "A"), ["type": "text", "text": "And"], one("contact", "p", "B")]).count == 3, "apart when the agent spoke between them")
+
+        check(record([look("get_deal", ["deal_id": "D1"])]) == RecordCard(kind: .deal, id: "d1", title: ""), "a deal it looked up")
+        check(record([look("get_deal", ["deal_id": "d1"])], whole: false) == nil, "not while the answer is still coming")
+        check(record([look("get_deal", ["deal_id": "d1"]), look("get_deal", ["deal_id": "d1"])])?.id == "d1", "looked up twice is still one")
+        check(ChatPieces.from([look("get_deal", ["deal_id": "d1"]), look("get_deal", ["deal_id": "d2"])]).isEmpty, "several were only looked at")
+        check(ChatPieces.from([look("get_deal", ["deal_id": "d1"]), draft("m1", "Hi")]).count == 1, "nor on the way to an email")
+        check(ChatPieces.from([["type": "tool-get_deal", "state": "output-available", "input": ["deal_id": "d1"], "output": ["success": false]]]).isEmpty, "nothing when it wasn’t found")
+        check(record([look("get_rank_history", ["tracker_id": "t", "keyword_id": "k"])])?.parent == "t", "a search, with its tracker")
+        check(record([look("get_rank_history", ["tracker_id": "t"])]) == nil, "the totals aren’t one search")
+        check(record([look("list_attachments", [:], ["attachments": [["id": "f", "file_name": "Lease.pdf"]]])])?.title == "Lease.pdf", "the only file")
+        check(record([look("list_attachments", [:], ["attachments": [["id": "f"], ["id": "g"]]])]) == nil, "not the first of two")
+        check(record([look("list_bot_work", [:], ["bot": ["bot_id": "00000000-0000-4000-8000-0000000000a1", "name": "Website"]])])?.kind == .agent, "one agent")
+        check(record([look("list_bot_work", [:], ["bots": [["bot_id": "b"]]])]) == nil, "not the list of all of them")
+        check(record([look("change_website", [:], ["change_id": "c"])]) == RecordCard(kind: .change, id: "c", title: ""), "a change to the website")
+        check(record([look("change_website", ["page": "1"], ["text": "Hours"])]) == nil, "a page that was only read isn’t a change")
+        check(CardTalk.hints(for: many!) == ["Open Ribbon", "Start with Van"], "what can be said under several")
+        check(CardTalk.hints(for: ListCard(title: "", rows: [.init(id: "1", title: "Ruth Castellan", kind: .person), .init(id: "2", title: "Victor Hale", kind: .person)], count: 2)) == ["Open Ruth’s", "Start with Victor"], "people by their first names")
+        check(CardTalk.hints(for: ListCard(title: "", rows: [.init(id: "1", title: "Nora Whitfield", kind: .person), .init(id: "2", title: "Nora Bell", kind: .person)], count: 2)) == ["Open Nora Whitfield’s", "Start with Nora Bell"], "two with one first name, in full")
     }
 
     static func changes(_ draft: (String, String) -> [String: Any]) {

@@ -8,6 +8,8 @@ struct TodoLine: View {
     var checked = false
     var tick: (() -> Void)?
     var open: (() -> Void)?
+    /// The line under it.
+    var line = true
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -34,7 +36,7 @@ struct TodoLine: View {
             .buttonStyle(.niPress)
             .disabled(open == nil)
         }
-        .overlay(alignment: .bottom) { NI.line.frame(height: 1) }
+        .overlay(alignment: .bottom) { if line { NI.line.frame(height: 1) } }
     }
 }
 

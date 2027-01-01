@@ -391,7 +391,7 @@ final class iOSEveChatViewModel: ObservableObject {
 
     private func apply(_ turn: EveTurnProjection) {
         streamingContent = turn.text
-        settleDrafts(with: ChatPieces.from(turn.parts))
+        settleDrafts(with: ChatPieces.from(turn.parts, whole: false))
         inputRequests = turn.requests
         streamingToolCalls = turn.tools.map { tool in
             let id = toolIDs[tool.id] ?? UUID()

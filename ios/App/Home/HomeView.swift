@@ -79,6 +79,15 @@ struct Conversation: View {
         return chat.messages.firstIndex { Calendar.current.isDateInToday($0.timestamp) } ?? chat.messages.count
     }
 
+    /// The design's pages of cards start with the question.
+    private var onlyCards: Bool {
+        #if DEBUG
+        PreviewServer.value("-previewPage")?.hasPrefix("PhCard") == true
+        #else
+        false
+        #endif
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -86,7 +95,7 @@ struct Conversation: View {
                     if chat.isLoadingThread, chat.messages.isEmpty { if today { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12) } else { ChatOpening() } }
                     lines(Array(chat.messages[..<split]))
                     if today {
-                        if first.isOn { AgentWords { Text(first.spoke ? first.spokenHello : first.typedHello).ni(.body) } } else if empty.isEmpty, chat.messages.isEmpty { EmptySpace() } else { TodayStart() }
+                        if first.isOn { AgentWords { Text(first.spoke ? first.spokenHello : first.typedHello).ni(.body) } } else if empty.isEmpty, chat.messages.isEmpty { EmptySpace() } else if !onlyCards { TodayStart() }
                     }
                     lines(Array(chat.messages[split...]))
                     tail
@@ -288,6 +297,11 @@ private struct CallHints: View {
             return (byVoice ? ["Send it"] : []) + ["Read it to me", "Shorter"]
         }
         if !chat.inputRequests.isEmpty { return Array(chat.inputRequests[0].choices.prefix(3)) }
+        // The card on the screen: what the last answer put up.
+        if let last = chat.messages.last, last.role == .assistant, let card = chat.pieces[last.id]?.reversed().lazy.compactMap({ if case .card(let card) = $0 { card } else { nil } }).first {
+            let about: [String] = switch card { case .record(let one): CardTalk.hints(for: one); case .list(let list): CardTalk.hints(for: list); default: [] }
+            if !about.isEmpty { return about }
+        }
         return needs.count > 0 ? ["What needs me?", "Take a note"] : ["What’s today?", "Take a note"]
     }
 

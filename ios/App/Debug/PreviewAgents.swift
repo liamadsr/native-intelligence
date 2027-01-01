@@ -7,7 +7,7 @@ extension PreviewServer {
 
     /// Home has its own list of agents, so this one stands only on these pages.
     static let agents: [Answer] = {
-        guard let page = value("-previewPage"), agentsPages[page] != nil || settingsPages[page] != nil else { return [] }
+        guard let page = value("-previewPage"), agentsPages[page] != nil || settingsPages[page] != nil || page.hasPrefix("PhCard") else { return [] }
         let space = workspace.uuidString.lowercased()
         func seat(_ id: String, _ name: String, _ rest: String) -> String { #"{"id":"\#(id)","workspace_id":"\#(space)","name":"\#(name)",\#(rest)}"# }
         let joseph = seat(t0, "Assistant", #""is_system":true,"system_key":"assistant","fronts_only":false,"fronts":[],"reachable":true"#)

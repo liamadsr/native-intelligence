@@ -1,5 +1,4 @@
 import QuickLook
-import Supabase
 import SwiftUI
 
 /// A file: a picture as it is, a PDF by its first page, anything else by its name. It opens in full on a press.
@@ -61,7 +60,7 @@ struct FilePage: View {
 
     private func load() async {
         do {
-            let found = try await find()
+            let found = try await DriveStore.one(id)
             file = found
             problem = nil
             await fetch(found)
@@ -69,19 +68,6 @@ struct FilePage: View {
             problem = AppAPI.words(error)
             if file != nil, !(error is CancellationError) { Toasts.shared.show(AppAPI.words(error)) }
         }
-    }
-
-    /// No route has one file with where it is kept, so its row is read as the person.
-    private func find() async throws -> DriveFile {
-        #if DEBUG
-        if PreviewServer.on { return try await AppAPI.call("GET", "/preview/files/\(id)") }
-        #endif
-        guard let workspace = AppAPI.workspace, UUID(uuidString: id) != nil else { throw EveHTTPError(status: 404, code: nil, message: "This file isn’t here any more.") }
-        let rows = try await SupabaseManager.shared.client.from("attachments")
-            .select("id,file_name,file_size_bytes,mime_type,storage_path,created_at,user_id,from_form")
-            .eq("id", value: id).eq("workspace_id", value: workspace.uuidString.lowercased()).limit(1).execute().data
-        guard let row = try AppAPI.decoder.decode([DriveFile].self, from: rows).first else { throw EveHTTPError(status: 404, code: nil, message: "This file isn’t here any more.") }
-        return row
     }
 
     private func fetch(_ file: DriveFile) async {

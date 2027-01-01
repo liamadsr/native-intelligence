@@ -33,9 +33,9 @@ struct CapturePage: View {
 
         var done: Bool { statusCategory == "completed" }
     }
-    private struct CameAnswer: Decodable { let actions: [Came] }
+    struct CameAnswer: Decodable { let actions: [Came] }
     struct Decided: Decodable, Identifiable { let id: String; let content: String?; let confirmation: String? }
-    private struct DecidedAnswer: Decodable { let decisions: [Decided] }
+    struct DecidedAnswer: Decodable { let decisions: [Decided] }
 
     var body: some View {
         NIPage("", ask: ask, refresh: load) {

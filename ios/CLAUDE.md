@@ -47,9 +47,10 @@ a new feature there before building it: the links and the rule are in "One desig
   bottom bar), `App/Home` (the conversation), `App/Voice` (calls with the agent, sending) and
   `App/Areas/<part>` (each part's screens and its own list of pages). Colors, type, icons and shared
   pieces are in `App/Design`: use them, not system colors or fonts.
-- There are two bottom bars, and one line picks the app's: `chosen` in `App/Shell/NIBar.swift`. `.agent` is
-  Home, Team chat and the agent, with the date on top of Home; `.lists` is Home, To do and Made for you, with
-  the agent on top of Home. The owner hasn't picked yet, so keep both working.
+- The bottom bar is Home, Team chat, the agent and record (approved December 31, 2026). An earlier one, with To do and
+  Made for you, is still in the code: `chosen` in `App/Shell/NIBar.swift` picks.
+- A card in the chat: `Core/Models/AgentCall/ChatCard.swift` decides which ones an answer brings, `App/Home/RecordReader.swift`
+  reads one record into a `CardFace`, `App/Home/RecordCards.swift` draws it. A fact the server doesn't have is left out.
 - Screens read and write through `AppAPI` (the website's own routes). "Send it" said out loud sends only
   what `SendByVoice` allows; everything else waits for a press.
 

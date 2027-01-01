@@ -171,6 +171,7 @@ struct ChatCardView: View {
         case .email(let draft): EmailCardView(original: draft)
         case .drafts(let refs): WaitingDraftsCard(refs: refs, words: words)
         case .list(let list): ListCardView(list: list)
+        case .record(let record): RecordCardView(record: record)
         case .approval(let id, let message): ApprovalCardView(id: id, message: message)
         }
     }
@@ -205,53 +206,6 @@ struct DraftEditor: View {
         .foregroundStyle(NI.foreground)
         .presentationBackground(NI.background)
         .presentationCornerRadius(32)
-    }
-}
-
-/// A list the agent put up: its first rows, each to its own page where the phone has one.
-struct ListCardView: View {
-    let list: ListCard
-
-    var body: some View {
-        NICardFrame {
-            NICardHead(section: section, text: list.count > list.rows.count ? "\(list.title) · \(list.count)" : list.title)
-            if list.rows.isEmpty { Text("Nothing here.").ni(.sub).foregroundStyle(NI.quiet) }
-            ForEach(Array(list.rows.prefix(6).enumerated()), id: \.element.id) { index, row in
-                let last = index == min(list.rows.count, 6) - 1
-                if let route = route(row) {
-                    Button { AppRouter.shared.open(route) } label: {
-                        NIRow(title: row.title, detail: row.detail.map(Text.init), minHeight: 56, line: !last, trail: { NIChevron() })
-                    }
-                    .buttonStyle(.niPress)
-                } else {
-                    NIRow(title: row.title, detail: row.detail.map(Text.init), minHeight: 56, line: !last)
-                }
-            }
-            if list.count > 6 { Text("And \(list.count - 6) more.").ni(.small).foregroundStyle(NI.quiet).padding(.top, 8) }
-        }
-    }
-
-    private var section: NISection {
-        switch (list.kind, list.entity) {
-        case ("calendar", _): .calendar
-        case ("mail", _): .mail
-        case (_, "contact"), (_, "company"), (_, "deal"): .contacts
-        case (_, "document"): .drive
-        default: .tasks
-        }
-    }
-
-    private func route(_ row: ListCard.Row) -> AppRoute? {
-        if list.kind == "mail" { return .mail(.thread(id: row.id, account: nil)) }
-        switch list.entity {
-        case "action": return UUID(uuidString: row.id).map { .todo(.action(id: $0)) }
-        case "capture": return UUID(uuidString: row.id).map { .captures(.capture(id: $0)) }
-        case "contact": return .people(.person(id: row.id))
-        case "company": return .people(.company(id: row.id))
-        case "deal": return .deals(.deal(id: row.id))
-        case "document": return .drive(.document(id: row.id))
-        default: return nil
-        }
     }
 }
 

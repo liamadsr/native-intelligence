@@ -136,7 +136,7 @@ struct CalendarEventPage: View {
     }
 
     /// Google writes descriptions as HTML.
-    private static func words(_ text: String) -> String {
+    static func words(_ text: String) -> String {
         text.range(of: #"<[a-zA-Z/][^>]*>|&[a-z]+;"#, options: .regularExpression) != nil ? MailRules.plain(text) : text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

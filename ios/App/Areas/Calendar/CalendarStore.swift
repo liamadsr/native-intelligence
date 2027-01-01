@@ -126,7 +126,12 @@ final class CalendarStore: ObservableObject {
     }
 
     private func read(_ month: Date) async {
-        guard reading.insert(month).inserted, let end = Calendar.current.date(byAdding: .month, value: 1, to: month) else { return }
+        guard let end = Calendar.current.date(byAdding: .month, value: 1, to: month) else { return }
+        // Someone else is reading it: what they get is the answer here too, unless they gave up.
+        while !reading.insert(month).inserted {
+            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            if !reading.contains(month), months[month] != nil || problem != nil { return }
+        }
         struct Answer: Decodable { let events: [CalendarEvent]? }
         let from = space, asked = round
         defer { if from == space, asked == round { reading.remove(month) } }

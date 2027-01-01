@@ -310,6 +310,17 @@ enum GrowAPI {
         return found.rows ?? []
     }
 
+    /// One of the words of a tracker, which can have hundreds.
+    static func word(_ id: String, in tracker: String) async throws -> RankWord? {
+        for start in stride(from: 0, to: 1000, by: 50) {
+            let found: Words = try await AppAPI.call("GET", "/api/account/seo/rank/trackers/\(AppAPI.segment(tracker))/keywords", query: ["offset": "\(start)", "limit": "50"])
+            let rows = found.rows ?? []
+            if let word = rows.first(where: { $0.id.lowercased() == id.lowercased() }) { return word }
+            if rows.count < 50 { return nil }
+        }
+        return nil
+    }
+
     static func issues(_ audit: String) async throws -> [SiteIssue] {
         let found: Check = try await AppAPI.call("GET", "/api/account/seo/audits/\(AppAPI.segment(audit))")
         return found.issues ?? []

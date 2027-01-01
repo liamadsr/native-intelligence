@@ -276,7 +276,7 @@ enum TeamChatFixture {
         let channel = AppRoute.team(.channel(id: deliveries, focus: nil))
         let search = AppRoute.team(.search(TeamChatNarrow()))
         let photo = TeamChatAttachment(path: "a/b/c.jpg", name: "Van shelf.jpg", size: 200_000, type: "image/jpeg", width: 1600, height: 1860)
-        var all: [String: [AppRoute]] = ["PhTeam": [.team(.list)], "PhNewMsg": [.team(.list), .team(.new)], "PhNewChan": [.team(.list)], "PhTeamNone": [.team(.list)],
+        var all: [String: [AppRoute]] = ["PhTeam": NIBar.used == .agent ? [] : [.team(.list)], "PhNewMsg": [.team(.list), .team(.new)], "PhNewChan": [.team(.list)], "PhTeamNone": [.team(.list)],
             "PhUnread": [.team(.unread)], "PhThreads": [.team(.threads)], "PhDmTheo": [.team(.channel(id: toTheo, focus: nil))], "PhDmMe": [.team(.channel(id: toMe, focus: nil))],
             "PhChanInfo": [channel, .team(.about(channelId: deliveries))], "PhChanEdit": [channel, .team(.about(channelId: deliveries))], "PhBell": [channel, .team(.about(channelId: deliveries))],
             "PhChanFiles": [.team(.files(channelId: deliveries))], "PhMate": [.team(.person(memberId: theo))], "PhTeamPhoto": [.team(.file(photo, line: "Theo sent it on Monday"))],

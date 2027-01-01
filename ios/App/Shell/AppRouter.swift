@@ -84,6 +84,7 @@ final class AppRouter: ObservableObject {
         WaitingDrafts.shared.forget()
         DraftFacts.shared.forget()
         CalendarStore.shared.forget()
+        CardReader.forget()
         // A page standing in the bar would keep what it read in the last space.
         place = .home
         if signedOut {
