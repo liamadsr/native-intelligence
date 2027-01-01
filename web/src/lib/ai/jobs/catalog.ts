@@ -892,6 +892,7 @@ export const UTILITY_KIND_JOB: Record<UtilityKind, JobKey> = {
   mail_summary: 'drafts',
   // A website form's first entry: which question is which.
   form_questions: 'drafts',
+  site_chat_reply: 'drafts',
 }
 
 /**

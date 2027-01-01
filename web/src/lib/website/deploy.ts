@@ -31,7 +31,7 @@ import { randomBytes } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { hashIntakeKey } from '@/lib/customers/intake-key'
 import { hashFormKey } from '@/lib/forms/store'
-import { disconnectForms, formOnline, TAKE_OFF } from '@/lib/website-forms/code'
+import { disconnectForms, formOnline, isTakeAllOff } from '@/lib/website-forms/code'
 import { FORM_LINK_RE, hashCode } from '@/lib/website-forms/link'
 import { storedGithubToken } from '@/lib/oauth/github-token'
 import { inngest } from '@/lib/inngest/client'
@@ -197,7 +197,7 @@ async function finishLive(svc: Svc, change: WebsiteChange, site: WebsiteSite, ch
     } else {
       text = checkFailedText(check)
     }
-  } else if (change.request === TAKE_OFF) {
+  } else if (isTakeAllOff(change.request)) {
     await disconnectForms(svc, change.workspaceId).catch((err) => console.error('[website] its forms were not taken off:', err instanceof Error ? err.message : err))
     await updateSite(svc, change.workspaceId, site.id, { state: 'disconnected' }).catch((err) => console.error('[website] not disconnected:', err instanceof Error ? err.message : err))
     text = 'Your website is disconnected. What I added to it is off, and the leads you have stay.'

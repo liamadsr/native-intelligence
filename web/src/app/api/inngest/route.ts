@@ -92,6 +92,7 @@ import { sequenceStepSend } from '@/lib/inngest/sequence-functions'
 import { campaignRollingPass, reviewRequestOnJob } from '@/lib/inngest/outreach-functions'
 import { dailyJobsPass, dailyJobsSend } from '@/lib/inngest/daily-jobs'
 import { customerRemindersPass, customerRemindersSend } from '@/lib/inngest/customer-reminders'
+import { siteChatWaiting } from '@/lib/inngest/site-chat-functions'
 import { timeOffersSweep } from '@/lib/inngest/time-offers'
 import { emailScheduledSend } from '@/lib/inngest/email-scheduled-send'
 import { prospectingRunExecute } from '@/lib/inngest/prospecting-functions'
@@ -133,6 +134,7 @@ export const { GET, POST, PUT } = serve({
     emailWriteFollowUp,
     emailHoldExpiry,
     websiteFormEntry,
+    siteChatWaiting,
     leadMailArrived,
     leadArrived, leadWriteReply,
     attachmentIndex,

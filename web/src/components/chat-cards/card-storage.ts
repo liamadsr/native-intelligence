@@ -92,6 +92,7 @@ export function seedCardState(seed: OpenCardSeed): StoredCardState {
   if (seed.trail) out.trail = seed.trail
   if (seed.editing !== undefined) out.editing = seed.editing
   if (seed.editingRun) out.editingRun = seed.editingRun
+  if (seed.tab) out.tab = seed.tab
   if (seed.tasksPlace) out.tasksPlace = seed.tasksPlace
   return out
 }
