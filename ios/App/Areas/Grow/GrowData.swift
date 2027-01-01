@@ -38,6 +38,7 @@ struct KeptSite: Decodable {
         let at: String?
         let title: String?
         let undo: Bool?
+        var date: Date? { AppAPI.date(at) }
     }
 
     var sent: Int { (forms ?? []).compactMap(\.thisMonth).reduce(older?.thisMonth ?? 0, +) }

@@ -7,6 +7,8 @@ enum TodoRoute: Hashable {
     case action(id: UUID)
     /// Something an agent is on, or has finished.
     case work(id: String)
+    /// Everything that came in.
+    case incoming
     /// What is done.
     case done
 }
@@ -19,6 +21,7 @@ struct TodoPages: View {
         case .needs(let id): NeedsPage(id: id)
         case .action(let id): MinePage(id: id)
         case .work(let id): WorkPage(id: id)
+        case .incoming: IncomingPage()
         case .done: DonePage()
         }
     }

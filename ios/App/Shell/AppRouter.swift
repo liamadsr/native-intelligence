@@ -30,7 +30,7 @@ enum AppRoute: Hashable {
 final class AppRouter: ObservableObject {
     static let shared = AppRouter()
 
-    enum Place: Hashable { case home, todo, captures }
+    enum Place: Hashable { case home, todo, made }
 
     /// What can cover the whole app. One at a time: a new one takes the old one's place, so a press
     /// of the Action Button is never lost behind something that is already up.
@@ -63,6 +63,8 @@ final class AppRouter: ObservableObject {
         AskDrafts.shared.offered = nil
         path = []
         NeedsYou.shared.forget()
+        Incoming.shared.forget(signedOut: signedOut)
+        MadeStore.shared.forget()
         if signedOut {
             Outbox.shared.forget()
             AgentThreads.forget()

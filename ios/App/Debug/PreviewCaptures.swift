@@ -51,7 +51,7 @@ extension PreviewServer {
             if page == "PhRecAll" { RecordingWork.shared.preview(added: [.init(id: UUID(), name: "Photo", isPhoto: true, at: 560)]) }
         }
         let nora: [AppRoute] = [.captures(.capture(id: noraID))]
-        var pages: [String: [AppRoute]] = ["PhCaps": [], "PhCap": nora, "PhShare": nora, "PhCapMore": nora,
+        var pages: [String: [AppRoute]] = ["PhCaps": [.captures(.list)], "PhCap": nora, "PhShare": nora, "PhCapMore": nora,
                                            "PhCapWords": [.captures(.said(id: noraID, quote: "I’ll order both ribbons so you can see them."))],
                                            "PhCapWriting": [.captures(.capture(id: amaraID))], "PhCapOffline": [.captures(.capture(id: amaraID))],
                                            "PhCapBroken": [.captures(.capture(id: marketID))], "PhCapOther": [.captures(.capture(id: marketID))], "PhCapNoNotes": [.captures(.capture(id: millID))]]

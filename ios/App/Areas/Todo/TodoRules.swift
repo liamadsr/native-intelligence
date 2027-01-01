@@ -41,6 +41,17 @@ enum TodoRules {
         }
     }
 
+    /// Beside a row: "Today", "Yesterday", "Sunday", "Dec 29".
+    static func past(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        switch days {
+        case ...0: return "Today"
+        case 1: return "Yesterday"
+        case 2...6: return weekday(date, calendar: calendar)
+        default: return short(date, now: now, calendar: calendar)
+        }
+    }
+
     static func weekday(_ date: Date, calendar: Calendar = .current) -> String {
         var style = Date.FormatStyle.dateTime.weekday(.wide)
         style.timeZone = calendar.timeZone

@@ -16,6 +16,7 @@ struct iOSChatHistoryItem: Identifiable {
     let title: String?
     let preview: String?
     let legacy: Bool
+    var at: Date?
 }
 
 /// Native presentation of the web's conversations and teammate threads.
@@ -410,13 +411,13 @@ final class iOSEveChatViewModel: ObservableObject {
         let stamp = generation
         do {
             let data = try await SupabaseManager.shared.client.from("chat_conversations")
-                .select("id,title").eq("user_id", value: owner.uuidString.lowercased())
+                .select("id,title,updated_at").eq("user_id", value: owner.uuidString.lowercased())
                 .eq("workspace_id", value: workspace.uuidString.lowercased()).is("ai_team_member_id", value: nil)
                 .order("updated_at", ascending: false).limit(100).execute().data
             let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
             var history = rows.compactMap { row -> iOSChatHistoryItem? in
                 guard let id = (row["id"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
-                return iOSChatHistoryItem(id: id, title: row["title"] as? String, preview: nil, legacy: false)
+                return iOSChatHistoryItem(id: id, title: row["title"] as? String, preview: nil, legacy: false, at: AppAPI.date(row["updated_at"] as? String))
             }
             // Keep old native chats accessible. They are primed into a fresh Eve
             // session on first continuation; the original rows remain intact.
@@ -425,7 +426,7 @@ final class iOSEveChatViewModel: ObservableObject {
             let old: [AgentThread] = (try? await SupabaseManager.shared.client.from("agent_threads").select()
                 .eq("user_id", value: owner.uuidString.lowercased())
                 .eq("entity_type", value: "general").order("last_message_at", ascending: false).limit(100).execute().value) ?? []
-            history += old.map { iOSChatHistoryItem(id: $0.id, title: $0.title, preview: $0.preview, legacy: true) }
+            history += old.map { iOSChatHistoryItem(id: $0.id, title: $0.title, preview: $0.preview, legacy: true, at: $0.lastMessageAt ?? $0.updatedAt) }
             if generation == stamp { chatSessions = history }
         } catch { if generation == stamp { lastError = "Couldn’t load chat history. \(error.localizedDescription)" } }
     }
@@ -550,6 +551,9 @@ final class iOSEveChatViewModel: ObservableObject {
 extension iOSEveChatViewModel {
     func setPreview(state page: String) {
         isLoadingThread = page == "PhChatLoading"
+        chatSessions = [("Valentine’s week, day by day", -1), ("The spring page", -1), ("Valentine’s Day ordering", -3), ("Is the website doing anything?", -8)].map {
+            iOSChatHistoryItem(id: UUID(), title: $0, preview: nil, legacy: false, at: Date().addingTimeInterval(Double($1) * 86_400))
+        }
         if page == "PhChatFail" { lastError = "The connection dropped on the way." }
         if page == "PhChatAsk", let request = EveInputRequest(["requestId": "r1", "prompt": "Which one?", "action": ["toolName": "ask_user", "input": ["questions": [[
             "question": "Both pages are ready to change. Which one should go first?",

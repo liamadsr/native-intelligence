@@ -32,8 +32,8 @@ enum PreviewServer {
         return arguments[at + 1]
     }
 
-    static let answers: [Answer] = home + todo + captures + mail + calendar + leads + people + deals + drive + grow + agents + reviews + settings
-    static let pages: [String: [AppRoute]] = [homePages, todoPages, capturesPages, mailPages, calendarPages, leadsPages, peoplePages, dealsPages,
+    static let answers: [Answer] = home + todo + incoming + made + captures + mail + calendar + leads + people + deals + drive + grow + agents + reviews + settings
+    static let pages: [String: [AppRoute]] = [homePages, todoPages, madePages, capturesPages, mailPages, calendarPages, leadsPages, peoplePages, dealsPages,
                                               drivePages, growPages, agentsPages, reviewsPages, settingsPages].reduce(into: [:]) { $0.merge($1) { a, _ in a } }
 
     /// The more exact path wins; a query is matched when the answer names one.
@@ -80,7 +80,8 @@ struct AppPreview: View {
             if ["PhRecAround", "PhSpacesRec"].contains(page) { iOSRecordingService.shared.setPreview(seconds: 768) }
             if page == "PhChatMeeting" { ChatTray.shared.add(meeting: UUID(), title: "Nora, wedding flowers") }
             if page == "PhCamera" { AppRouter.shared.cover = .camera }
-            if ["PhTodo", "PhCaps"].contains(page) { AppRouter.shared.place = page == "PhTodo" ? .todo : .captures }
+            if page == "PhTodo" || page.hasPrefix("PhInc") { AppRouter.shared.place = .todo }
+            if page.hasPrefix("PhMade") { AppRouter.shared.place = .made }
             if page == "PhRecord" { AppRouter.shared.cover = .recording }
             ChatSessionStore.shared.general.showPreview(page)
             AgentCall.shared.showPreview(page)

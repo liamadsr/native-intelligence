@@ -15,7 +15,7 @@ struct AppShell: View {
                 switch router.place {
                 case .home: HomeView()
                 case .todo: TodoHome()
-                case .captures: CapturesHome()
+                case .made: MadeHome()
                 }
             }
             .toolbar(.hidden, for: .navigationBar)

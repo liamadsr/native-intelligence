@@ -31,6 +31,16 @@ struct MenuPage: View {
                     row("Calendar", .calendar) { .calendar(.day(nil)) }
                     row("Team chat", .teamChat, count: team.channels.reduce(0) { $0 + $1.unread }) { .team(.list) }
                     row("Drive", .drive) { .drive(.list) }
+                    row("Captures", icon: "audio-lines", NI.Ink.indigo) { .captures(.list) }
+                    if !recent.isEmpty {
+                        NIListHead("Recent chats")
+                        ForEach(recent) { item in
+                            Button { router.open(.earlierChat(id: item.id, title: name(item))) } label: {
+                                NIRow(title: name(item), minHeight: 48, line: false, trail: { if let at = item.at { Text(TodoRules.past(at)).lineLimit(1) } }).padding(.horizontal, 6)
+                            }
+                            .buttonStyle(.niPress)
+                        }
+                    }
                     if has("crm") {
                         NIListHead("Customers")
                         row("Leads", icon: "phone-incoming", NI.Ink.amber) { .leads(.list) }
@@ -46,13 +56,6 @@ struct MenuPage: View {
                     row("Projects", icon: "folder-kanban", NI.Ink.amber) { .projects(.list) }
                     row("Agents", .agents) { .agents(.list) }
                     row("Reviews", .reviews) { .reviews(.list) }
-                    if !earlier.isEmpty {
-                        NIListHead("Earlier chats")
-                        ForEach(earlier) { item in
-                            Button { router.open(.earlierChat(id: item.id, title: name(item))) } label: { NIRow(title: name(item)) }
-                                .buttonStyle(.niPress)
-                        }
-                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
@@ -88,7 +91,7 @@ struct MenuPage: View {
 
     private func has(_ feature: String?) -> Bool { feature == nil || features == nil || features!.contains(feature!) }
 
-    private var earlier: [iOSChatHistoryItem] { Array(chat.chatSessions.filter { $0.id != chat.currentSessionId }.prefix(12)) }
+    private var recent: [iOSChatHistoryItem] { Array(chat.chatSessions.filter { $0.id != chat.currentSessionId }.prefix(8)) }
     private func name(_ item: iOSChatHistoryItem) -> String { [item.title, item.preview].compactMap { $0 }.first { !$0.isEmpty } ?? "A chat" }
 
     @ViewBuilder

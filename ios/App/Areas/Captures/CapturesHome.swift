@@ -16,7 +16,7 @@ struct CapturesHome: View {
     }
 
     var body: some View {
-        NIPage("Captures", leading: .menu, ask: NIAsk(placeholder: "Ask what was said", context: "The person is on their captures (recorded meetings and thoughts)."), tabs: true,
+        NIPage("Captures", ask: NIAsk(placeholder: "Ask what was said", context: "The person is on their captures (recorded meetings and thoughts)."),
                refresh: { await store.refresh() }) {
             NIRoundButton(icon: searching ? "x" : "search", label: searching ? "Stop searching" : "Search what was said") {
                 searching.toggle()

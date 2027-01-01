@@ -5,6 +5,7 @@ struct TodoHome: View {
     @ObservedObject private var needs = NeedsYou.shared
     @ObservedObject private var todos = MyTodos.shared
     @ObservedObject private var projects = ProjectStore.shared
+    @ObservedObject private var incoming = Incoming.shared
     @ObservedObject private var call = AgentCall.shared
 
     @State private var show = TodoRules.Show.everything
@@ -30,6 +31,7 @@ struct TodoHome: View {
             }.map(\.element)
         }
     }
+    private var came: [IncomingItem] { incoming.items(needs: needs) }
     private var ready: Bool { needs.loaded && todos.loaded }
     /// Agents at work, a heading for each.
     private var byAgent: [(name: String, jobs: [NeedsYou.WorkRow])] {
@@ -47,7 +49,7 @@ struct TodoHome: View {
                     Button("Show everything") { show = .everything }.buttonStyle(.niSmall(.plain))
                 }
             }
-            if ready, show == .everything, needs.items.isEmpty, mine.isEmpty { everything } else { lists }
+            if ready, show == .everything, needs.items.isEmpty, mine.isEmpty, came.isEmpty { everything } else { lists }
         }
         .sheet(isPresented: $choosing) {
             NISheet {
@@ -81,7 +83,8 @@ struct TodoHome: View {
         async let cards: Void = needs.refresh()
         async let list: Void = todos.refresh()
         async let names: Void = projects.refresh()
-        _ = await (cards, list, names)
+        async let came: Void = incoming.load()
+        _ = await (cards, list, names, came)
     }
 
     // MARK: - The lists
@@ -101,6 +104,10 @@ struct TodoHome: View {
         if let problem = needs.problem, !needs.loaded { NILoadFailed(message: problem) { Task { await refresh() } } }
         else if let problem = todos.problem, !todos.loaded { NILoadFailed(message: problem) { Task { await refresh() } } }
         else if !ready { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
+        if show == .everything, !came.isEmpty {
+            NIListHead("Incoming", count: came.count, actionLabel: "See all") { AppRouter.shared.open(.todo(.incoming)) }
+            ForEach(came.prefix(3)) { IncomingRow(item: $0) }
+        }
         if show == .everything || show == .important { jobs }
         if todos.loaded {
             NIListHead("Yours", count: mine.count, actionLabel: "Add") { AskDrafts.shared.offered = "" }
@@ -155,7 +162,7 @@ struct TodoHome: View {
 
     /// Starts a talk about them, in the conversation.
     private func together() {
-        let list = needs.items.map { "\($0.title) (\($0.source == .card ? "card" : "work item") \($0.id))" }.joined(separator: "; ")
+        let list = needs.items.map { "\($0.title) (\($0.source.called) \($0.draftRow ?? $0.id))" }.joined(separator: "; ")
         let about = "Going through what needs the person, one at a time: \(list)"
         AgentCall.shared.start(about: about)
         guard AgentCall.shared.isOn else { return }

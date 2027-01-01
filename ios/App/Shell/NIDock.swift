@@ -315,7 +315,7 @@ struct NITabBar: View {
             HStack(spacing: 0) {
                 place(.home, "message-circle", "Home")
                 place(.todo, "list-checks", "To do", count: needs.count)
-                place(.captures, "audio-lines", "Captures")
+                place(.made, "files", "Made for you")
             }
             .padding(4)
             .frame(height: 60)

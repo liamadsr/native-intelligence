@@ -36,11 +36,15 @@ struct DriveDocument: Decodable, Identifiable, Equatable {
     let id: String
     let title: String?
     let content: String?
+    /// Its first words, in lists.
+    let contentPreview: String?
     let revision: Int?
     let createdByName: String?
     let createdAt: String?
     let updatedAt: String?
     let canEdit: Bool?
+
+    var words: String { contentPreview ?? content ?? "" }
 }
 
 struct DriveSheet: Decodable, Identifiable, Equatable {

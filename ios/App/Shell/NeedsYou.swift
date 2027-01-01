@@ -3,7 +3,13 @@ import SwiftUI
 
 /// Something that waits for the person: a card their agent put up, or a job that stopped to ask.
 struct NeedItem: Identifiable, Equatable, Codable {
-    enum Source: String, Codable { case card, work }
+    enum Source: String, Codable {
+        case card, work
+        /// An email draft that waits on its own, with no card about it.
+        case draft
+        /// As the agent's own lists call it.
+        var called: String { switch self { case .card: "attention card"; case .work: "work item"; case .draft: "waiting draft" } }
+    }
     let id: String
     let source: Source
     /// question, approval, draft_email, action_card, work_proposal; for a job, what it needs.
@@ -14,6 +20,11 @@ struct NeedItem: Identifiable, Equatable, Codable {
     let actionID: String?
     let draftID: String?
     let to: String?
+    /// The email it answers: the mailbox's own id for the thread.
+    var threadID: String?
+
+    /// The website's row of a draft that waits on its own.
+    var draftRow: String? { source == .draft ? draftID : nil }
 
     /// In blue, before the detail.
     var status: String {
@@ -76,7 +87,7 @@ final class NeedsYou: ObservableObject {
 
     func keep(_ item: NeedItem, draft: String) {
         guard let person, let space = AppAPI.workspace else { return }
-        let kept = NeedItem(id: item.id, source: item.source, kind: item.kind, title: item.title, detail: item.detail, at: item.at, actionID: item.actionID, draftID: draft, to: item.to)
+        let kept = NeedItem(id: item.id, source: item.source, kind: item.kind, title: item.title, detail: item.detail, at: item.at, actionID: item.actionID, draftID: draft, to: item.to, threadID: item.threadID)
         written.removeAll { $0.item.id == item.id }
         written.append(Written(person: person, space: space, item: kept))
         if let at = items.firstIndex(where: { $0.id == item.id }) { items[at] = kept } else { items.append(kept); items.sort { ($0.at ?? .distantPast) > ($1.at ?? .distantPast) } }
@@ -150,8 +161,37 @@ final class NeedsYou: ObservableObject {
         let roster: [Teammate]?
     }
 
+    /// An email somebody wrote for the person, as the website keeps it until it is sent or left out.
+    private struct Draft: Decodable {
+        struct Thread: Decodable { let fromEmail: String?; let providerThreadId: String? }
+        let id: String
+        let subject: String?
+        let toEmails: [String]?
+        let status: String?
+        let createdAt: String?
+        let providerDraftId: String?
+        let providerThreadId: String?
+        let isReply: Bool?
+        let emailThread: Thread?
+        var thread: String? { [providerThreadId, emailThread?.providerThreadId].compactMap { $0 }.first { !$0.isEmpty } }
+        var waits: Bool { ["pending_review", "edited"].contains(status ?? "") }
+    }
+    private struct Drafts: Decodable { let drafts: [Draft] }
+    /// The last list that came, for when one read of it fails.
+    private var drafts: [Draft] = []
+
+    /// A draft as one thing to look at: who gets it, then what it is about.
+    private static func item(_ draft: Draft) -> NeedItem {
+        let to = draft.toEmails?.first.map(EmailDraftCard.split)
+        let who = to.map { $0.name ?? $0.address }, answers = draft.isReply ?? (draft.thread != nil)
+        let about = draft.subject.map { $0.replacingOccurrences(of: #"^(?i:re|fwd?):\s*"#, with: "", options: .regularExpression) }.flatMap { $0.isEmpty ? nil : $0 }
+        return NeedItem(id: "draft:" + draft.id, source: .draft, kind: "draft_email", title: who.map { answers ? "Answer \($0)" : "Write to \($0)" } ?? about ?? "An email",
+                        detail: about, at: AppAPI.date(draft.createdAt), actionID: nil, draftID: draft.id, to: to?.name, threadID: draft.thread)
+    }
+
     func forget() {
         workspace = nil
+        drafts = []
         items = []
         working = []
         roster = []
@@ -162,6 +202,7 @@ final class NeedsYou: ObservableObject {
         guard let current = AppAPI.workspace else { return }
         if current != workspace {
             workspace = current
+            drafts = []
             items = []
             working = []
             roster = []
@@ -171,8 +212,11 @@ final class NeedsYou: ObservableObject {
         do {
             async let cards: Cards = AppAPI.call("GET", "/api/account/attention-items")
             async let work: Work = AppAPI.call("GET", "/api/account/agent-work", query: ["light": "1"])
+            async let written = try? AppAPI.call("GET", "/api/account/email/drafts", query: ["status": "all", "limit": "100"]) as Drafts
             let (held, jobs) = try await (cards, work)
+            let waiting = await written
             guard AppAPI.workspace == current else { return }
+            if let waiting { drafts = waiting.drafts }
             var found = (held.items + (held.asks ?? [])).filter { $0.workspaceId.lowercased() == here }.map { card in
                 NeedItem(id: card.id, source: .card, kind: card.kind, title: card.title ?? card.payload?.displayText ?? "Something to look at",
                          detail: card.why ?? card.payload?.description, at: AppAPI.date(card.createdAt), actionID: nil,
@@ -183,9 +227,15 @@ final class NeedsYou: ObservableObject {
                 NeedItem(id: $0.id, source: .work, kind: $0.status, title: $0.title ?? "A job", detail: $0.currentStep, at: AppAPI.date($0.lastBeatAt ?? $0.createdAt),
                          actionID: $0.source?.actionId, draftID: nil, to: nil)
             }
+            // A draft with a card is that card. One on its way out doesn't wait any more.
+            let threads = Dictionary(drafts.compactMap { draft in draft.thread.map { (draft.id, $0) } }) { a, _ in a }
+            let kept = writtenHere
+            found = found.map { item in var item = item; item.threadID = item.draftID.flatMap { threads[$0] }; return item }
+            let carded = Set((kept + found).compactMap(\.draftID))
+            found += drafts.filter { $0.waits && !carded.contains($0.id) && !carded.contains($0.providerDraftId ?? "") && !CardActions.shared.isAway($0.providerDraftId) && !leaving.contains($0.id) }.map(Self.item)
             // A card can come in both lists.
             var seen: Set<String> = []
-            items = (writtenHere + found).filter { seen.insert($0.id).inserted }.sorted { ($0.at ?? .distantPast) > ($1.at ?? .distantPast) }
+            items = (kept + found).filter { seen.insert($0.id).inserted }.sorted { ($0.at ?? .distantPast) > ($1.at ?? .distantPast) }
             working = mine.filter { ["queued", "running", "waiting_on_child"].contains($0.status) }
             roster = (jobs.roster ?? []).filter { ($0.workspaceId ?? here).lowercased() == here }
             problem = nil
@@ -209,6 +259,16 @@ final class NeedsYou: ObservableObject {
     }
 
     enum Answer: String { case accept, dismiss, start }
+
+    /// Drafts left out here, until the website's list agrees.
+    private var leaving: Set<String> = []
+
+    /// Leaves out a draft that waits on its own.
+    func leaveOut(draft: String, id: String) async throws {
+        let _: AppAPI.Done = try await AppAPI.call("PATCH", "/api/account/email/drafts/\(AppAPI.segment(draft))", body: ["status": "dismissed"])
+        leaving.insert(draft)
+        drop(id)
+    }
 
     /// Yes, no, or start it. Only ever from a press.
     func answer(_ id: String, _ answer: Answer, with extra: [String: Any] = [:]) async throws {

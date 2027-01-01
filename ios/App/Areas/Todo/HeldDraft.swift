@@ -38,6 +38,7 @@ final class HeldDraft: ObservableObject {
         let providerDraftId: String?
         let providerThreadId: String?
         let inReplyToMessageId: String?
+        let isReply: Bool?
     }
     private struct Draft: Decodable { let draft: Row }
     private struct Accounts: Decodable { let accounts: [Mailbox]? }
@@ -60,7 +61,7 @@ final class HeldDraft: ObservableObject {
                 index == 0 && !address.contains("<") ? name.map { "\($0) <\(address)>" } ?? address : address
             }
             card = EmailDraftCard(draftID: inMailbox ? row.providerDraftId ?? row.id : row.id, threadID: row.providerThreadId ?? "", subject: row.subject ?? "", to: to,
-                                  cc: row.ccEmails ?? [], bcc: [], body: row.bodyText ?? Self.plain(row.bodyHtml), isReply: !(row.providerThreadId ?? "").isEmpty)
+                                  cc: row.ccEmails ?? [], bcc: [], body: row.bodyText ?? Self.plain(row.bodyHtml), isReply: row.isReply ?? !(row.providerThreadId ?? "").isEmpty)
             problem = nil
             if !inMailbox { await findMailbox() }
         } catch is CancellationError {

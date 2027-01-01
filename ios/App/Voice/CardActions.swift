@@ -34,6 +34,12 @@ final class CardActions: ObservableObject {
         kept[draft.draftID]?.state ?? .waiting
     }
 
+    /// Whether a draft, by its id in the mailbox, was sent from this phone or put away.
+    func isAway(_ draft: String?) -> Bool {
+        guard let draft, let state = kept[draft]?.state else { return false }
+        return state != .waiting
+    }
+
     /// Once its minute is over: whether it really went. It stays "going" until the server says.
     func settle(_ original: EmailDraftCard) async {
         guard case .going(let id, let at) = state(of: original) else { return }

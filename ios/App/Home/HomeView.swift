@@ -27,8 +27,7 @@ struct HomeView: View {
         } trailing: {
             if first.isOn { if !call.isOn { Button("Skip") { first.finish() }.font(.ni(15, .medium)).foregroundStyle(NI.foreground).frame(minWidth: 44, minHeight: 44).buttonStyle(.niPress) } }
             else {
-                NIRoundButton(icon: "search", label: "Search") { AppRouter.shared.open(.search) }
-                NIMeButton(name: account.personName) { AppRouter.shared.open(.settings(.main)) }
+                NISearchAndMe(name: account.personName)
             }
         } content: {
             Conversation(chat: chat, today: true)

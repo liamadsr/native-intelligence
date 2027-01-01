@@ -455,18 +455,25 @@ struct NILoadFailed: View {
     }
 }
 
-/// The round letters-in-a-raised-circle button for the person.
-struct NIMeButton: View {
+/// Search and the person's picture in one raised capsule, each half its own press.
+struct NISearchAndMe: View {
     let name: String
-    let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Text(NIAvatar.letters(name)).font(.custom("NIInter-SemiBold", fixedSize: 14))
-                .foregroundStyle(NI.foreground)
-                .frame(width: 44, height: 44).niRaised(Circle())
+        HStack(spacing: 0) {
+            Button { AppRouter.shared.open(.search) } label: { NIIcon("search", size: 21).frame(width: 46, height: 44).contentShape(Rectangle()) }
+                .buttonStyle(.niPress)
+                .accessibilityLabel("Search")
+            Button { AppRouter.shared.open(.settings(.main)) } label: {
+                Text(NIAvatar.letters(name)).font(.custom("NIInter-SemiBold", fixedSize: 13))
+                    .frame(width: 34, height: 34).background(NI.tintActive, in: Circle())
+                    .frame(width: 42, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.niPress)
+            .accessibilityLabel("You and your settings")
         }
-        .buttonStyle(.niPress)
-        .accessibilityLabel("You and your settings")
+        .foregroundStyle(NI.foreground)
+        .padding(.trailing, 2)
+        .niRaised(Capsule())
     }
 }

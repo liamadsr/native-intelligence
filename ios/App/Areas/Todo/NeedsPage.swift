@@ -66,7 +66,7 @@ struct NeedsPage: View {
     }
 
     private var ask: NIAsk {
-        let what = item.map { "\($0.title) (\($0.source == .card ? "attention card" : "work item") \($0.id)\(draftID.map { ", email draft \($0)" } ?? ""))" } ?? id
+        let what = item.map { "\($0.title) (\($0.source.called) \($0.draftRow ?? $0.id)\(draftID.map { ", email draft \($0)" } ?? ""))" } ?? id
         let context = "The person is looking at something that needs them: \(what)"
         switch item?.kind {
         case "draft_email": return NIAsk(placeholder: "What should change?", context: context)
@@ -271,7 +271,7 @@ struct NeedsPage: View {
     private func load() async {
         guard let item else { return }
         do {
-            if item.source == .work { job = try await JobAnswer.load(item.id) } else if wrote == nil, !needs.isKept(item.id) {
+            if item.source == .work { job = try await JobAnswer.load(item.id) } else if item.source == .card, wrote == nil, !needs.isKept(item.id) {
                 guard let now = try await NeedFacts.card(item.id) else {
                     // Answered somewhere else since.
                     needs.drop(item.id)
@@ -306,7 +306,7 @@ struct NeedsPage: View {
             return goOn()
         }
         do {
-            try await needs.answer(id, answer)
+            if let row = item?.draftRow, answer == .dismiss { try await needs.leaveOut(draft: row, id: id) } else { try await needs.answer(id, answer) }
             Toasts.shared.show(done)
             goOn()
             await needs.refresh()
@@ -329,8 +329,13 @@ struct NeedsPage: View {
     }
 
     private func send() async {
-        if let item, let draftID { draft.takenBack = { NeedsYou.shared.keep(item, draft: draftID) } }
-        let settled = wrote != nil || needs.isKept(id)
+        if let item, let draftID {
+            draft.takenBack = {
+                // One without a card is on the website's list again by itself.
+                if item.source == .draft { Task { await NeedsYou.shared.refresh() } } else { NeedsYou.shared.keep(item, draft: draftID) }
+            }
+        }
+        let settled = wrote != nil || item?.source == .draft || needs.isKept(id)
         guard await draft.send() else { return }
         // The card has done its work. One the website still holds is put away there too.
         if !settled { try? await needs.answer(id, .dismiss) }

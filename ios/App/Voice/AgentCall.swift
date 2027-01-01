@@ -351,7 +351,7 @@ struct AgentCallBar: View {
     @ObservedObject private var router = AppRouter.shared
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             Button {
                 if call.phase == .speaking { call.interrupt() } else if !router.homeShowing { router.go(to: .home) }
             } label: {
@@ -360,15 +360,13 @@ struct AgentCallBar: View {
             .buttonStyle(.niPress)
             .accessibilityLabel(call.phase == .speaking ? "Stop talking" : "Back to the chat")
             .accessibilityValue(state)
-            // A line of its own, so it is as far from the orb as from the box, at every text size.
-            // Away from the chat the words heard come and go: the place stays theirs, and the orb holds still.
-            if quietLine != nil || !router.homeShowing {
-                Text(quietLine ?? " ").ni(.caption).foregroundStyle(NI.quiet)
-                    .lineLimit(1).truncationMode(.head)
-                    // The orb's own frame already leaves a little under it.
-                    .padding(.bottom, 3)
-                    .accessibilityHidden(true)
-            }
+            // A line of its own, 8 points under the orb and 16 over the box. It keeps its place when it is
+            // empty, so the orb holds still while words come and go.
+            Text(quietLine ?? " ").ni(.caption).foregroundStyle(NI.quiet)
+                .lineLimit(1).truncationMode(.head)
+                .frame(minHeight: 18)
+                .padding(.top, 8).padding(.bottom, 16)
+                .accessibilityHidden(true)
             HStack(alignment: .bottom, spacing: 8) {
                 NIAskBox(ask: NIAsk(placeholder: ask.placeholder, context: ask.context, talk: false, plus: ask.plus, submit: { words in
                     await call.typed(words, about: ask.context)
