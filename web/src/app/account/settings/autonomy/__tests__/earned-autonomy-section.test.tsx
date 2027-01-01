@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Settings › Autonomy's "What the agent has earned" (docs/plans/earned-autonomy.md
+ * Settings › What the agent can do: "What the agent has earned" (docs/plans/earned-autonomy.md
  * §6), read-only in phase 1: shown only while the route says enabled, a row per
  * kind with its level, record and what it still needs, and no buttons at all
  * (nothing here changes what runs).

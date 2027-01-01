@@ -161,6 +161,15 @@ describe('useAgentNudgeRelay: the HUD is kept up', () => {
     expect(JSON.stringify(relay.track.mock.calls)).not.toContain('budget')
   })
 
+  it('says why the HUD had to be put back, when the desktop does', async () => {
+    await mount()
+    vi.mocked(tauriBridge.ensureAgentHud).mockResolvedValueOnce('restored:hidden+off_screen')
+    await nudge('n1')
+    expect(ensured()).toEqual([
+      { capture_id: 'cap-1', reason: 'nudge', result: 'restored', cause: 'hidden+off_screen' },
+    ])
+  })
+
   it('reports a failed check, and keeps checking after one', async () => {
     await mount()
     vi.mocked(tauriBridge.ensureAgentHud).mockRejectedValueOnce(new Error('window build failed'))

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { FileText, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
 import { DocumentSearchPicker, type DocumentOption } from '@/components/documents/document-search-picker'
 
 /** What GET/PUT /api/account/workspace/product-doc answer. */
@@ -112,20 +111,23 @@ export function ProductDocCard({ canManage }: { canManage: boolean }) {
   if (!doc && !canManage) return null
 
   return (
-    <div id="product-facts" className="scroll-mt-8" data-testid="product-doc-card">
-      <Label className="text-sm font-medium">Product facts</Label>
-      <p className="text-xs text-muted-foreground">
-        Your agent states product facts only from this doc on calls.
-      </p>
+    <div id="product-facts" className="st-sec" data-testid="product-doc-card">
+      <div className="st-sh">
+        <div>
+          <h2>Product facts</h2>
+          <p>On calls, your agent states facts about your product only from this document.</p>
+        </div>
+      </div>
 
-      <div className="mt-2 rounded-lg border px-4 py-3">
+      <div className="st-rows">
+        <div className="py-4">
         {doc ? (
           <div className="flex items-center justify-between gap-4">
             <div className="flex min-w-0 items-center gap-2">
               <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
               <Link
                 href={`/account/wiki/${doc.document_id}`}
-                className="truncate text-sm font-medium hover:underline"
+                className="truncate st-l hover:underline"
               >
                 {doc.title || 'Untitled document'}
               </Link>
@@ -170,6 +172,7 @@ export function ProductDocCard({ canManage }: { canManage: boolean }) {
             />
           </div>
         )}
+      </div>
       </div>
 
       {error && <p className="mt-1.5 text-sm text-destructive">{error}</p>}

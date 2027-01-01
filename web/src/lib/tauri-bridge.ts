@@ -2116,7 +2116,8 @@ export const tauriBridge = {
    *  a hidden / minimized / off-screen one back, and leaves one that's up
    *  alone (it never takes focus then). `captureId` keeps that call's buffered
    *  nudges on a rebuilt window. Resolves to what it did: "visible",
-   *  "restored", "created" or "recreating". Rejects on a desktop build older
+   *  "created", "recreating", or "restored:" and what was wrong ("minimized",
+   *  "hidden", "off_screen", joined with "+"; older builds say "restored"). Rejects on a desktop build older
    *  than the command. */
   ensureAgentHud: (reason: string, captureId: string) =>
     invoke<string>("ensure_agent_hud", { reason, captureId }),
@@ -3344,15 +3345,6 @@ export const tauriBridge = {
   /** Persist the close-to-tray setting and update the native cache. */
   setCloseToTray: (enabled: boolean) =>
     invoke<void>("set_close_to_tray", { enabled }),
-
-  // ── The sky's weather place (Mac) ─────────────────────────────
-  // One coarse position from Location Services, rounded to one decimal
-  // (~11 km) in native code before it gets here (commands/location.rs): the
-  // web view's own navigator.geolocation is always refused in WKWebView.
-  // `ask: false` never shows the macOS prompt. Rejects on a binary without
-  // the command (VERSION SKEW): callers treat that as "not available".
-  skyLocation: (ask: boolean) =>
-    invoke<{ status: string; lat: number | null; lon: number | null }>("sky_location", { ask }),
 
   // ── Desktop bots (retired) ────────────────────────────────
   //

@@ -1,6 +1,6 @@
 //! One-click setup of a coding agent for background jobs (the owner's
 //! decision, 2026-12-09): `local_agent_background_request { allow: true }`
-//! from Settings › Model providers, in this order
+//! from Settings › Models, in this order
 //! ([`super::LocalAgentService::background_request`]):
 //!
 //!   1. **Installed:** its CLI is on the login shell's PATH (looked for

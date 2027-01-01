@@ -6,7 +6,7 @@ import AgentLinkChatPreview from './agent-link-chat-preview'
  * (agent links phase D): a held call under the other agent's line, an
  * exchange's log line, and the two agents' conversation opened as a card, all
  * from the real components with fixture data (agent-link-chat-preview.tsx),
- * on the sky, for a screenshot without signing in.
+ * on the plain background, for a screenshot without signing in.
  *
  * Outside /account, as /dev/guest-chat: the proxy matcher only covers
  * /account and /admin, so there is no auth round trip. `notFound()` keeps it

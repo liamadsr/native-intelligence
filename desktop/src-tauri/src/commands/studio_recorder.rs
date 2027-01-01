@@ -2188,7 +2188,7 @@ fn show_control(app: &AppHandle, session_id: &str) -> Result<(), String> {
         let w = window.clone();
         let _ = window.run_on_main_thread(move || {
             if let Ok(ns) = w.ns_window() {
-                if let Err(why) = crate::make_overlay_panel(ns) {
+                if let Err(why) = crate::configure_overlay_panel(ns) {
                     log_to_file(&format!("[studio-recorder] control stays a normal window: {why}"));
                 }
             }

@@ -14,9 +14,10 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from '@/lib/toast'
-import { Headphones } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { attendanceActions, attendanceStatusLine, type AttendanceStatusName } from '@/lib/meeting-agent/status-copy'
+import { useAssistantName } from '@/lib/voice/assistant-name-store'
+import { SettingsGroup, SettingsPage, SettingsRow } from '../settings-parts'
 
 export const MEETING_AGENT_URL = '/api/account/meeting-agent'
 
@@ -58,6 +59,7 @@ function when(iso: string): string {
 }
 
 export function MeetingAssistantView() {
+  const { name } = useAssistantName()
   const [data, setData] = useState<Loaded | null>(null)
   const [off, setOff] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
@@ -95,50 +97,47 @@ export function MeetingAssistantView() {
   }
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-8 py-8">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm dark:bg-zinc-800">
-            <Headphones className="h-5 w-5 text-sky-500" />
-          </div>
-          <div>
-            <h1 className="text-lg font-semibold">Meetings</h1>
-            <p className="text-sm text-muted-foreground">
-              Your AI assistant can attend a meeting for you by phone. It says it is your AI assistant taking notes, speaks only from the brief you approve, and texts you when it needs you. Ask in the chat: “go to my 3pm for me”.
-            </p>
-          </div>
-        </div>
-
-        {off ? (
-          <p className="mt-8 text-sm text-muted-foreground">Sending your assistant to meetings isn’t turned on yet.</p>
-        ) : !data ? (
-          <p className="mt-8 text-sm text-muted-foreground">Loading…</p>
-        ) : (
-          <>
-            <section className="mt-8">
-              <h2 className="text-sm font-medium">Meetings</h2>
-              {data.attendances.length === 0 ? (
-                <p className="mt-2 text-sm text-muted-foreground">You haven’t sent your assistant to a meeting yet.</p>
-              ) : (
-                <ul className="mt-2 divide-y rounded-lg border">
-                  {data.attendances.map((a) => {
-                    const fromSeries = !!a.seriesRef
-                    return (
-                      <li key={a.id} className="flex items-start justify-between gap-4 p-3" data-attendance={a.id}>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">{a.title || 'Meeting'}</p>
-                          <p className="text-xs text-muted-foreground">{when(a.startsAt)}</p>
-                          <p className="mt-1 text-sm">{attendanceStatusLine(a.status, a.statusDetail)}</p>
-                          {a.asks.length > 0 && (
-                            <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-                              {a.asks.map((q) => (
-                                <li key={q.messageId}>Asked you: {q.question}</li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                        <div className="flex shrink-0 gap-2">
-                          {attendanceActions(a.status, fromSeries).map((action) => (
+    <SettingsPage
+      title="Meetings"
+      line={`${name} can phone in to a meeting for you. It says it’s your AI assistant, speaks only from what you approved, and texts you when it needs you. To send it, ask in the chat: “go to my 3pm for me”.`}
+    >
+      {off ? (
+        <SettingsGroup>
+          <p className="py-4 text-[15px] text-muted-foreground">Sending your assistant to meetings isn’t turned on yet.</p>
+        </SettingsGroup>
+      ) : !data ? (
+        <SettingsGroup>
+          <p className="py-4 text-[15px] text-muted-foreground">Loading…</p>
+        </SettingsGroup>
+      ) : (
+        <>
+          <SettingsGroup title="Meetings">
+            {data.attendances.length === 0 ? (
+              <p className="py-4 text-[15px] text-muted-foreground">You haven’t sent your assistant to a meeting yet.</p>
+            ) : (
+              <ul>
+                {data.attendances.map((a, i) => {
+                  const actions = attendanceActions(a.status, !!a.seriesRef)
+                  return (
+                    <li key={a.id} className={i > 0 ? 'st-line' : undefined} data-attendance={a.id}>
+                      <SettingsRow
+                        label={a.title || 'Meeting'}
+                        hint={
+                          <>
+                            <p>{when(a.startsAt)}</p>
+                            <p>{attendanceStatusLine(a.status, a.statusDetail)}</p>
+                            {a.asks.length > 0 && (
+                              <ul className="mt-1 space-y-0.5">
+                                {a.asks.map((q) => (
+                                  <li key={q.messageId}>Asked you: {q.question}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </>
+                        }
+                      >
+                        {actions.length > 0 &&
+                          actions.map((action) => (
                             <Button
                               key={action}
                               size="sm"
@@ -149,40 +148,34 @@ export function MeetingAssistantView() {
                               {ACTION_LABEL[action]}
                             </Button>
                           ))}
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </section>
-
-            {data.series.length > 0 && (
-              <section className="mt-8">
-                <h2 className="text-sm font-medium">Recurring meetings</h2>
-                <ul className="mt-2 divide-y rounded-lg border">
-                  {data.series.map((s) => (
-                    <li key={s.id} className="flex items-center justify-between gap-4 p-3" data-series={s.id}>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{s.title || 'Recurring meeting'}</p>
-                        <p className="text-xs text-muted-foreground">{s.pausedAt ? 'Paused.' : 'Attends every occurrence with the same brief.'}</p>
-                      </div>
-                      <div className="flex shrink-0 gap-2">
-                        <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => act(`${s.id}:pause`, { url: MEETING_AGENT_URL, method: 'PATCH', body: { series_id: s.id, paused: !s.pausedAt } }, s.pausedAt ? 'Turned back on.' : 'Paused.')}>
-                          {s.pausedAt ? 'Turn on' : 'Pause'}
-                        </Button>
-                        <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => act(`${s.id}:stop`, { url: `${MEETING_AGENT_URL}?series_id=${encodeURIComponent(s.id)}`, method: 'DELETE' }, 'Stopped.')}>
-                          Stop
-                        </Button>
-                      </div>
+                      </SettingsRow>
                     </li>
-                  ))}
-                </ul>
-              </section>
+                  )
+                })}
+              </ul>
             )}
-          </>
-        )}
-      </div>
-    </div>
+          </SettingsGroup>
+
+          {data.series.length > 0 && (
+            <SettingsGroup title="Recurring meetings" line={`${name} goes to each one with the same brief.`}>
+              <ul>
+                {data.series.map((s, i) => (
+                  <li key={s.id} className={i > 0 ? 'st-line' : undefined} data-series={s.id}>
+                    <SettingsRow label={s.title || 'Recurring meeting'} hint={s.pausedAt ? 'Paused.' : 'Goes every time.'}>
+                      <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => act(`${s.id}:pause`, { url: MEETING_AGENT_URL, method: 'PATCH', body: { series_id: s.id, paused: !s.pausedAt } }, s.pausedAt ? 'Turned back on.' : 'Paused.')}>
+                        {s.pausedAt ? 'Turn on' : 'Pause'}
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => act(`${s.id}:stop`, { url: `${MEETING_AGENT_URL}?series_id=${encodeURIComponent(s.id)}`, method: 'DELETE' }, 'Stopped.')}>
+                        Stop
+                      </Button>
+                    </SettingsRow>
+                  </li>
+                ))}
+              </ul>
+            </SettingsGroup>
+          )}
+        </>
+      )}
+    </SettingsPage>
   )
 }

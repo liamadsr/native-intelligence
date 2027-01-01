@@ -80,7 +80,7 @@ export async function gatePage(scope: PageScope, kind: PageKind): Promise<Checke
   if (def.view && !isViewAllowed(resolved.edition, def.view)) {
     return {
       ok: false,
-      error: `${def.label} is off in this workspace, so it can't be shown. A workspace owner turns it on in Settings → Workspace → Features; until then, answer without it`,
+      error: `${def.label} is off in this workspace, so it can't be shown. A workspace owner turns it on in Settings → Features; until then, answer without it`,
     }
   }
   return { ok: true, value: resolved }

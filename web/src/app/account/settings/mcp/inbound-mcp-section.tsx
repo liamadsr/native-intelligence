@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Settings › Native Intelligence MCP's body: Native Intelligence as an MCP server.
+ * Settings › Other AI apps' body: Native Intelligence as an MCP server.
  *
  * This is the inbound direction — AI apps (Claude, ChatGPT, Cursor, Claude
  * Code, …) connect to Native Intelligence and get our workspace tools. The user picks
@@ -14,8 +14,9 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { SettingsRow } from '../settings-parts'
 import { ConnectApps } from './connect-apps'
 
 interface ConnectedClient {
@@ -57,61 +58,46 @@ export function InboundMcpSection() {
   }
 
   return (
-    <div className="space-y-8">
+    <>
       {/* Nothing connected yet: no empty list, the picker is the page. */}
       {clients.length > 0 && (
-        <section aria-labelledby="ni-mcp-connected">
-          <h2
-            id="ni-mcp-connected"
-            className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-          >
-            Connected apps
-          </h2>
-          <div className="space-y-1">
+        <section aria-labelledby="ni-mcp-connected" className="st-sec">
+          <div className="st-sh">
+            <h2 id="ni-mcp-connected">Signed in</h2>
+          </div>
+          <div className="st-rows">
             {clients.map((client) => (
-              <div
+              <SettingsRow
                 key={client.token_id}
-                className="flex items-center gap-2 rounded-md border px-3 py-2 group"
+                label={client.client_name}
+                hint={
+                  [client.client_host, client.last_used_at && `Last used ${formatRelative(client.last_used_at)}`].filter(Boolean).join(', ') ||
+                  undefined
+                }
               >
-                <span
-                  className={`inline-block h-2 w-2 rounded-full shrink-0 ${
-                    client.is_expired ? 'bg-red-400' : 'bg-emerald-400'
-                  }`}
-                />
-                <span className="text-sm truncate flex-1">
-                  {client.client_name}
-                  {client.client_host && <span className="ml-1.5 text-xs text-muted-foreground">{client.client_host}</span>}
-                </span>
                 {client.is_expired && (
-                  <Badge
-                    variant="outline"
-                    className="h-5 text-[10px] border-red-500/30 text-red-500"
-                  >
+                  <Badge variant="outline" className="border-red-500/30 text-red-500">
                     Expired
                   </Badge>
                 )}
-                {client.last_used_at && (
-                  <span className="text-xs text-muted-foreground shrink-0">
-                    {formatRelative(client.last_used_at)}
-                  </span>
-                )}
-                <button
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => handleRevoke(client.token_id)}
                   disabled={revoking === client.token_id}
-                  className="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-destructive transition-opacity"
                   title="Revoke access"
                   aria-label={`Revoke access for ${client.client_name}`}
                 >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
+                  Revoke
+                </Button>
+              </SettingsRow>
             ))}
           </div>
         </section>
       )}
 
       <ConnectApps />
-    </div>
+    </>
   )
 }
 

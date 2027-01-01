@@ -1,5 +1,5 @@
 /**
- * Words and numbers for Settings › Model providers (the route stays
+ * Words and numbers for Settings › Models (the route stays
  * /account/settings/models): the API's codes and kinds as the page says
  * them. Pure.
  */
@@ -41,10 +41,10 @@ const SAVE_ERRORS: Record<AiJobErrorCode, string> = {
   ENGINE_NOT_AVAILABLE: 'That isn’t available for this job yet.',
   ENGINE_UNAVAILABLE: 'That agent can be chosen for jobs once the database is updated.',
   DEVICE_REQUIRED: 'Choose a computer for this job first.',
-  DEVICE_NOT_READY: 'That computer can’t run this job. Add a local model on it under Configured providers first.',
+  DEVICE_NOT_READY: 'That computer can’t run this job. Add a local model on it under “Where work can run” first.',
   NOT_FOUND: 'This job is gone. Reload the page.',
   BAD_REQUEST: 'Couldn’t save that setting.',
-  AGENT_NOT_ALLOWED: 'That computer hasn’t said yes to background jobs for this agent. Add it under Configured providers first.',
+  AGENT_NOT_ALLOWED: 'That computer hasn’t said yes to background jobs for this agent. Add it under “Where work can run” first.',
 }
 
 export const SAVE_FAILED = 'Couldn’t save. The job keeps the setting it had.'

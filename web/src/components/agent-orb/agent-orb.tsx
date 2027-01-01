@@ -3,7 +3,7 @@
 /**
  * The agent, as its orb: a drop of liquid with a pair of eyes, whose
  * shape says what it is doing (./ni-orb, eight states; ./orb-state maps each
- * source to one). Under 28px it is the plain drop, without eyes.
+ * source to one). It has eyes from 14px and a hat from 28.
  *
  * Use it wherever the agent itself is shown. A plain wait for something to
  * load keeps the grey balls (components/ui/loader.tsx), and the logo keeps its

@@ -896,7 +896,7 @@ function BotFieldsPart({
           <Settings2 className="h-3.5 w-3.5" />
           Its role and whether it makes first passes are in
           <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={onOpenAutonomy}>
-            Settings → Autonomy
+            Settings → What your agent can do
           </button>
         </p>
       )}

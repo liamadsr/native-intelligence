@@ -1,6 +1,6 @@
 /**
  * The model a person's main agent runs on (roadmap #9): one setting, in
- * Settings → Preferences → Assistant beside the agent's name, kept on the
+ * Settings → Name and model beside the agent's name, kept on the
  * account (`user_metadata.agent_model`, written by /api/account/agent-model).
  *
  * Auto, the default (nothing saved), is today's behaviour: the thread runs

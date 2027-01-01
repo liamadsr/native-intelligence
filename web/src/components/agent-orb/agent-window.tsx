@@ -4,7 +4,7 @@
  * The agent, edited: how you reach it (the Phone and Slack tabs), who else can
  * (People; components/communication/communication-panel.tsx), and its look
  * (./agent-orb-editor.tsx: a color, a hat, and its name everywhere, the one
- * Settings → Preferences sets: lib/voice/assistant-name.ts).
+ * Settings → Name and model sets: lib/voice/assistant-name.ts).
  *
  * A tab is mounted when first shown and kept, so a look half picked survives a
  * visit to Phone. Only Look has a footer: the others save as they go.

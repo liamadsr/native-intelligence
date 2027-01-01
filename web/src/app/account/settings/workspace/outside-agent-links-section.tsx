@@ -1,8 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Bot, Loader2 } from 'lucide-react'
-import { Separator } from '@/components/ui/separator'
+import { Loader2 } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import {
   AlertDialog,
@@ -65,18 +64,12 @@ export function OutsideAgentLinksSection() {
   if (!state) return null
 
   return (
-    <div className="mt-10" data-outside-agent-links>
-      <div className="flex items-center gap-2 text-sm font-semibold">
-        <Bot className="h-4 w-4" />
-        Agents
-      </div>
-      <Separator className="mt-2 mb-4" />
-
-      <div className="rounded-lg border">
-        <div className="flex items-center justify-between gap-4 px-4 py-3">
-          <div className="min-w-0">
-            <p className="text-sm font-medium">Agents outside this workspace</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
+    <div className="st-sec" data-outside-agent-links>
+      <div className="st-rows">
+        <div className="st-row">
+          <div className="st-t">
+            <p className="st-l">Agents outside this workspace</p>
+            <p className="st-hint">
               Members can connect their agent with Native Intelligence users in other workspaces, so the two agents can ask each other things. Each member still
               chooses who and what. Links between members of this workspace aren&apos;t affected.
             </p>

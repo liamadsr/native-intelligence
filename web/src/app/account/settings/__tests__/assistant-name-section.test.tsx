@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Settings → Preferences → Assistant (../assistant-name-section), with
+ * Settings → Name and model (../assistant-name-section), with
  * the real name store (@/lib/voice/assistant-name-store): the account (the
  * profile PATCH, stubbed) and this device's copy in localStorage:
  *  - it shows the saved name, or Joseph when the user never picked one, and
@@ -78,7 +78,7 @@ afterEach(async () => {
 describe('AssistantNameSection', () => {
   it('shows Joseph when the user never picked a name; nothing to save until it changes', async () => {
     await mount()
-    expect(container.textContent).toContain('Your assistant’s name')
+    expect(container.querySelector('label[for="assistant-name"]')?.textContent).toBe('Name')
     expect(input().value).toBe('Joseph')
     expect(save().disabled).toBe(true)
   })

@@ -323,7 +323,7 @@ enum AgentHudPresence {
     Present { visible: bool, minimized: bool, on_screen: bool, show_pending: bool },
 }
 
-/// What ensure_agent_hud does about it, and what it reports back (`as_str`).
+/// What ensure_agent_hud does about it, and what it reports back (`answer`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AgentHudPlan {
     /// Build the window.
@@ -337,12 +337,20 @@ enum AgentHudPlan {
 }
 
 impl AgentHudPlan {
-    fn as_str(self) -> &'static str {
+    /// What ensure_agent_hud answers. A restore says what was wrong with the
+    /// window: "restored:off_screen", or several joined with "+".
+    fn answer(self) -> String {
         match self {
-            AgentHudPlan::Create => "created",
-            AgentHudPlan::RecreateAfterClose => "recreating",
-            AgentHudPlan::Restore { .. } => "restored",
-            AgentHudPlan::Keep => "visible",
+            AgentHudPlan::Create => "created".to_string(),
+            AgentHudPlan::RecreateAfterClose => "recreating".to_string(),
+            AgentHudPlan::Restore { unminimize, show, reposition } => {
+                let causes: Vec<&str> = [(unminimize, "minimized"), (show, "hidden"), (reposition, "off_screen")]
+                    .into_iter()
+                    .filter_map(|(was, cause)| was.then_some(cause))
+                    .collect();
+                format!("restored:{}", causes.join("+"))
+            }
+            AgentHudPlan::Keep => "visible".to_string(),
         }
     }
 }
@@ -403,23 +411,20 @@ fn default_agent_hud_position(app: &AppHandle) -> (f64, f64) {
     (1000.0, 600.0)
 }
 
-/// Make the HUD a non-activating panel that floats over every Space, full-screen
-/// calls included (window_helper.m window_make_overlay_panel). On the main
-/// thread; a no-op off macOS.
-fn make_agent_hud_overlay(window: &tauri::WebviewWindow) {
-    #[cfg(target_os = "macos")]
-    {
-        let w = window.clone();
-        let _ = window.run_on_main_thread(move || {
-            if let Ok(ns) = w.ns_window() {
-                if let Err(why) = crate::make_overlay_panel(ns) {
-                    mlog(&format!("[hud] agent HUD stays a normal window: {why}"));
-                }
+/// Float the HUD over every Space, full-screen calls included (window_helper.m
+/// window_configure_overlay_panel). `as_panel` is build_overlay_panel's answer.
+/// On the main thread.
+#[cfg(target_os = "macos")]
+fn make_agent_hud_overlay(window: &tauri::WebviewWindow, as_panel: Result<(), &'static str>) {
+    let w = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(ns) = w.ns_window() {
+            let configured = crate::configure_overlay_panel(ns);
+            if let Err(why) = as_panel.and(configured) {
+                mlog(&format!("[hud] agent HUD stays a normal window: {why}"));
             }
-        });
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = window;
+        }
+    });
 }
 
 /// Show the HUD without taking the keyboard. tao's show is
@@ -574,7 +579,7 @@ fn create_agent_hud(app: &AppHandle, capture_id: Option<&str>) {
     // Focusable on Windows too: its message box takes typing. A nudge's show
     // doesn't take focus from the call there either (Windows' foreground lock
     // keeps a background app's window from coming to the foreground).
-    match WebviewWindowBuilder::new(app, "agent-hud", url)
+    let builder = WebviewWindowBuilder::new(app, "agent-hud", url)
         .title("")
         .inner_size(AGENT_HUD_W, AGENT_HUD_H)
         .position(x, y)
@@ -608,9 +613,13 @@ fn create_agent_hud(app: &AppHandle, capture_id: Option<&str>) {
         // requestAnimationFrame in /hud/agent) never runs and a delivered
         // nudge sits painted at opacity 0 behind the placeholder ("HUD is
         // blank but I saw the say_to_user call"). Same flag as show_hud above.
-        .background_throttling(BackgroundThrottlingPolicy::Disabled)
-        .build()
-    {
+        .background_throttling(BackgroundThrottlingPolicy::Disabled);
+    // A panel from the start, so it floats over full-screen calls too.
+    #[cfg(target_os = "macos")]
+    let (built, as_panel) = crate::build_overlay_panel(|| builder.build());
+    #[cfg(not(target_os = "macos"))]
+    let built = builder.build();
+    match built {
         Ok(window) => {
             mlog("Agent HUD window created");
             // Assert a genuinely-clear NSWindow backing up front. Tauri's
@@ -623,7 +632,8 @@ fn create_agent_hud(app: &AppHandle, capture_id: Option<&str>) {
                 crate::clear_window_background(ns);
             }
             // Float over full-screen calls too, before it is first shown.
-            make_agent_hud_overlay(&window);
+            #[cfg(target_os = "macos")]
+            make_agent_hud_overlay(&window, as_panel);
             // A crashed page would leave this transparent window blank, i.e.
             // invisible with no way back: reload it like the app's own windows.
             #[cfg(target_os = "macos")]
@@ -675,14 +685,12 @@ pub fn show_agent_hud(app: AppHandle) {
 /// relay hook to call whenever the HUD should be on screen: as each nudge
 /// arrives, when the user comes back to Native Intelligence, and on a slow heartbeat. So a
 /// HUD that went missing mid-call comes back by itself instead of only on an
-/// app restart. Returns what it did: "visible", "restored", "created" or
-/// "recreating", for the HUD's analytics.
+/// app restart. Returns what it did: "visible", "created", "recreating",
+/// or "restored:" and why (AgentHudPlan::answer), for the HUD's analytics.
 #[tauri::command]
 pub fn ensure_agent_hud(app: AppHandle, reason: Option<String>, capture_id: Option<String>) -> String {
     let reason = reason.unwrap_or_else(|| "ensure".to_string());
-    ensure_agent_hud_inner(&app, &reason, capture_id.as_deref())
-        .as_str()
-        .to_string()
+    ensure_agent_hud_inner(&app, &reason, capture_id.as_deref()).answer()
 }
 
 /// The agent HUD window was destroyed (lib.rs on_window_event). Expected after
@@ -891,8 +899,8 @@ mod tests {
     fn ensure_builds_a_missing_hud_and_waits_out_a_closing_one() {
         assert_eq!(plan_agent_hud(AgentHudPresence::Missing), AgentHudPlan::Create);
         assert_eq!(plan_agent_hud(AgentHudPresence::Closing), AgentHudPlan::RecreateAfterClose);
-        assert_eq!(AgentHudPlan::Create.as_str(), "created");
-        assert_eq!(AgentHudPlan::RecreateAfterClose.as_str(), "recreating");
+        assert_eq!(AgentHudPlan::Create.answer(), "created");
+        assert_eq!(AgentHudPlan::RecreateAfterClose.answer(), "recreating");
     }
 
     #[test]
@@ -924,7 +932,7 @@ mod tests {
     #[test]
     fn ensure_leaves_a_hud_that_is_up_alone() {
         assert_eq!(plan_agent_hud(present(true, false, true, false)), AgentHudPlan::Keep);
-        assert_eq!(AgentHudPlan::Keep.as_str(), "visible");
+        assert_eq!(AgentHudPlan::Keep.answer(), "visible");
         // A new window still waiting for its delayed first show is on its way.
         assert_eq!(plan_agent_hud(present(false, false, true, true)), AgentHudPlan::Keep);
     }
@@ -943,7 +951,12 @@ mod tests {
             plan_agent_hud(present(true, false, false, false)),
             AgentHudPlan::Restore { unminimize: false, show: false, reposition: true }
         );
-        assert_eq!(plan_agent_hud(present(false, true, false, false)).as_str(), "restored");
+        // The answer names what was wrong, so analytics can tell them apart.
+        assert_eq!(plan_agent_hud(present(true, false, false, false)).answer(), "restored:off_screen");
+        assert_eq!(
+            plan_agent_hud(present(false, true, false, false)).answer(),
+            "restored:minimized+hidden+off_screen"
+        );
     }
 
     #[test]

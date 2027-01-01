@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * One row of Settings › Model providers' job list: a job, the model it runs
+ * One row of Settings › Models' job list: a job, the model it runs
  * on and, where the job has one, its effort; a "Changed" mark and Reset when
  * it is off Auto.
  *
@@ -160,12 +160,12 @@ const EFFORT_DESCRIPTIONS: Record<string, string> = {
 }
 
 /** A row's frame (also "Everything" above the groups, ./everything-row.tsx): one tight row, about two lines tall. */
-export const ROW = 'flex items-center justify-between gap-4 px-5 py-3'
+export const ROW = 'flex items-center justify-between gap-4 py-3.5'
 /** A line under a row (a state, a control or a problem: never an explanation, which is behind the info button). */
-export const UNDER = '-mt-1 px-5 pb-3 text-xs'
+export const UNDER = '-mt-1 pb-3.5 text-[13px]'
 /** A small mark beside a row's name ("Changed"). */
 export const BADGE = 'rounded-full border border-border px-1.5 py-px text-[10px] font-normal text-muted-foreground'
-const VALUE_TEXT = 'flex max-w-[16rem] shrink-0 items-center gap-1.5 text-right text-[13px] text-muted-foreground'
+const VALUE_TEXT = 'flex max-w-[16rem] shrink-0 items-center gap-1.5 text-right text-sm text-muted-foreground'
 
 function isChanged(job: AiJobView, pick: Pick): boolean {
   return (
@@ -360,7 +360,7 @@ export function JobRow({
     engineOptions.push({
       value: ownValue(ownEngine, shown.deviceId),
       label: job.ownAgent?.name ? `Your ${job.ownAgent.agentLabel} on ${job.ownAgent.name}` : 'Your coding agent on a computer that can’t take it now',
-      description: job.ownAgent?.problem ?? `Pick another place, or add its ${OWN_AGENTS.find((a) => a.engine === ownEngine)!.label} under Configured providers above.`,
+      description: job.ownAgent?.problem ?? `Pick another place, or add its ${OWN_AGENTS.find((a) => a.engine === ownEngine)!.label} under “Where work can run” above.`,
       disabled: true,
     })
   }
@@ -530,7 +530,7 @@ export function JobRow({
     <div data-job-row={job.key}>
       <div className={`${ROW} flex-wrap gap-y-2`}>
         <div className="min-w-[14rem] flex-1">
-          <p className="flex min-h-6 flex-wrap items-center gap-x-1.5 text-sm font-medium">
+          <p className="flex min-h-6 flex-wrap items-center gap-x-1.5 text-base font-medium">
             <span>{job.label}</span>
             <InfoPopover label={`About ${job.label}`}>{about}</InfoPopover>
             {changed && !locked && (
@@ -550,7 +550,7 @@ export function JobRow({
               </button>
             )}
           </p>
-          <p className="line-clamp-1 text-[13px] text-muted-foreground" title={job.description}>
+          <p className="line-clamp-1 text-sm text-muted-foreground" title={job.description}>
             {job.description}
           </p>
         </div>
@@ -749,7 +749,7 @@ export function FixedServiceRow({ service }: { service: FixedServiceView }) {
   return (
     <div data-fixed-service={service.key} className={ROW}>
       <div className="min-w-0 flex-1">
-        <p className="flex min-h-6 items-center gap-x-1.5 text-sm font-medium">
+        <p className="flex min-h-6 items-center gap-x-1.5 text-base font-medium">
           <span>{service.label}</span>
           <InfoPopover label={`About ${service.label}`}>
             <p className="text-foreground">{service.description}</p>
@@ -759,7 +759,7 @@ export function FixedServiceRow({ service }: { service: FixedServiceView }) {
             </p>
           </InfoPopover>
         </p>
-        <p className="line-clamp-1 text-[13px] text-muted-foreground" title={service.description}>
+        <p className="line-clamp-1 text-sm text-muted-foreground" title={service.description}>
           {service.description}
         </p>
       </div>

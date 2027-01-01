@@ -10,7 +10,7 @@ import WebKit
 /// (`agent_orb` on the account), and is white until they do. The account's copy here is as
 /// new as the session: a new pick shows once the session refreshes.
 ///
-/// From 28 points up it has eyes. Put a few words beside it: VoiceOver skips it.
+/// From 14 points up it has eyes, and from 28 its hat. Put a few words beside it: VoiceOver skips it.
 struct iOSAgentOrb: View {
     /// The web's eight states (ni-orb.ts), by the same names.
     enum Status: String { case resting, working, listening, speaking, needs, done, failed, paused }

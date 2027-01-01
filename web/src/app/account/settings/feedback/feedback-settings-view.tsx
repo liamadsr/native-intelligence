@@ -6,7 +6,6 @@ import {
   Plus,
   Search,
   X,
-  MessagesSquare,
   Pencil,
   Send,
 } from 'lucide-react'
@@ -39,6 +38,11 @@ import {
   type FeedbackType,
   type FeedbackVisibility,
 } from './feedback-shared'
+import { SettingsPage, SettingsRow } from '../settings-parts'
+
+const CHIP = 'h-8 rounded-full px-3.5 text-[14px] font-medium transition-colors'
+const CHIP_ON = 'bg-foreground/[0.08] text-foreground'
+const CHIP_OFF = 'text-muted-foreground hover:text-foreground'
 
 interface Comment {
   id: string
@@ -138,126 +142,84 @@ export function FeedbackSettingsView() {
   const hasActiveFilter = !!search || statusFilter !== 'all' || typeFilter !== 'all'
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-8 py-8">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-lg font-semibold">Feedback</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Share feedback, request features, report bugs, and upvote what matters.
-            </p>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => setShowCreate(true)}>
-            <Plus className="mr-1.5 h-3.5 w-3.5" />
-            New
-          </Button>
+    <SettingsPage
+      title="Feedback"
+      line="Ask for something, report a problem, and vote for what matters to you."
+      action={
+        <Button onClick={() => setShowCreate(true)}>
+          <Plus aria-hidden /> New
+        </Button>
+      }
+    >
+      <div className="relative">
+        <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          aria-label="Search requests"
+          placeholder="Search requests…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="h-11 rounded-full px-11"
+        />
+        {search && (
+          <button
+            onClick={() => setSearch('')}
+            className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            aria-label="Clear search"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      <div className="mb-5 mt-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1">
+          {TYPE_FILTERS.map((f) => (
+            <button
+              key={f.value}
+              aria-pressed={typeFilter === f.value}
+              onClick={() => setTypeFilter(f.value)}
+              className={cn(CHIP, typeFilter === f.value ? CHIP_ON : CHIP_OFF)}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
-
-        {/* Toolbar */}
-        <div className="mt-6 flex flex-wrap items-center gap-2">
-          <div className="relative w-56">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Search requests…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-8 pl-8 text-xs"
-            />
-            {search && (
-              <button
-                onClick={() => setSearch('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                aria-label="Clear search"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-
-          <div className="flex h-8 items-center rounded-md border border-border bg-muted/50 p-0.5">
-            {(['votes', 'newest'] as const).map((s) => (
-              <button
-                key={s}
-                onClick={() => setSort(s)}
-                className={cn(
-                  'rounded px-2.5 py-1 text-xs font-medium transition-colors',
-                  sort === s
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {s === 'votes' ? 'Top' : 'Newest'}
-              </button>
-            ))}
-          </div>
+        <div className="flex items-center gap-1">
+          {(['votes', 'newest'] as const).map((s) => (
+            <button key={s} aria-pressed={sort === s} onClick={() => setSort(s)} className={cn(CHIP, sort === s ? CHIP_ON : CHIP_OFF)}>
+              {s === 'votes' ? 'Top' : 'Newest'}
+            </button>
+          ))}
         </div>
+      </div>
 
-        {/* Type filter chips */}
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          {TYPE_FILTERS.map((f) => {
-            const active = typeFilter === f.value
-            const Icon = f.value === 'all' ? null : TYPE_META[f.value].icon
-            return (
-              <button
-                key={f.value}
-                onClick={() => setTypeFilter(f.value)}
-                className={cn(
-                  'flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors',
-                  active
-                    ? 'border-foreground bg-foreground text-background'
-                    : 'border-border text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {Icon && <Icon className="h-3 w-3" />}
-                {f.label}
-              </button>
-            )
-          })}
-        </div>
-
-        {/* List */}
-        <div className="mt-5">
-          {isLoading ? (
-            <div className="space-y-2">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-12 w-full rounded-md" />
-              ))}
-            </div>
-          ) : displayed.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 py-16 text-center">
-              <MessagesSquare className="h-10 w-10 text-muted-foreground/40" />
-              <div>
-                <p className="text-sm font-medium">
-                  {hasActiveFilter ? 'No matching feedback' : 'No feedback yet'}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {hasActiveFilter
-                    ? 'Try a different search or filter.'
-                    : 'Be the first to share something.'}
-                </p>
-              </div>
+      {isLoading ? (
+        <Skeleton className="h-80 w-full rounded-3xl" />
+      ) : (
+        <div className="st-rows">
+          {displayed.length === 0 ? (
+            <SettingsRow
+              label={hasActiveFilter ? 'No matching feedback' : 'No feedback yet'}
+              hint={hasActiveFilter ? 'Try a different search or filter.' : 'Be the first to share something.'}
+            >
               {!hasActiveFilter && (
-                <Button variant="outline" size="sm" onClick={() => setShowCreate(true)}>
-                  <Plus className="mr-1.5 h-3.5 w-3.5" />
+                <Button variant="secondary" size="sm" onClick={() => setShowCreate(true)}>
                   New
                 </Button>
               )}
-            </div>
+            </SettingsRow>
           ) : (
-            <div className="-mx-2">
-              {displayed.map((item) => (
-                <RequestRow
-                  key={item.id}
-                  item={item}
-                  onOpen={() => setSelected(item)}
-                  onVote={() => toggleVote(item)}
-                />
-              ))}
-            </div>
+            displayed.map((item) => (
+              <RequestRow
+                key={item.id}
+                item={item}
+                onOpen={() => setSelected(item)}
+                onVote={() => toggleVote(item)}
+              />
+            ))
           )}
         </div>
-      </div>
+      )}
 
       {/* Detail dialog */}
       <DetailDialog
@@ -287,7 +249,7 @@ export function FeedbackSettingsView() {
           setSelected(created)
         }}
       />
-    </div>
+    </SettingsPage>
   )
 }
 
@@ -303,38 +265,29 @@ function RequestRow({
   onVote: () => void
 }) {
   return (
-    <div
-      onClick={onOpen}
-      className="group flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-xs transition-colors hover:bg-accent/50"
-    >
-      {/* Zone 1 — endorse */}
+    <div onClick={onOpen} className="st-row group cursor-pointer">
       <UpvoteButton voted={item.has_voted} count={item.vote_count} onVote={onVote} size="row" />
 
-      {/* Zone 2 — title (primary) + status, then description */}
-      <div className="min-w-0 flex-1">
+      <div className="st-t">
         <div className="flex items-center gap-2">
-          <span className="truncate text-[13px] font-medium text-foreground">{item.title}</span>
+          <span className="st-l truncate">{item.title}</span>
           <StatusPill status={item.status} className="shrink-0" />
           {item.visibility === 'private' && <PrivateBadge className="shrink-0" />}
         </div>
-        {item.description && (
-          <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">{item.description}</p>
-        )}
-      </div>
-
-      {/* Zone 3 — quiet metadata rail, then the type chip as the terminal far-right element */}
-      <div className="flex shrink-0 items-center gap-3">
-        <div className="hidden items-center gap-3 text-[10px] text-muted-foreground sm:flex">
-          <span className="max-w-[8rem] truncate">{item.author.is_self ? 'You' : item.author.name}</span>
+        {item.description && <p className="st-hint line-clamp-1">{item.description}</p>}
+        <p className="st-hint flex items-center gap-1.5">
+          <span className="max-w-[12rem] truncate">{item.author.is_self ? 'You' : item.author.name}</span>
           <span>·</span>
           <span>{formatRelativeTime(item.created_at)}</span>
-          <span className="flex w-8 items-center justify-end gap-1 tabular-nums">
-            <MessageSquare className="h-3 w-3" />
+          <span>·</span>
+          <span className="flex items-center gap-1 tabular-nums">
+            <MessageSquare aria-label="Comments" className="h-3 w-3" />
             {item.comment_count}
           </span>
-        </div>
-        <TypeBadge type={item.type} className="shrink-0" />
+        </p>
       </div>
+
+      <TypeBadge type={item.type} className="shrink-0" />
     </div>
   )
 }
@@ -554,7 +507,7 @@ function DetailDialog({
 
           {/* ── Comments — the list is the only scroller ─────────────────── */}
           <div className="flex min-h-0 flex-1 flex-col">
-            <h4 className="shrink-0 px-6 pb-2 pt-4 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <h4 className="shrink-0 px-6 pb-2 pt-4 text-sm font-medium text-muted-foreground">
               {commentCount} {commentCount === 1 ? 'comment' : 'comments'}
             </h4>
 
@@ -562,7 +515,7 @@ function DetailDialog({
               {loadingComments ? (
                 <Skeleton className="h-12 w-full rounded-lg" />
               ) : comments.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No comments yet — start the conversation.</p>
+                <p className="text-sm text-muted-foreground">No comments yet. Start the conversation.</p>
               ) : (
                 comments.map((c) => (
                   <div key={c.id} className="flex gap-2.5">
@@ -680,7 +633,7 @@ function CreateDialog({
       })
       if (res.ok) {
         const { feature_request } = await res.json()
-        toast.success('Submitted — thank you!')
+        toast.success('Submitted. Thank you!')
         onCreated(feature_request)
       } else {
         const err = await res.json().catch(() => ({ error: 'Failed to submit' }))

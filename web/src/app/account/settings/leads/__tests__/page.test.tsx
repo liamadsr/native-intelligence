@@ -35,7 +35,7 @@ describe('Settings › Leads by its own address', () => {
     }
     await press('Connect email')
     expect(push).toHaveBeenLastCalledWith('/account/settings/integrations')
-    await press('Set up the phone')
+    await press('Set up a number')
     expect(push).toHaveBeenLastCalledWith('/account/settings/phone')
   })
 })

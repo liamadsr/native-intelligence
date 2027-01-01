@@ -88,32 +88,33 @@ bool window_disable_zoom_animation(void *ns_window);
 /// Returns true if the buttons were found and styled.
 bool window_style_traffic_lights(void *ns_window, double diameter, double center_y);
 
-/// Turn a floating HUD window into a NON-ACTIVATING PANEL that shows on every
-/// Space, full-screen ones included: the agent HUD has to stay up while the
-/// user is in a full-screen call (Meet, Zoom, Teams), and since macOS 10.14 an
-/// ordinary NSWindow of a regular app can't float over another app's
-/// full-screen Space whatever its level or collection behavior. An NSPanel with
-/// the non-activating style can (what Spotlight-like overlays use).
+/// Build a floating HUD as a NON-ACTIVATING PANEL that shows on every Space,
+/// full-screen ones included: the agent HUD has to stay up while the user is in
+/// a full-screen call (Meet, Zoom, Teams), and since macOS 10.14 an ordinary
+/// NSWindow of a regular app can't float over another app's full-screen Space
+/// whatever its level or collection behavior. An NSPanel with the
+/// non-activating style can (what Spotlight-like overlays use).
 ///
-/// Swaps the window's class to a runtime NSPanel subclass that keeps what tao's
-/// window class adds (its methods and ivars: focusability, background drag)
-/// and never becomes main, then sets the non-activating style, keeps it showing
-/// when Native Intelligence isn't the active app (an NSPanel hides on deactivate by default),
-/// floats it, and lets it join every Space including full-screen ones. It also
-/// stays up when the user hides Native Intelligence (Cmd+H). Run on the main thread, before
-/// the window is first shown. Idempotent: on a window that is already a panel
-/// it only re-asserts the Space behavior and level.
-///
-/// Returns NI_OVERLAY_OK, or why it left the window a plain window (every
-/// normal Space, not full-screen ones, but still up on Cmd+H): its class isn't
-/// a direct NSWindow subclass (a KVO subclass, say), tao's class has a
-/// destructor the copy can't carry, or the panel class would need more memory
-/// than the window was allocated with or move tao's ivars.
+/// Between `begin` and `end`, the next window tao creates is allocated as a
+/// panel class that keeps what tao's own window class adds (focusability,
+/// background drag). It has to be born one: a finished window can't be turned
+/// into a panel, because its web view (WebKit) already observes it and a class
+/// swap breaks those observers. Main thread only, around the creation of that
+/// one window. `begin` returns NI_OVERLAY_OK, or why the window will be an
+/// ordinary one; `end` is safe either way.
 #define NI_OVERLAY_OK 0
-#define NI_OVERLAY_NOT_A_PLAIN_WINDOW 1
+#define NI_OVERLAY_NOT_A_PANEL 1
 #define NI_OVERLAY_CLASS_NOT_COPYABLE 2
-#define NI_OVERLAY_DID_NOT_FIT 3
-int window_make_overlay_panel(void *ns_window);
+#define NI_OVERLAY_NO_TAO_CLASS 3
+#define NI_OVERLAY_NOT_MAIN_THREAD 4
+int window_overlay_panel_begin(void);
+void window_overlay_panel_end(void);
+
+/// Set a window built that way to float over every Space and stay up when
+/// another app is active or Native Intelligence is hidden (Cmd+H). Main thread,
+/// before the window is first shown. Returns NI_OVERLAY_NOT_A_PANEL for an
+/// ordinary window, which then only gets the Cmd+H part.
+int window_configure_overlay_panel(void *ns_window);
 
 /// Bring a window to the front WITHOUT making it key: `orderFrontRegardless`,
 /// where tao's show is `makeKeyAndOrderFront:`. For the agent HUD, a

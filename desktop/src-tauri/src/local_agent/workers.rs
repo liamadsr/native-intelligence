@@ -24,8 +24,8 @@
 //! The URL is always Rust's. It is kept in its own `model.json`, which builds
 //! before L4 never rewrite.
 //!
-//! The menu bar has no model menu (it went on 2026-12-30): Settings › Model
-//! providers shows the choice and is the way back. Rust looks for the two servers
+//! The menu bar has no model menu (it went on 2026-12-30): Settings › Models
+//! shows the choice and is the way back. Rust looks for the two servers
 //! (`GET <base>/models`, the OpenAI list) every [`WATCH_EVERY`] while a folder
 //! is shared and local agents are on ([`watch`]), and before every start or
 //! resume on a local model. A server counts only when every process of this
@@ -100,7 +100,7 @@
 //!   a worker in a folder;
 //! - a coding agent is no longer switched on or off in the tray (2026-12-09):
 //!   what can be taken back is the person's yes. Removing an agent in
-//!   Settings › Model providers (`local_agent_background_request { allow:
+//!   Settings › Models (`local_agent_background_request { allow:
 //!   false }`, no confirm) forgets its folders' yeses and its background yes
 //!   and stops (or parks) its jobs; turning agents off stops every
 //!   job and forgets every agent's yeses. A yes clicked in a confirm that was
@@ -147,16 +147,16 @@ const CAP_WORKERS: &str = "workers";
 /// The model choice and the person's yeses, in `<app_data>/local-agent/`.
 const STORE_FILE: &str = "model.json";
 /// Where the person changes them.
-const WHERE: &str = "Settings \u{203A} Model providers";
+const WHERE: &str = "Settings \u{203A} Models";
 /// The stored choice doesn't parse (a newer Native Intelligence wrote it, or a hand edit).
 const UNREADABLE: &str =
     "this Mac's model choice can't be read by this version of Native Intelligence; pick one again in \
-     Settings \u{203A} Model providers";
+     Settings \u{203A} Models";
 /// A local model that isn't served right now; the page is told no more.
 const LOCAL_DOWN: &str = "the local model this Mac uses isn't available right now (is its app running?); open \
-                          it, or pick another model in Settings \u{203A} Model providers";
+                          it, or pick another model in Settings \u{203A} Models";
 const NO_LOCAL_SUPPORT: &str =
-    "this build of Native Intelligence can't run a local model; pick Native Intelligence in Settings \u{203A} Model providers";
+    "this build of Native Intelligence can't run a local model; pick Native Intelligence in Settings \u{203A} Models";
 /// A worker's `fence` prompt (teammate C3) is refused with this: nothing on
 /// the Mac could hold the person's own CLI to a wider fence.
 pub const NO_WIDER_FENCE: &str = "a coding agent's access can't be widened";
@@ -2274,7 +2274,7 @@ impl Actor {
         Ok(true)
     }
 
-    /// Settings › Model providers' remove: every yes for `worker` taken
+    /// Settings › Models' remove: every yes for `worker` taken
     /// back (its folders and its background yes), with no confirm, for any
     /// id of the right shape (taking a yes back is never refused). Every job
     /// of it stops (or parks), and a start of it still being prepared is
@@ -5027,7 +5027,7 @@ done
             self.svc.models().await.unwrap();
         }
 
-        /// Settings › Model providers' remove: every yes for `worker` taken back.
+        /// Settings › Models' remove: every yes for `worker` taken back.
         async fn remove(&self, worker: &str) {
             assert_eq!(self.svc.background_request(worker.into(), false).await.unwrap(), CONFIRMED);
         }
@@ -5767,7 +5767,7 @@ while IFS= read -r line; do case "$line" in *'"type":"stop"'*) exit 0;; esac; do
         assert_eq!(
             rig.start(Some("claude-code")).await.unwrap_err(),
             "this Mac uses a local model: the model runs here, and Native Intelligence tools still go through Native Intelligence. To use \
-             Claude Code, pick Native Intelligence in Settings \u{203A} Model providers"
+             Claude Code, pick Native Intelligence in Settings \u{203A} Models"
         );
         rig.svc.set_model(ModelChoice::Relay).await.unwrap();
         assert_eq!(rig.on_disk().model, None);

@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Settings › Autonomy: "What the agent has earned" and "What I did on my own
+ * Settings › What the agent can do: "What the agent has earned" and "What I did on my own
  * today" (docs/plans/earned-autonomy.md §5, §6). Shown only while
  * EARNED_AUTONOMY is on (the route says `enabled`); off, it renders nothing.
  *
@@ -18,6 +18,8 @@ import { toast } from '@/lib/toast'
 import type { KindSummary } from '@/lib/autonomy/records'
 import { LEVEL_WORDS, needsLine, recordLine } from '@/lib/autonomy/lines'
 import type { KindDecision } from '@/lib/autonomy/decide'
+import { Button } from '@/components/ui/button'
+import { SettingsGroup, SettingsRow } from '../settings-parts'
 
 export const EARNED_AUTONOMY_URL = '/api/account/autonomy/earned'
 const ATTENTION_ITEMS_URL = '/api/account/attention-items'
@@ -121,83 +123,88 @@ export function EarnedAutonomySection() {
   if (!enabled || !kinds) return null
   return (
     <>
-      <section aria-label="What the agent has earned">
-        <h2 className="mb-1 text-sm font-medium text-muted-foreground">What the agent has earned</h2>
-        <p className="mb-3 text-xs text-muted-foreground">
-          {graduating
+      <SettingsGroup
+        title="What the agent has earned"
+        line={
+          graduating
             ? 'Your record with the agent, per kind of work. When you always approve a kind, the agent offers to do it itself and tell you, with 5 minutes to stop each one. It only does that with your yes, and you can take it back here at any time.'
-            : 'Your record with the agent, per kind of work. For now everything still waits for your yes.'}
-        </p>
+            : 'Your record with the agent, per kind of work. For now everything still waits for your yes.'
+        }
+      >
         {kinds.length === 0 ? (
-          <p className="rounded-lg border px-4 py-3 text-xs text-muted-foreground">
+          <p className="py-4 text-[15px] leading-[22px] text-muted-foreground">
             Nothing yet. As you approve or dismiss the agent’s cards, each kind of work shows up here.
           </p>
         ) : (
-          <ul className="divide-y rounded-lg border">
-            {kinds.map((kind) => (
-              <li key={kind.key} className="px-4 py-3">
-                <div className="flex items-baseline gap-3">
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{kind.label}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{LEVEL_WORDS[kind.level]}</span>
-                </div>
-                <p className="mt-0.5 text-xs text-muted-foreground">{recordLine(kind)}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{needsLine(kind)}</p>
-                {graduating && !kind.alwaysAsks && (
-                  <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                    {kind.level !== 'ask' ? (
-                      <button type="button" className="rounded border px-2 py-1" disabled={busy} onClick={() => void decide(kind.key, 'revoke')}>
-                        Take it back
-                      </button>
-                    ) : kind.blocked === 'pinned' ? (
-                      <button type="button" className="rounded border px-2 py-1" disabled={busy} onClick={() => void decide(kind.key, 'allow_offers')}>
-                        Allow offers again
-                      </button>
-                    ) : kind.eligible === 'tell' ? (
+          <ul>
+            {kinds.map((kind, i) => {
+              const choices =
+                !graduating || kind.alwaysAsks ? null : kind.level !== 'ask' ? (
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void decide(kind.key, 'revoke')}>
+                    Take it back
+                  </Button>
+                ) : kind.blocked === 'pinned' ? (
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void decide(kind.key, 'allow_offers')}>
+                    Allow offers again
+                  </Button>
+                ) : kind.eligible === 'tell' ? (
+                  <>
+                    <Button size="sm" disabled={busy} onClick={() => void decide(kind.key, 'hand_over')}>
+                      Hand it over
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void decide(kind.key, 'not_now')}>
+                      Not now
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void decide(kind.key, 'never')}>
+                      Always ask
+                    </Button>
+                  </>
+                ) : null
+              return (
+                <li key={kind.key} className={i > 0 ? 'st-line' : undefined}>
+                  <SettingsRow
+                    label={kind.label}
+                    hint={
                       <>
-                        <button type="button" className="rounded border bg-foreground px-2 py-1 text-background" disabled={busy} onClick={() => void decide(kind.key, 'hand_over')}>
-                          Hand it over
-                        </button>
-                        <button type="button" className="rounded border px-2 py-1" disabled={busy} onClick={() => void decide(kind.key, 'not_now')}>
-                          Not now
-                        </button>
-                        <button type="button" className="rounded border px-2 py-1" disabled={busy} onClick={() => void decide(kind.key, 'never')}>
-                          Always ask
-                        </button>
+                        <p>{recordLine(kind)}</p>
+                        <p>{needsLine(kind)}</p>
                       </>
-                    ) : null}
-                  </div>
-                )}
-              </li>
-            ))}
+                    }
+                  >
+                    <span className="text-sm text-muted-foreground">{LEVEL_WORDS[kind.level]}</span>
+                  </SettingsRow>
+                  {choices && <div className="flex flex-wrap gap-2 pb-4">{choices}</div>}
+                </li>
+              )
+            })}
           </ul>
         )}
-      </section>
+      </SettingsGroup>
       {graduating && (
-        <section aria-label="What I did on my own today">
-          <h2 className="mb-3 text-sm font-medium text-muted-foreground">What I did on my own today</h2>
+        <SettingsGroup title="What I did on my own today">
           {actions.length === 0 ? (
-            <p className="rounded-lg border px-4 py-3 text-xs text-muted-foreground">Nothing on its own yet today.</p>
+            <p className="py-4 text-[15px] text-muted-foreground">Nothing on its own yet today.</p>
           ) : (
-            <ul className="divide-y rounded-lg border">
-              {actions.map((a) => (
-                <li key={a.id} className="flex items-baseline gap-3 px-4 py-3">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm">{a.title ?? 'An action'}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {STATUS_WORDS[a.status]} · {time(a.ran_at ?? a.run_at)}
-                      {a.status === 'cancelled' && a.reason ? ` · ${a.reason}` : ''}
-                    </span>
-                  </span>
-                  {a.status === 'scheduled' && a.card_id && (
-                    <button type="button" className="shrink-0 rounded border px-2 py-1 text-xs" disabled={busy} onClick={() => void stop(a.card_id as string)}>
-                      Stop
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            actions.map((a) => (
+              <SettingsRow
+                key={a.id}
+                label={a.title ?? 'An action'}
+                hint={
+                  <>
+                    {STATUS_WORDS[a.status]} · {time(a.ran_at ?? a.run_at)}
+                    {a.status === 'cancelled' && a.reason ? ` · ${a.reason}` : ''}
+                  </>
+                }
+              >
+                {a.status === 'scheduled' && a.card_id && (
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void stop(a.card_id as string)}>
+                    Stop
+                  </Button>
+                )}
+              </SettingsRow>
+            ))
           )}
-        </section>
+        </SettingsGroup>
       )}
     </>
   )

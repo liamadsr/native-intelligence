@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Settings › Native Intelligence MCP's "Pick your app": the server URL to copy, a tile per
+ * Settings › Other AI apps' "Add an app": the server URL to copy, a tile per
  * AI app, and the picked app's own way in: its one-click install link, the
  * command to paste, or the steps in its settings. What each app takes lives
  * in lib/mcp/connect-clients.ts; this only draws it.
@@ -23,6 +23,7 @@ import {
   type ConnectServer,
 } from '@/lib/mcp/connect-clients'
 import { cn } from '@/lib/utils'
+import { SettingsRow } from '../settings-parts'
 import { ConnectAppIcon } from './connect-app-icon'
 import { APP_PAGE_ORIGINS, appUrl, isAppPageHost } from '@/lib/app-url'
 
@@ -45,7 +46,6 @@ function getClientOrigin() {
   return host === 'localhost' || host === '127.0.0.1' || isAppPageHost(host) ? window.location.origin : PROD_ORIGIN
 }
 
-const SECTION_HEADING = 'mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground'
 const PANEL_ID = 'ni-mcp-app-panel'
 const tabId = (id: ConnectClientId) => `ni-mcp-app-${id}`
 
@@ -74,48 +74,49 @@ export function ConnectApps() {
   }
 
   return (
-    <div className="space-y-8">
-      <section aria-labelledby="ni-mcp-url">
-        <h2 id="ni-mcp-url" className={SECTION_HEADING}>
-          Server URL
-        </h2>
-        <div className="flex items-center gap-2 rounded-xl border bg-muted/40 py-1.5 pl-3 pr-1.5">
-          <code className="min-w-0 flex-1 truncate font-mono text-sm">{server.url}</code>
-          <CopyButton text={server.url} label="Copy URL" what="the server URL" />
+    <>
+      <section aria-labelledby="ni-mcp-url" className="st-sec">
+        <div className="st-sh">
+          <h2 id="ni-mcp-url">The address to give them</h2>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Every app signs in with your Native Intelligence account. No API key to make or paste.
-        </p>
+        <div className="st-rows">
+          <SettingsRow label="Server URL" hint={<code className="break-all font-mono">{server.url}</code>}>
+            <CopyButton text={server.url} label="Copy URL" what="the server URL" />
+          </SettingsRow>
+        </div>
+        <p className="st-foot">Every app signs in with your Native Intelligence account. No API key to make or paste.</p>
       </section>
 
-      <section aria-labelledby="ni-mcp-apps">
-        <h2 id="ni-mcp-apps" className={SECTION_HEADING}>
-          Pick your app
-        </h2>
-        {/* One row at the page's full width, wrapping in a narrow pane. */}
-        <div
-          role="tablist"
-          aria-labelledby="ni-mcp-apps"
-          onKeyDown={onTabKey}
-          className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2"
-        >
-          {CONNECT_CLIENTS.map((c) => (
-            <AppTile
-              key={c.id}
-              ref={(el) => {
-                tabs.current[c.id] = el
-              }}
-              client={c}
-              picked={c.id === picked}
-              onPick={() => setPicked(c.id)}
-            />
-          ))}
+      <section aria-labelledby="ni-mcp-apps" className="st-sec">
+        <div className="st-sh">
+          <h2 id="ni-mcp-apps">Add an app</h2>
         </div>
-        {/* Keyed: a new app starts with fresh Copy buttons. */}
-        <AppPanel key={client.id} client={client} server={server} />
-        <p className="mt-3 text-xs text-muted-foreground">{OTHER_APP_HINT}</p>
+        <div className="st-rows">
+          {/* One row at the page's full width, wrapping in a narrow pane. */}
+          <div
+            role="tablist"
+            aria-labelledby="ni-mcp-apps"
+            onKeyDown={onTabKey}
+            className="grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-1 py-4"
+          >
+            {CONNECT_CLIENTS.map((c) => (
+              <AppTile
+                key={c.id}
+                ref={(el) => {
+                  tabs.current[c.id] = el
+                }}
+                client={c}
+                picked={c.id === picked}
+                onPick={() => setPicked(c.id)}
+              />
+            ))}
+          </div>
+          {/* Keyed: a new app starts with fresh Copy buttons. */}
+          <AppPanel key={client.id} client={client} server={server} />
+        </div>
+        <p className="st-foot">{OTHER_APP_HINT}</p>
       </section>
-    </div>
+    </>
   )
 }
 
@@ -142,15 +143,15 @@ function AppTile({
       data-connect-tile={client.id}
       onClick={onPick}
       className={cn(
-        'flex flex-col items-center gap-2 rounded-xl border px-2 pb-2.5 pt-3 text-center transition-colors',
+        'flex flex-col items-center gap-2 rounded-2xl px-1 pb-2.5 pt-3 text-center transition-colors',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        picked ? 'border-foreground/30 bg-muted/70' : 'hover:bg-muted/40',
+        picked ? 'bg-[var(--st-fill2)]' : 'hover:bg-[var(--st-fill)]',
       )}
     >
       <ConnectAppIcon id={client.id} />
       <span className="min-w-0">
-        <span className="block truncate text-xs font-medium">{client.name}</span>
-        <span className="block text-[10px] text-muted-foreground">{client.how}</span>
+        <span className="block truncate text-[13px] font-medium">{client.name}</span>
+        <span className="block text-xs text-muted-foreground">{client.how}</span>
       </span>
     </button>
   )
@@ -166,15 +167,15 @@ function AppPanel({ client, server }: { client: ConnectClient; server: ConnectSe
       id={PANEL_ID}
       aria-labelledby={tabId(client.id)}
       data-connect-app={client.id}
-      className="mt-3 space-y-4 rounded-xl border p-5"
+      className="st-line space-y-4 py-5"
     >
       <div className="flex items-center gap-3">
         <ConnectAppIcon id={client.id} />
-        <h3 className="text-sm font-semibold">Add Native Intelligence to {client.name}</h3>
+        <h3 className="text-base font-medium">Add Native Intelligence to {client.name}</h3>
       </div>
 
       {local && (
-        <p className="flex gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+        <p className="flex gap-2 rounded-2xl bg-[var(--st-warnbg)] px-4 py-3 text-sm">
           <TriangleAlert aria-hidden className="mt-px h-3.5 w-3.5 shrink-0" />
           {client.name} connects from its own servers, so it can&apos;t reach this local dev server. Use the hosted app, or a
           public tunnel to this machine.
@@ -183,20 +184,20 @@ function AppPanel({ client, server }: { client: ConnectClient; server: ConnectSe
 
       {client.install && (
         <div>
-          <Button asChild size="sm">
+          <Button asChild size="sm" className="rounded-full">
             <a href={client.install.href(server)} target="_blank" rel="noopener noreferrer" {...SYSTEM_BROWSER_PROPS}>
               {client.install.label}
               <ArrowUpRight aria-hidden className="ml-1 h-3.5 w-3.5" />
             </a>
           </Button>
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="mt-2 text-sm text-muted-foreground">
             Opens {client.name}, which asks you to confirm. Then sign in with your Native Intelligence account when it asks.
           </p>
         </div>
       )}
 
       {client.steps && (
-        <ol className="list-decimal space-y-1.5 pl-5 text-sm marker:text-muted-foreground">
+        <ol className="list-decimal space-y-1.5 pl-5 text-[15px] leading-[22px] marker:text-muted-foreground">
           {client.steps.map((step) => (
             <li key={step}>{step}</li>
           ))}
@@ -204,7 +205,7 @@ function AppPanel({ client, server }: { client: ConnectClient; server: ConnectSe
       )}
 
       {client.open && (
-        <Button asChild variant="outline" size="sm">
+        <Button asChild variant="secondary" size="sm" className="rounded-full">
           <a href={client.open.href} target="_blank" rel="noopener noreferrer" {...SYSTEM_BROWSER_PROPS}>
             {client.open.label}
             <ArrowUpRight aria-hidden className="ml-1 h-3.5 w-3.5" />
@@ -215,16 +216,16 @@ function AppPanel({ client, server }: { client: ConnectClient; server: ConnectSe
       {snippets.map((snippet) => (
         <div key={snippet.label}>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">{snippet.label}</span>
+            <span className="text-sm text-muted-foreground">{snippet.label}</span>
             <CopyButton text={snippet.text} label="Copy" what={snippet.label} />
           </div>
-          <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-all rounded-lg border bg-muted/50 p-3 font-mono text-xs">
+          <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-all rounded-2xl bg-[var(--st-fill)] p-4 font-mono text-[13px]">
             {snippet.text}
           </pre>
         </div>
       ))}
 
-      {client.note && <p className="text-xs text-muted-foreground">{client.note}</p>}
+      {client.note && <p className="text-sm text-muted-foreground">{client.note}</p>}
     </div>
   )
 }
@@ -236,7 +237,7 @@ function CopyButton({ text, label, what }: { text: string; label: string; what: 
     <Button
       variant="ghost"
       size="sm"
-      className="h-7 shrink-0 px-2 text-xs"
+      className="shrink-0 rounded-full"
       aria-label={copied ? 'Copied' : `Copy ${what}`}
       onClick={async () => {
         if (!(await copyTextToClipboard(text))) return

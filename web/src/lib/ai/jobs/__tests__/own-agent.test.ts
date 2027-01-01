@@ -169,7 +169,7 @@ describe('GitHub Copilot', () => {
     const offersAll = [{ id: 'claude-code', label: 'Claude Code' }, { id: 'codex', label: 'Codex' }, { id: 'copilot', label: 'GitHub Copilot' }]
     expect(ownAgentRefusal(copilotMac({ backgroundAgents: ['claude-code', 'codex'], offers: offersAll }), 'copilot')).toMatchObject({
       code: 'AGENT_NOT_ALLOWED',
-      problem: 'Harbor Mac hasn’t allowed GitHub Copilot to run background jobs. Add it under Configured providers; Harbor Mac asks you to confirm.',
+      problem: 'Harbor Mac hasn’t allowed GitHub Copilot to run background jobs. Add it under Where work can run; Harbor Mac asks you to confirm.',
     })
     expect(ownAgentRefusal(copilotMac({ backgroundAgents: ['copilot'], offers: offersAll }), 'codex')).toMatchObject({ code: 'AGENT_NOT_ALLOWED' })
     expect(ownAgentRefusal(copilotMac({ backgroundAgents: ['copilot'], offers: offersAll }), 'claude_code')).toMatchObject({ code: 'AGENT_NOT_ALLOWED' })

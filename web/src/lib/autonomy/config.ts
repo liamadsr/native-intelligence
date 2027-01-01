@@ -4,7 +4,7 @@
  *
  *   empty (or anything unknown)  off: nothing is recorded or shown, as before.
  *   'record'                     each settled card is recorded per person and
- *                                kind, and Settings › Autonomy shows the
+ *                                kind, and Settings › What your agent can do shows the
  *                                record, read-only. Nothing runs without a card.
  *   'graduate'                   also: the agent offers to take over a kind
  *                                that earned it, the person's yes is stored,

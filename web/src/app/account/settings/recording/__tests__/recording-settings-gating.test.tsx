@@ -270,7 +270,7 @@ describe('RecordingSettingsView — environment gating', () => {
 
     // Kept for production desktop users: the permissions panel (both rows,
     // each showing a status or the control that moves it forward)…
-    expect(t).toContain('Permissions')
+    expect(t).toContain('What the Mac lets it hear')
     expect(t).toContain('System Audio Recording') // the permission
     const micRow = container.querySelector('[data-testid="permission-row-microphone"]')
     const systemRow = container.querySelector('[data-testid="permission-row-system-audio"]')
@@ -279,20 +279,20 @@ describe('RecordingSettingsView — environment gating', () => {
     // …and the one meeting setting (desktop-only): Auto-record. Detecting
     // meetings is not a setting any more.
     expect(t).toContain('Meetings')
-    expect(t).toContain('Auto-record meetings')
+    expect(t).toContain('Record by itself')
     expect(t).not.toContain('Detect meetings automatically')
     // Desktop subtitle.
-    expect(t).toContain('Choose how meetings are recorded, and grant audio permissions')
+    expect(t).toContain('How meetings are recorded and turned into text.')
 
     // Diagnostics stay hidden in production.
     expect(t).not.toContain('Audio Input')
     expect(t).not.toContain('Select which microphone')
-    expect(t).not.toContain('Recording Test')
-    expect(t).not.toContain('Start Test Recording')
-    expect(t).not.toContain('Transcription Configuration')
-    expect(t).not.toContain('Voice ID Model')
+    expect(t).not.toContain('Recording test')
+    expect(t).not.toContain('Start test recording')
+    expect(t).not.toContain('Uses Deepgram Nova-3')
+    expect(t).not.toContain('Voice ID model')
     expect(t).not.toContain('Voice ID auto-accept delay')
-    expect(t).not.toContain('System Requirements')
+    expect(t).not.toContain('System requirements')
   })
 
   it('lower environment: shows all sections', async () => {
@@ -303,15 +303,15 @@ describe('RecordingSettingsView — environment gating', () => {
     // The permission stays visible…
     expect(t).toContain('System Audio Recording')
     // …and the desktop subtitle + every section appears.
-    expect(t).toContain('Choose how meetings are recorded, and grant audio permissions')
+    expect(t).toContain('How meetings are recorded and turned into text.')
     expect(t).not.toContain('Audio Input')
-    expect(t).toContain('Auto-record meetings')
+    expect(t).toContain('Record by itself')
     expect(t).not.toContain('Detect meetings automatically')
-    expect(t).toContain('Recording Test')
-    expect(t).toContain('Start Test Recording')
-    expect(t).toContain('Transcription Configuration')
-    expect(t).toContain('Voice ID Model')
-    expect(t).toContain('System Requirements')
+    expect(t).toContain('Recording test')
+    expect(t).toContain('Start test recording')
+    expect(t).toContain('Uses Deepgram Nova-3')
+    expect(t).toContain('Voice ID model')
+    expect(t).toContain('System requirements')
   })
 
   it('the System Audio Recording permission row is present in BOTH environments (exactly once)', async () => {
@@ -546,7 +546,8 @@ describe('RecordingSettingsView — Local transcription (desktop local-stt modul
       lowerEnv = env
       local.modules = []
       await mount()
-      expect(text()).not.toContain('Local transcription')
+      expect(text()).not.toContain('Turning it into text')
+      expect(text()).not.toContain('On this Mac')
       expect(container.querySelector('[data-testid="local-module-row-local-stt"]')).toBeNull()
     })
 
@@ -557,15 +558,16 @@ describe('RecordingSettingsView — Local transcription (desktop local-stt modul
       const row = container.querySelector('[data-testid="local-module-row-local-stt"]')
       expect(row).not.toBeNull()
       const t = row!.textContent || ''
-      expect(t).toContain('Local transcription')
+      expect(text()).toContain('Turning it into text')
+      expect(t).toContain('On this Mac')
       expect(t).toContain('Beta')
-      expect(t).toContain('Meeting audio never leaves your device. Free and unlimited.')
+      expect(t).toContain('The audio never leaves your Mac. Free, with no limit.')
       expect(t).toContain('Downloads automatically (~800 MB).')
       expect(t).not.toContain('Recommended for Macs with 16 GB+ memory')
       // NVIDIA credit: the models and their licenses, linked to the license
       // pages the desktop's bundled notices use.
       expect(t).toContain(
-        'Speech models by NVIDIA — Nemotron Speech Streaming (NVIDIA Open Model License) and Nemotron 3 Diarization (OpenMDW-1.1)',
+        'Speech models by NVIDIA: Nemotron Speech Streaming (NVIDIA Open Model License) and Nemotron 3 Diarization (OpenMDW-1.1)',
       )
       const licenseLinks = [...row!.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])
       expect(licenseLinks).toEqual([
@@ -652,8 +654,8 @@ describe('RecordingSettingsView — no choices that needn\'t be (Liam, 2026-10-0
     meetings.autoRecord = true
     await mount()
     const row = container.querySelector('[data-testid="auto-record-row"]')!
-    expect(row.textContent).toContain('Auto-record meetings')
-    expect(row.textContent).toContain('When off, Native Intelligence asks before it records.')
+    expect(row.textContent).toContain('Record by itself')
+    expect(row.textContent).toContain('When it’s off, Native Intelligence asks first.')
     const toggle = row.querySelector('[role="switch"]') as HTMLButtonElement
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     // Never disabled (detection is always on, not a setting).

@@ -6,7 +6,6 @@ import { Loader2, LogOut, Building2, Check } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   AlertDialog,
@@ -20,6 +19,18 @@ import {
 } from '@/components/ui/alert-dialog'
 import { toast } from '@/lib/toast'
 import { AllThreadMentionShares } from '@/components/email/thread-mention-shares'
+import { SettingsGroup, SettingsPage, SettingsRow } from '../settings-parts'
+
+const TITLE = 'Profile'
+const LINE = 'Your name, and the workspaces you’re in.'
+
+/** A role as the page says it. */
+function roleWords(role: string): string {
+  if (role === 'owner') return 'You own it.'
+  if (role === 'admin') return 'You’re an admin.'
+  if (role === 'member') return 'You’re a member.'
+  return role.charAt(0).toUpperCase() + role.slice(1)
+}
 
 interface UserProfile {
   id: string
@@ -161,174 +172,120 @@ export function ProfileView() {
 
   if (loading) {
     return (
-      <div className="space-y-8">
-        <div>
-          <Skeleton className="mb-3 h-4 w-16" />
-          <div className="rounded-xl border border-border bg-card">
-            <div className="flex items-center justify-between px-5 py-4">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-10 w-10 rounded-full" />
-            </div>
-            <div className="mx-5 border-t border-dashed border-border" />
-            <div className="flex items-center justify-between px-5 py-4">
-              <Skeleton className="h-4 w-16" />
-              <Skeleton className="h-4 w-40" />
-            </div>
-            <div className="mx-5 border-t border-dashed border-border" />
-            <div className="flex items-center justify-between px-5 py-4">
-              <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-9 w-48" />
-            </div>
-          </div>
-        </div>
-        <div>
-          <Skeleton className="mb-3 h-4 w-32" />
-          <div className="rounded-xl border border-border bg-card">
-            <div className="flex items-center justify-between px-5 py-4">
-              <div className="flex items-center gap-3">
-                <Skeleton className="h-9 w-9 rounded-lg" />
-                <div>
-                  <Skeleton className="h-4 w-24" />
-                  <Skeleton className="mt-1.5 h-3 w-16" />
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <SettingsPage title={TITLE} line={LINE}>
+        <SettingsGroup>
+          <SettingsRow label="Picture"><Skeleton className="h-10 w-10 rounded-full" /></SettingsRow>
+          <SettingsRow label="Full name"><Skeleton className="h-9 w-48" /></SettingsRow>
+          <SettingsRow label="Email"><Skeleton className="h-4 w-40" /></SettingsRow>
+        </SettingsGroup>
+        <SettingsGroup title="Your workspaces">
+          <SettingsRow
+            icon={<Skeleton className="h-9 w-9 shrink-0 rounded-lg" />}
+            label={<Skeleton className="h-4 w-24" />}
+            hint={<Skeleton className="mt-1.5 h-3 w-16" />}
+          />
+        </SettingsGroup>
+      </SettingsPage>
     )
   }
 
-  if (!profile) return null
+  if (!profile) return <SettingsPage title={TITLE} line={LINE} />
 
   return (
-    <div className="space-y-8">
-      {/* Account info card */}
-      <div>
-        <h3 className="mb-3 text-sm font-medium text-muted-foreground">Account</h3>
-        <div className="rounded-xl border border-border bg-card">
-          {/* Profile picture row */}
-          <div className="flex items-center justify-between px-5 py-4">
-            <div>
-              <p className="text-sm font-medium">Profile picture</p>
-            </div>
-            <Avatar className="h-10 w-10">
-              <AvatarImage src={profile.avatar_url ?? undefined} />
-              <AvatarFallback className="bg-emerald-600 text-sm font-medium text-white">
-                {getInitials(profile.name, profile.email)}
-              </AvatarFallback>
-            </Avatar>
-          </div>
+    <SettingsPage title={TITLE} line={LINE}>
+      <SettingsGroup>
+        <SettingsRow label="Picture">
+          <Avatar className="h-10 w-10">
+            <AvatarImage src={profile.avatar_url ?? undefined} />
+            <AvatarFallback className="bg-emerald-600 text-sm font-medium text-white">
+              {getInitials(profile.name, profile.email)}
+            </AvatarFallback>
+          </Avatar>
+        </SettingsRow>
+        <SettingsRow label="Full name" labelFor="profile-full-name">
+          {savingName && (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
+          )}
+          {nameSaved && (
+            <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+          )}
+          <Input
+            id="profile-full-name"
+            value={fullName}
+            onChange={(e) => handleNameChange(e.target.value)}
+            onBlur={() => {
+              // Save immediately on blur if changed
+              if (nameChanged) {
+                if (nameTimeout.current) clearTimeout(nameTimeout.current)
+                saveName(fullName)
+              }
+            }}
+            placeholder="Your name"
+            className="h-9 w-48 text-sm"
+          />
+        </SettingsRow>
+        <SettingsRow label="Email">
+          <span className="min-w-0 break-words text-[15px] text-muted-foreground">{profile.email}</span>
+        </SettingsRow>
+      </SettingsGroup>
 
-          <div className="mx-5 border-t border-dashed border-border" />
-
-          {/* Email row */}
-          <div className="flex items-center justify-between px-5 py-4">
-            <div>
-              <p className="text-sm font-medium">Email</p>
-            </div>
-            <p className="text-sm text-muted-foreground">{profile.email}</p>
-          </div>
-
-          <div className="mx-5 border-t border-dashed border-border" />
-
-          {/* Full name row */}
-          <div className="flex items-center justify-between gap-4 px-5 py-4">
-            <div>
-              <p className="text-sm font-medium">Full name</p>
-            </div>
-            <div className="relative flex items-center gap-2">
-              <Input
-                value={fullName}
-                onChange={(e) => handleNameChange(e.target.value)}
-                onBlur={() => {
-                  // Save immediately on blur if changed
-                  if (nameChanged) {
-                    if (nameTimeout.current) clearTimeout(nameTimeout.current)
-                    saveName(fullName)
-                  }
-                }}
-                placeholder="Your name"
-                className="h-9 w-48 text-sm"
-              />
-              {savingName && (
-                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
-              )}
-              {nameSaved && (
-                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Workspace access */}
-      <div>
-        <h3 className="mb-3 text-sm font-medium text-muted-foreground">Workspace access</h3>
-        <div className="rounded-xl border border-border bg-card">
-          {workspaces.length === 0 ? (
-            <div className="px-5 py-4 text-sm text-muted-foreground">
-              No workspaces found.
-            </div>
-          ) : (
-            workspaces.map((ws, i) => (
-              <div key={ws.id}>
-                {i > 0 && <div className="mx-5 border-t border-dashed border-border" />}
-                <div className="flex items-center justify-between gap-4 px-5 py-4">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
-                      {ws.logo_url ? (
-                        <img
-                          src={ws.logo_url}
-                          alt={ws.name}
-                          className="h-9 w-9 rounded-lg object-cover"
-                        />
-                      ) : (
-                        <Building2 className="h-4 w-4 text-muted-foreground" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate text-sm font-medium">{ws.name}</p>
-                        {ws.id === currentWorkspaceId && (
-                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Current</Badge>
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground capitalize">{ws.role}</p>
-                    </div>
-                  </div>
+      <SettingsGroup title="Your workspaces">
+        {workspaces.length === 0 ? (
+          <p className="py-4 text-[15px] text-muted-foreground">No workspaces found.</p>
+        ) : (
+          workspaces.map((ws) => (
+            <SettingsRow
+              key={ws.id}
+              icon={
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+                  {ws.logo_url ? (
+                    <img
+                      src={ws.logo_url}
+                      alt={ws.name}
+                      className="h-9 w-9 rounded-lg object-cover"
+                    />
+                  ) : (
+                    <Building2 className="h-4 w-4 text-muted-foreground" />
+                  )}
+                </div>
+              }
+              label={ws.name}
+              hint={roleWords(ws.role)}
+            >
+              {(ws.id === currentWorkspaceId || ws.role !== 'owner') && (
+                <>
+                  {ws.id === currentWorkspaceId && <span className="text-sm text-muted-foreground">Open now</span>}
                   {ws.role !== 'owner' && (
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="shrink-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                      className="shrink-0 text-destructive shadow-none hover:bg-destructive/10 hover:text-destructive"
                       onClick={() => setLeaveWorkspace(ws)}
                       disabled={leavingId === ws.id}
                     >
                       {leavingId === ws.id ? (
-                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
-                        <LogOut className="mr-1.5 h-3.5 w-3.5" />
+                        <LogOut className="h-3.5 w-3.5" />
                       )}
                       Leave
                     </Button>
                   )}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+                </>
+              )}
+            </SettingsRow>
+          ))
+        )}
+      </SettingsGroup>
 
       {/* Emails shared by mention (migration 673, decision 1): the person's own
           live shares, each with Stop sharing. Removing the mention does not end
-          a share; this is where it ends. */}
-      <div>
-        <h3 className="mb-3 text-sm font-medium text-muted-foreground">Shared emails</h3>
-        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          a share; this is where it ends. The list brings its own side padding. */}
+      <SettingsGroup title="Emails you share" line="Threads that others can read from a task or a note.">
+        <div className="-mx-5 overflow-hidden rounded-3xl">
           <AllThreadMentionShares />
         </div>
-      </div>
+      </SettingsGroup>
 
       {/* Leave workspace confirmation */}
       <AlertDialog open={!!leaveWorkspace} onOpenChange={(open) => !open && setLeaveWorkspace(null)}>
@@ -350,6 +307,6 @@ export function ProfileView() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </SettingsPage>
   )
 }

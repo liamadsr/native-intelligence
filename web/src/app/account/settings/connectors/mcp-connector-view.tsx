@@ -4,7 +4,7 @@
  * One connected MCP server's page under Settings › Connectors
  * (`connectors/mcp/{id}`), laid out like Claude's per-connector page:
  *
- *   ← Your connectors
+ *   ‹ Connectors
  *   [icon] Name  label                       Disconnect  ⋯ (Refresh tools, Turn off/on)
  *   what it is, where it lives
  *   Tool permissions   Read-only / Write & delete groups, each collapsible,
@@ -26,8 +26,7 @@
  * (its tool permissions kept).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, ArrowLeft, Ban, ChevronDown, CircleCheck, Ellipsis, Hand, Loader2 } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { Ellipsis, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -35,8 +34,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { mcpCause } from '@/lib/integrations/connections'
@@ -49,7 +46,6 @@ import {
   canAlwaysAllow,
   groupPermission,
   groupToolsByType,
-  TOOL_PERMISSIONS,
   toolDisplayName,
   toolPermission,
   withToolPermission,
@@ -58,6 +54,7 @@ import {
 import { ToolPermissionGroup, type ToolPermissionRow } from '@/components/tool-permissions/tool-permission-controls'
 import { RowIcon } from '../../(dashboard)/side-panels/connections-section'
 import { useSettingsNavigate } from '../settings-shell'
+import { SettingsGroup, SettingsPage, SettingsRow } from '../settings-parts'
 
 interface McpTool {
   name: string
@@ -88,7 +85,6 @@ interface McpServer {
 type ServerWrite = { is_enabled: boolean } | { tool_permission: { tools: string[]; permission: ToolPermission } }
 
 const AUTH_LABEL: Record<McpServer['auth_type'], string> = { none: 'No sign-in', bearer: 'Bearer token', oauth2: 'OAuth' }
-
 
 const ALWAYS_ASKS = 'It can publish, schedule or delete for you, so it always asks.'
 
@@ -253,158 +249,153 @@ export function McpConnectorView({ id }: { id: string }) {
     host = server?.server_url ?? ''
   }
 
-  return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-3xl px-8 py-10">
-        <button
-          type="button"
-          onClick={backToConnectors}
-          className="-ml-1 inline-flex items-center gap-2 rounded-md px-1 py-0.5 text-sm text-foreground transition-colors hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-        >
-          <ArrowLeft aria-hidden className="h-4 w-4" />
-          Your connectors
-        </button>
+  if (loading) {
+    return (
+      <SettingsPage
+        title={
+          <>
+            <span className="sr-only">Connector</span>
+            <Skeleton className="h-8 w-40" />
+          </>
+        }
+        mark={<Skeleton className="size-9 rounded-lg" />}
+      >
+        <div aria-hidden>
+          <Skeleton className="h-40 w-full rounded-3xl" />
+        </div>
+      </SettingsPage>
+    )
+  }
 
-        {loading ? (
-          <div className="mt-8 space-y-4" aria-hidden>
-            <div className="flex items-center gap-3">
-              <Skeleton className="size-9 rounded-lg" />
-              <Skeleton className="h-6 w-40" />
+  if (!server) {
+    return (
+      <SettingsPage title="Connector">
+        <p className="st-note !mt-0">This connector isn&apos;t connected anymore.</p>
+      </SettingsPage>
+    )
+  }
+
+  return (
+    <>
+      <SettingsPage
+        mark={
+          <RowIcon
+            size="md"
+            row={{
+              kind: 'mcp',
+              provider: suggested?.id ?? 'mcp',
+              capability: 'mcp',
+              mcp: { serverId: server.id, serverUrl: server.server_url, suggested },
+            }}
+          />
+        }
+        title={
+          <>
+            {server.display_name}{' '}
+            <span className="text-[15px] font-normal tracking-normal text-muted-foreground">{suggested ? 'MCP' : 'Custom MCP'}</span>
+          </>
+        }
+        line={
+          <>
+            {suggested?.description && <span className="block">{suggested.description}.</span>}
+            <span className="select-text">{host}</span> · {AUTH_LABEL[server.auth_type]}
+          </>
+        }
+        action={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmOpen(true)}>
+              Disconnect
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`More for ${server.display_name}`}
+                  className="flex w-[38px] shrink-0 items-center justify-center !px-0 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+                >
+                  {refreshing ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <Ellipsis aria-hidden className="h-4 w-4" />}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem disabled={refreshing} onSelect={() => void refreshTools()}>
+                  Refresh tools
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setEnabled(!server.is_enabled)}>
+                  {server.is_enabled ? 'Turn off' : 'Turn on'}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        }
+      >
+        {!server.is_enabled && (
+          <SettingsGroup>
+            <SettingsRow label="Off" hint={<>The agent sees none of {server.display_name}&apos;s tools.</>}>
+              <Button variant="secondary" size="sm" onClick={() => setEnabled(true)}>
+                Turn on
+              </Button>
+            </SettingsRow>
+          </SettingsGroup>
+        )}
+
+        {cause === 'mcp_expired' && server.auth_type === 'oauth2' ? (
+          <div data-mcp-reconnect="" className="st-note is-warn flex items-center gap-4 first:!mt-0">
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">Sign-in expired</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                {server.display_name} couldn&apos;t renew its sign-in, so the agent can&apos;t use its tools. Reconnect to sign in again; your tool permissions stay as they are.
+              </p>
+              {reconnectError && <p className="mt-1 select-text text-sm text-[var(--st-warn)]">{reconnectError}</p>}
             </div>
-            <Skeleton className="h-4 w-72" />
-            <Skeleton className="h-40 w-full rounded-xl" />
-          </div>
-        ) : !server ? (
-          <div className="mt-8">
-            <p className="text-sm text-muted-foreground">This connector isn&apos;t connected anymore.</p>
+            <Button size="sm" className="shrink-0 rounded-full" onClick={reconnect} disabled={reconnecting} aria-busy={reconnecting || undefined}>
+              {reconnecting && <Loader2 aria-hidden className="mr-1 size-3 animate-spin motion-reduce:animate-none" />}
+              Reconnect
+            </Button>
           </div>
         ) : (
-          <>
-            <div className="mt-6 flex items-center gap-3">
-              <RowIcon
-                size="md"
-                row={{
-                  kind: 'mcp',
-                  provider: suggested?.id ?? 'mcp',
-                  capability: 'mcp',
-                  mcp: { serverId: server.id, serverUrl: server.server_url, suggested },
-                }}
-              />
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                <h1 className="truncate text-xl font-semibold">{server.display_name}</h1>
-                <span className="shrink-0 rounded border px-1 py-px text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  {suggested ? 'MCP' : 'Custom MCP'}
-                </span>
-              </div>
-              <Button variant="secondary" size="sm" className="shrink-0" onClick={() => setConfirmOpen(true)}>
-                Disconnect
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={`More for ${server.display_name}`}
-                    className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-                  >
-                    {refreshing ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <Ellipsis aria-hidden className="h-4 w-4" />}
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem disabled={refreshing} onSelect={() => void refreshTools()}>
-                    Refresh tools
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setEnabled(!server.is_enabled)}>
-                    {server.is_enabled ? 'Turn off' : 'Turn on'}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-
-            {suggested?.description && <p className="mt-4 text-muted-foreground">{suggested.description}.</p>}
-            <p className={cn('text-sm text-muted-foreground', suggested?.description ? 'mt-1' : 'mt-4')}>
-              <span className="select-text">{host}</span> · {AUTH_LABEL[server.auth_type]}
-            </p>
-
-            {!server.is_enabled && (
-              <div className="mt-5 flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2 text-sm">
-                <span className="text-muted-foreground">Off: the agent sees none of {server.display_name}&apos;s tools.</span>
-                <Button variant="outline" size="sm" className="h-7 shrink-0 px-3 text-xs" onClick={() => setEnabled(true)}>
-                  Turn on
-                </Button>
-              </div>
-            )}
-
-            {cause === 'mcp_expired' && server.auth_type === 'oauth2' ? (
-              <div data-mcp-reconnect="" className="mt-5 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2.5">
-                <div className="flex items-start gap-3">
-                  <AlertCircle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
-                  <div className="min-w-0 flex-1 text-sm">
-                    <p className="font-medium text-foreground">Sign-in expired</p>
-                    <p className="mt-0.5 text-muted-foreground">
-                      {server.display_name} couldn&apos;t renew its sign-in, so the agent can&apos;t use its tools. Reconnect to sign in again; your tool permissions stay as they are.
-                    </p>
-                    {reconnectError && <p className="mt-1 select-text text-xs text-amber-700 dark:text-amber-400">{reconnectError}</p>}
-                  </div>
-                  <Button size="sm" className="h-7 shrink-0 px-3 text-xs" onClick={reconnect} disabled={reconnecting} aria-busy={reconnecting || undefined}>
-                    {reconnecting && <Loader2 aria-hidden className="mr-1 size-3 animate-spin motion-reduce:animate-none" />}
-                    Reconnect
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              server.last_error && (
-                <div className="mt-5 rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2">
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-500" />
-                    <div className="min-w-0 text-xs text-red-500">
-                      <p className="select-text">{server.last_error}</p>
-                    </div>
-                  </div>
-                </div>
-              )
-            )}
-
-            <section aria-labelledby="tool-permissions" className="mt-10">
-              <h2 id="tool-permissions" className="text-base font-semibold">
-                Tool permissions
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">Choose when the agent is allowed to use these tools.</p>
-
-              {tools.length === 0 ? (
-                <div className="mt-4 rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-                  No tools found yet.{' '}
-                  <button
-                    type="button"
-                    onClick={() => void refreshTools()}
-                    disabled={refreshing}
-                    className="text-foreground underline-offset-2 hover:underline disabled:opacity-60"
-                  >
-                    Refresh tools
-                  </button>
-                </div>
-              ) : (
-                <div className="mt-4 space-y-2">
-                  <ToolGroup title="Read-only tools" tools={groups.readOnly} server={server} onSet={setPermission} />
-                  <ToolGroup title="Write & delete tools" tools={groups.write} server={server} onSet={setPermission} />
-                </div>
-              )}
-            </section>
-          </>
+          server.last_error && <p className="st-note is-warn select-text first:!mt-0">{server.last_error}</p>
         )}
-      </div>
 
-      {server && (
-        <ConfirmDialog
-          open={confirmOpen}
-          onOpenChange={setConfirmOpen}
-          title={`Disconnect ${server.display_name}?`}
-          description="The agent loses its tools and your permission choices are forgotten. You can connect it again from Discover."
-          confirmLabel="Disconnect"
-          busy={disconnecting}
-          onConfirm={() => void disconnect()}
-        />
-      )}
-    </div>
+        <SettingsGroup
+          id="tool-permissions"
+          title="Tool permissions"
+          line="Choose when the agent is allowed to use these tools."
+          bare
+        >
+          {/* The shared groups draw a line under their lists: the card's edge is that here. */}
+          <div className="st-rows divide-y divide-[var(--st-line)] !py-1.5 [&_ul]:border-b-0">
+            {tools.length === 0 ? (
+              <p className="py-4 text-[15px] text-muted-foreground">
+                No tools found yet.{' '}
+                <button
+                  type="button"
+                  onClick={() => void refreshTools()}
+                  disabled={refreshing}
+                  className="text-foreground underline underline-offset-2 disabled:opacity-60"
+                >
+                  Refresh tools
+                </button>
+              </p>
+            ) : (
+              <>
+                <ToolGroup title="Read-only tools" tools={groups.readOnly} server={server} onSet={setPermission} />
+                <ToolGroup title="Write & delete tools" tools={groups.write} server={server} onSet={setPermission} />
+              </>
+            )}
+          </div>
+        </SettingsGroup>
+      </SettingsPage>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={`Disconnect ${server.display_name}?`}
+        description="The agent loses its tools and your permission choices are forgotten. You can connect it again from Add more."
+        confirmLabel="Disconnect"
+        busy={disconnecting}
+        onConfirm={() => void disconnect()}
+      />
+    </>
   )
 }
 

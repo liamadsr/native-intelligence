@@ -19,7 +19,7 @@ describe('isDemoRequest', () => {
   })
 
   it('leaves every other request alone', () => {
-    expect(isDemoRequest('/', ORIGIN, '/api/sky?tz=UTC')).toBe(false)
+    expect(isDemoRequest('/', ORIGIN, '/api/version')).toBe(false)
     expect(isDemoRequest('/demo/app', ORIGIN, '/api/oauth/status')).toBe(true)
     expect(isDemoRequest('/', ORIGIN, '/api/accounting')).toBe(false)
     expect(isDemoRequest('/', ORIGIN, 'https://elsewhere.example/api/account/contacts/1')).toBe(false)
@@ -88,7 +88,7 @@ describe('installDemoFetch', () => {
     expect(await post.json()).toEqual({})
     expect(window.__demoMisses).toEqual(['/api/account/not-saved'])
 
-    await fetch('/api/sky')
+    await fetch('/api/version')
     expect(server).toHaveBeenCalledTimes(1)
 
     // A visitor who signs in and lands in the app gets the real server.
