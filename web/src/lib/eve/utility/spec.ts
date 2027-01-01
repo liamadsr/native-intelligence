@@ -57,6 +57,7 @@ import {
   KNOWLEDGE_BRIEF_PROMPT,
   LOOK_AHEAD_EXTRACT_PROMPT,
   MEETING_REPLY_PROMPT,
+  CUSTOMER_CALL_PROMPT,
   FORM_QUESTIONS_PROMPT,
   LEAD_INTAKE_PROMPT,
   MAIL_SORT_PROMPT,
@@ -465,6 +466,21 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     maxSteps: STRUCTURED_MAX_STEPS,
     maxOutputTokens: 600,
     timeoutMs: 45_000,
+    privateRouting: true,
+  },
+  // A customer on the phone (src/lib/customer-calls/understand.ts): their latest
+  // words to what they say about the job. Someone is waiting on the line, so it
+  // is quick or not at all.
+  customer_call: {
+    surface: 'customer_call',
+    feature: 'customer_call',
+    requiredParams: [],
+    systemPrompt: () => CUSTOMER_CALL_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 700,
+    timeoutMs: 12_000,
+    localTimeoutMs: MEETING_REPLY_LOCAL_TIMEOUT_MS,
+    tooQuickForOwnAgent: true,
     privateRouting: true,
   },
   // A website form's first entry (src/lib/website-forms/match.ts): which question is which. It reads what a customer typed, so private hosts only.

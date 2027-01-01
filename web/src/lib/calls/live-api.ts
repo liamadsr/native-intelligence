@@ -35,7 +35,7 @@ export interface LiveInputMessage {
 /** The `session` an accept carries (SIP negotiates the audio format, so there is none). */
 export interface LiveSessionConfig {
   type: 'live'
-  model: typeof GPT_LIVE_MODEL
+  model: typeof GPT_LIVE_MODEL | 'gpt-live-1.1'
   instructions: string
   input?: LiveInputMessage[]
   audio?: { output?: { voice?: string } }
@@ -80,4 +80,23 @@ export function rejectLiveCall(sessionId: string, statusCode: number, deps: Live
 /** Hang up a call. */
 export function hangUpLiveCall(sessionId: string, deps: LiveApiDeps): Promise<LiveApiResult> {
   return post(`${encodeURIComponent(sessionId)}/hangup`, undefined, deps)
+}
+
+export type BrowserSession = { ok: true; sessionId: string; answer: string } | { ok: false; status: number; code: string | null }
+
+/** Start a session with a browser instead of a phone: its WebRTC offer in, ours to give it back. Its bridge attaches like a call's. */
+export async function openBrowserSession(offer: string, session: LiveSessionConfig, deps: LiveApiDeps): Promise<BrowserSession> {
+  try {
+    const res = await (deps.fetch ?? fetch)(LIVE_SESSIONS_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${deps.apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session, transport: { type: 'webrtc', sdp: offer } }),
+      signal: AbortSignal.timeout(15_000),
+    })
+    const out = (await res.json().catch(() => null)) as { session?: { id?: unknown }; transport?: { sdp?: unknown }; error?: { code?: unknown } } | null
+    if (res.ok && typeof out?.session?.id === 'string' && typeof out.transport?.sdp === 'string') return { ok: true, sessionId: out.session.id, answer: out.transport.sdp }
+    return { ok: false, status: res.status, code: typeof out?.error?.code === 'string' ? out.error.code : null }
+  } catch {
+    return { ok: false, status: 0, code: 'network' }
+  }
 }

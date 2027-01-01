@@ -9,13 +9,20 @@
 
 import { PhoneSection } from '@/components/communication/phone-section'
 import { useAssistantName } from '@/lib/voice/assistant-name-store'
-import { SettingsPage } from '../settings-parts'
+import { SettingsAnchor, SettingsPage } from '../settings-parts'
 
 export function PhoneSettingsView() {
   const { name } = useAssistantName()
   return (
     <SettingsPage title="Phone" line={`Text ${name} from your phone, or call it.`}>
       <PhoneSection />
+      <p className="st-foot text-center">
+        For customers’ calls, open{' '}
+        <SettingsAnchor href="/account/settings/calls" className="font-medium text-foreground underline underline-offset-4">
+          Calls
+        </SettingsAnchor>
+        .
+      </p>
     </SettingsPage>
   )
 }

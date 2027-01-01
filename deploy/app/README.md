@@ -28,7 +28,7 @@ is not HTTP). It sends every name
 in `APP_HOSTS` (its `.env`) to this stack's proxy, `ni-app-proxy`, the one
 container of the stack on the shared network `ni-edge`. The proxy sends
 `/eve/<name>/v1/*` to that agent, `/api/inngest` and the live calls
-(`/api/calls/live`, `/api/calls/meeting/status`) to the worker, and everything else
+(`/api/calls/live`, `/api/calls/meeting/status`, `/api/account/calls/try`) to the worker, and everything else
 to web. The app's containers sit on their own network, `ni-app`, which has a way out
 to the internet and nothing else on it.
 
@@ -519,7 +519,7 @@ The role is the container's command (`entrypoint.sh`):
 | Command | What runs |
 |---|---|
 | `web` | `next start`. `/eve/<name>/v1/*` is sent to agents that run elsewhere. |
-| `worker` | The same server. Route `/api/inngest` and the live calls (`/api/calls/live`, `/api/calls/meeting/status`) to it. |
+| `worker` | The same server. Route `/api/inngest` and the live calls (`/api/calls/live`, `/api/calls/meeting/status`, `/api/account/calls/try`) to it. |
 | `agent <name>` | One agent's built server, as `eve start` runs it (`entrypoint.sh` says what differs). |
 | `cron` | supercronic with `cron/crontab`: calls the web role's `/api/cron/*` routes. |
 

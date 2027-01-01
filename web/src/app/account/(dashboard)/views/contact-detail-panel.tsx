@@ -102,6 +102,7 @@ import {
 import { emitEntityUpdated } from '@/lib/entity-events'
 import { startFindContactEmail } from '../prospecting/start-event'
 import { LinkedDeals } from '@/components/crm/linked-deals'
+import { ContactCalls } from '@/components/calls/contact-calls'
 import { useLead } from '@/components/leads/use-leads'
 import { LeadBookedCard, LeadPhoneLine, LeadWaysChip, SamePersonCard } from '@/components/leads/lead-cards'
 import { LeadReplyCard } from '@/components/leads/lead-reply'
@@ -809,6 +810,9 @@ export function ContactDetailPanel({
                         }}
                       />
                     )}
+
+                    {/* Their calls to the business, and what the agent booked. */}
+                    <ContactCalls key={`calls:${contactId}`} contactId={contactId} name={contact.full_name} onChanged={() => void reloadContact()} />
 
                     {/* Notes */}
                     <div className="space-y-2">

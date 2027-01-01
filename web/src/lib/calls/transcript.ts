@@ -22,6 +22,9 @@ interface Fragment {
 /** The most of the caller's words one hand-off carries (a turn's message cap is 16,000). */
 export const CALL_HANDOFF_MAX_CHARS = 4_000
 
+/** An answer may start this much before the last word is out. */
+const OVERLAP_MS = 400
+
 /**
  * GPT-Live's special tokens (`<|SpawnThinking|>` and the like) can leak into
  * its transcript, whole or in pieces split across fragments (a call carried a
@@ -87,6 +90,38 @@ export class CallTranscript {
   /** The newest caller fragment's end, or null before they said anything. */
   lastCallerEndMs(): number | null {
     return this.input.at(-1)?.endMs ?? null
+  }
+
+  /**
+   * The call as turns, in the order they were said: one side's fragments
+   * together until the other's begin. `ms` is where a turn starts.
+   */
+  turns(): Array<{ who: 'caller' | 'agent'; text: string; ms: number }> {
+    const all = [...this.input.map((f) => ({ f, who: 'caller' as const })), ...this.output.map((f) => ({ f, who: 'agent' as const }))].sort((a, b) => a.f.startMs - b.f.startMs)
+    const groups: Array<{ who: 'caller' | 'agent'; list: Fragment[] }> = []
+    for (const { f, who } of all) {
+      const last = groups.at(-1)
+      if (last?.who === who) last.list.push(f)
+      else groups.push({ who, list: [f] })
+    }
+    return groups.map((g) => ({ who: g.who, text: joinFragments(g.list), ms: Math.max(0, Math.round(g.list[0].startMs)) })).filter((t) => t.text)
+  }
+
+  /**
+   * What the agent had said since `sinceMs` when the caller gave an answer:
+   * their newest words up to `untilMs` that hold its first word (their newest
+   * of all up to then, when none does). Words after that are another turn's.
+   */
+  agentBefore(sinceMs: number, answer: string, untilMs: number): string {
+    const first = answer.toLowerCase().match(/[a-z]+/)?.[0]
+    const theirs = this.input.filter((f) => f.startMs >= sinceMs && f.endMs <= untilMs)
+    const at = ((first ? theirs.findLast((f) => new RegExp(`\\b${first}\\b`, 'i').test(f.text)) : undefined) ?? theirs.at(-1))?.startMs ?? untilMs
+    return joinFragments(this.output.filter((f) => f.startMs >= sinceMs && f.endMs <= at + OVERLAP_MS))
+  }
+
+  /** The agent's words said from `sinceMs` on, and where its last ones end. */
+  agentSince(sinceMs: number): { text: string; endMs: number | null } {
+    return { text: joinFragments(this.output.filter((f) => f.startMs >= sinceMs)), endMs: this.output.at(-1)?.endMs ?? null }
   }
 
   /** Counts for the call's log line (never a word). */

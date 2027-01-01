@@ -49,7 +49,7 @@ import { textBookingCustomer } from './booking'
 import { cleanText } from './intake'
 import { remindersCancelled, remindersFollowBooking } from './reminder-store'
 import { bookingSetup, isSlotFree, localDate, localStartInstant, slotLabel, type FindOpenSlotsDeps } from './slots'
-import { moveMeetingBooking } from '@/lib/time-offers/store'
+import { moveMeetingBooking, type BookingDay } from '@/lib/time-offers/store'
 import { bookingMeetingCancelled } from '@/lib/meeting-links/bookings'
 import { businessName, expireStaleBookings, getBooking, moveBooking } from './store'
 import { BOOKING_REQUEST_TTL_MS, type CustomerBooking } from './types'
@@ -86,9 +86,9 @@ export async function rescheduleWithCalendar(
   supabase: SupabaseClient,
   booking: CustomerBooking,
   slot: { start: string; end: string },
-  opts: { nowIso: string; confirmedAt: string | null; moveEvent?: MoveEvent },
+  opts: { nowIso: string; confirmedAt: string | null; moveEvent?: MoveEvent; day?: BookingDay },
 ): Promise<RescheduleResult> {
-  const outcome = await moveMeetingBooking(supabase, { bookingId: booking.id, fromStart: booking.startsAt, startsAt: slot.start, endsAt: slot.end, customerConfirmedAt: opts.confirmedAt })
+  const outcome = await moveMeetingBooking(supabase, { bookingId: booking.id, fromStart: booking.startsAt, startsAt: slot.start, endsAt: slot.end, customerConfirmedAt: opts.confirmedAt, ...(opts.day ? { day: opts.day } : {}) })
   if (outcome === 'taken') return { ok: false, code: 'SLOT_TAKEN' }
   if (outcome === 'changed') return { ok: false, code: 'CHANGED' }
   const moved: CustomerBooking = (await getBooking(supabase, booking.workspaceId, booking.id)) ?? { ...booking, startsAt: slot.start, endsAt: slot.end, customerConfirmedAt: opts.confirmedAt }
@@ -141,7 +141,7 @@ export interface BookingChangeDeps {
 const refuse = (code: string, error: string): ToolOutput => ({ success: false, code, error })
 
 /** The workspace's owner or an admin: they answer its customers. Null when they may; else the refusal. Throws on a failed read. */
-async function managerRefusal(supabase: SupabaseClient, workspaceId: string, userId: string, verb: string): Promise<ToolOutput | null> {
+export async function managerRefusal(supabase: SupabaseClient, workspaceId: string, userId: string, verb: string): Promise<ToolOutput | null> {
   const { data, error } = await supabase.from('member').select('role').eq('workspace_id', workspaceId).eq('user_id', userId).maybeSingle<{ role: string | null }>()
   if (error) throw new Error(`member read failed: ${error.message}`)
   if (!data) return refuse('NOT_A_MEMBER', 'Not a workspace member.')

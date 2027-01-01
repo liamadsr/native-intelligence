@@ -5,6 +5,7 @@
  * person has to do something there.
  */
 import type { AiJobsResponse } from '@/lib/ai/jobs/api-types'
+import type { CallsPage } from '@/lib/customer-calls/types'
 import type { MemoryLine } from '@/lib/packs/memory-types'
 import { FEATURE_LIST, DEFAULT_EDITION_ID, isEditionId, type FeatureOverrides } from '@/lib/editions'
 import { effectiveFeatureSet } from '@/lib/editions/use-feature-toggle'
@@ -56,6 +57,13 @@ export function leadWaysText(ways: LeadWays): string {
   return n > 0 ? `${n} ${n === 1 ? 'way' : 'ways'} in` : ''
 }
 
+/** Whether the agent answers customers' calls; nothing until it is set up. Pure. */
+export function callsText({ settings: s, ready, minutes_used }: Pick<CallsPage, 'settings' | 'ready' | 'minutes_used'>): PageValue {
+  if (!s.forwarding) return NONE
+  if (!s.on) return { text: 'Off' }
+  return ready && minutes_used < s.minutes_per_month ? { text: 'Answering' } : { text: 'Not answering', needsYou: true }
+}
+
 interface WorkspaceRead {
   workspace?: { name?: string }
   members?: unknown[]
@@ -96,6 +104,7 @@ export const AREA_VALUES: Partial<Record<SettingsAreaId, Partial<Record<Settings
       const { ways } = await get<{ ways?: LeadWays | null }>('/api/account/leads/settings')
       return ways ? { text: leadWaysText(ways) } : NONE
     },
+    '/account/settings/calls': async (get) => callsText(await get<CallsPage>('/api/account/calls')),
   },
   computers: {
     '/account/settings/environments': async (get) => {

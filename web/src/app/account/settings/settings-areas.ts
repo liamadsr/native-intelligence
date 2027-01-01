@@ -1,6 +1,6 @@
 import {
   AudioLines, BotMessageSquare, Bot, Bug, Building2, Blocks, CircleDot, CircleUserRound, Contact, Cpu, CreditCard,
-  Hand, Keyboard, Laptop, Lightbulb, ListPlus, Mail, Mic, Microchip, PhoneCall, Plug, Server, Smartphone, SpellCheck, SunMoon,
+  Hand, Keyboard, Laptop, Lightbulb, ListPlus, Mail, Mic, Microchip, Phone, PhoneCall, Plug, Server, Smartphone, SpellCheck, SunMoon,
   Tag, Tags, TextQuote, ToggleRight, Upload, User, UserRoundPlus, UsersRound, type LucideIcon,
 } from 'lucide-react'
 import type { SettingsPath } from '../(dashboard)/settings-overlay'
@@ -103,6 +103,7 @@ export function settingsAreas(name: string): SettingsArea[] {
       id: 'customers', href: '/account/settings/customers', label: 'Customers', line: 'How people reach you, and what happens next.', icon: Contact, section: 'contacts', fill: 'shapes',
       pages: [
         { href: '/account/settings/leads', label: 'Leads', icon: UserRoundPlus, words: 'enquiries new customers alerts' },
+        { href: '/account/settings/calls', label: 'Calls', icon: Phone, words: 'phone answer answering number forwarding receptionist voicemail bookings prices minutes' },
         { href: '/account/settings/email-crm', label: 'Email and CRM', icon: Mail, words: 'inbox sync contacts companies lanes stages mail' },
       ],
     },

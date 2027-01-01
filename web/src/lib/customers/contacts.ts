@@ -26,7 +26,7 @@ export interface CustomerContactInput {
   name: string | null
   email: string | null
   phone: string | null
-  source: 'web_form' | 'sms'
+  source: 'web_form' | 'sms' | 'phone'
 }
 
 export interface CustomerContact {

@@ -125,7 +125,7 @@ class ThePiecesAgree(unittest.TestCase):
         caddy = read(os.path.join(HERE, "proxy", "Caddyfile"))
         m = re.search(r"@calls path ([^\n]+)\n\thandle @calls \{\n\t\timport service (\w+)\n\t\}", caddy)
         self.assertIsNotNone(m, "no @calls route")
-        self.assertEqual(m.group(1).split(), ["/api/calls/live", "/api/calls/meeting/status"])
+        self.assertEqual(m.group(1).split(), ["/api/calls/live", "/api/calls/meeting/status", "/api/account/calls/try"])
         self.assertEqual(m.group(2), "worker")
         # Before the catch-all, which sends the rest to web.
         self.assertLess(caddy.index("@calls path"), caddy.index("\thandle {\n\t\timport service web"))

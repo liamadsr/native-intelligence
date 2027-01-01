@@ -87,6 +87,7 @@ export const FEATURE_JOB: Readonly<Record<string, JobKey | null>> = {
   coding_precheck: UTILITY_KIND_JOB.coding_precheck,
   code_review: UTILITY_KIND_JOB.code_review,
   lead_intake: UTILITY_KIND_JOB.lead_intake,
+  customer_call: UTILITY_KIND_JOB.customer_call,
   mail_sort: UTILITY_KIND_JOB.mail_sort,
   mail_steps: UTILITY_KIND_JOB.mail_steps,
   mail_summary: UTILITY_KIND_JOB.mail_summary,

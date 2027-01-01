@@ -429,6 +429,7 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
       // external-write: the owner's own change to a confirmed booking (src/lib/customers/booking-changes.ts): its
       // calendar event follows and the customer is texted from the business number, so from a text it is the
       // owner's card first (a sender's number can be faked). Never an unattended run's.
+      { name: 'fix_booking', sideEffect: 'external-write', label: 'Fix Booking', description: "Correct the address, name or items of a booking made on a customer's phone call; its price and calendar event follow, and nobody is texted" },
       { name: 'move_booking', sideEffect: 'external-write', label: 'Move Booking', description: "Move a customer's confirmed booking to another time; its calendar event follows and the customer is texted" },
       { name: 'cancel_booking', sideEffect: 'external-write', label: 'Cancel Booking', description: "Cancel a customer's confirmed booking; its calendar event is deleted and the customer is texted" },
       // external-write: the owner's answer to a quote (roadmap F3, src/lib/customers/quote-reply.ts), texted from
@@ -1683,6 +1684,8 @@ const NON_PREFIX_MUTATING_TOOLS: string[] = [
   // Moves a customer's booking and texts them (issue #11's follow-up). `move_` is not a write verb.
   // (cancel_booking matches `cancel_`.)
   'move_booking',
+  // Corrects a booking made on a customer's call, and the owner's calendar with it. `fix_` is not a write verb.
+  'fix_booking',
   // Time offers (availability phase 3a): an offer holds the person's time and may send; withdrawing lets it go.
   // Neither `offer_` nor `withdraw_` is a write verb. (accept_time_offer and cancel_offered_meeting match.)
   'offer_times',

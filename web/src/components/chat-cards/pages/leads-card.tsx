@@ -20,6 +20,7 @@ import { useSettingsOverlay } from '@/app/account/(dashboard)/settings-overlay'
 import { useLeads, useMinute } from '@/components/leads/use-leads'
 import { LeadsNotSetUp } from '@/components/leads/not-set-up'
 import { AddLeadDialog } from '@/components/leads/add-lead-dialog'
+import { LiveCallStrip } from '@/components/calls/live-call-strip'
 import { CardCovered } from '../card-covered'
 import { CARD_HEADER_ICON_BUTTON } from '../card-header-button'
 import { PageCardSurface, usePageCardSurface, type PageCardProps } from './page-card'
@@ -112,6 +113,7 @@ export default function LeadsCard(props: PageCardProps) {
             groupOrder={GROUP_ORDER}
             pageTabs={tabs}
             onOpen={openLead}
+            above={<LiveCallStrip inFront={props.fullScreen} />}
             headerExtra={
               <button type="button" aria-label="Add a lead" title="Add a lead" onClick={() => setAdding(true)} className={cn('grid size-6 shrink-0 place-items-center', CARD_HEADER_ICON_BUTTON)}>
                 <Plus className="size-3.5" strokeWidth={1.75} />

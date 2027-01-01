@@ -152,6 +152,21 @@ export async function findBusinessPerson(supabase: SupabaseClient, phone: string
   return theirs[0] ? toLinked(theirs[0]) : null
 }
 
+/**
+ * Whose agent's own number `to` is (migration 465), when `phone` is that
+ * person's business-line phone: a text there is theirs, not the phone's other
+ * account's. Null for every other number and phone, which go by the phone
+ * alone ({@link findLinkedPhone}). Throws on a failed read.
+ */
+export async function findAgentPerson(supabase: SupabaseClient, phone: string, to: string): Promise<LinkedPhone | null> {
+  const { data: held, error: heldError } = await supabase.from('agent_phone_number').select('user_id').eq('phone_e164', to).maybeSingle<{ user_id: string }>()
+  if (heldError) throw new Error(`agent_phone_number read failed: ${heldError.message}`)
+  if (!held) return null
+  const { data, error } = await supabase.from('user_phone').select(USER_PHONE_SELECT).eq('phone_e164', phone).eq('user_id', held.user_id).eq('line', 'business').not('verified_at', 'is', null).maybeSingle<UserPhoneRow>()
+  if (error) throw new Error(`user_phone lookup failed: ${error.message}`)
+  return data ? toLinked(data) : null
+}
+
 /** The person's verified number, or null. Throws on a failed read. */
 export async function linkedPhoneForUser(supabase: SupabaseClient, userId: string): Promise<LinkedPhone | null> {
   const { data, error } = await supabase
