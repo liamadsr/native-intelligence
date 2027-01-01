@@ -66,8 +66,8 @@ export class World {
   files: Array<{ attachmentId: string; fileName: string; snippet: string }> = []
   /** What was sent to the model, by kind. */
   readonly asked: Array<{ kind: string; message: string }> = []
-  /** How the coding run goes: kinds it can't find, a stray commit, words of its own, or no pull request at all. */
-  run: { cantFind?: string[]; stray?: boolean; ownWords?: boolean; fails?: boolean } = {}
+  /** How the coding run goes: kinds it can't find, a stray commit, words of its own, something extra in each page it edits, or no pull request at all. */
+  run: { cantFind?: string[]; stray?: boolean; ownWords?: boolean; fails?: boolean; extra?: string } = {}
   private waiting: string[] = []
 
   constructor(mode: Mode = 'github') {
@@ -241,7 +241,8 @@ export class World {
     const html = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
     const edit = (mark: string, file: string, change: (text: string) => string) => {
       const before = this.site.read(name, file)!
-      const after = change(before)
+      const made = change(before)
+      const after = this.run.extra && made !== before && file.endsWith('.html') ? made.replace('</main>', `${this.run.extra}\n</main>`) : made
       if (after !== before) this.site.commit(name, `${mark} A fix`, { [file]: after })
     }
     for (const f of fixes) {

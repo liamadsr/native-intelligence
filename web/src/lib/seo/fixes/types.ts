@@ -125,6 +125,11 @@ export interface FixWork {
   previewUrl: string | null
   /** The version the yes is for. */
   headSha: string | null
+  /** Addresses outside the website that it adds: said before the yes. */
+  outside: string[]
+  /** Some of it couldn't be read, so it wasn't all checked. */
+  unchecked: boolean
+  pullUrl: string | null
   /** When an unanswered yes lapses. */
   expiresAt: string | null
   sentAt: string | null

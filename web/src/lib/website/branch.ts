@@ -19,12 +19,14 @@
  * written as the owner (their GitHub token). It is never the site's own
  * branch: rebuildBranch refuses that name.
  */
-import { applyPatch, codeHolds, swapWords } from './patch'
-import { call, getPull, isRepoName, SAFE_REF, type Answer, type GithubDeps, type PullFacts } from './github'
+import { applyPatch, codeHolds, rewordPatch } from './patch'
+import { addedHostsOf, call, getPull, isRepoName, SAFE_REF, type Answer, type GithubDeps, type PullFacts } from './github'
 
 const SHA = /^[0-9a-f]{40}$/i
 /** Commits a change's branch may have: more is no list of fixes. */
 const COMMITS_MAX = 100
+/** Files one commit may change: GitHub shows no more at once, and a fix that touches this many is no small fix. */
+const FILES_MAX = 100
 /** A commit's mark: its fix, and the place in it when the fix has several ([fix:2.3]). */
 export const FIX_MARK = /^\s*\[fix:(\d{1,2})(?:\.(\d{1,2}))?\]/
 
@@ -69,6 +71,8 @@ export async function changeCommits(deps: GithubDeps, repo: string, number: numb
       files?: Array<{ filename?: unknown; previous_filename?: unknown; status?: unknown; sha?: unknown; patch?: unknown }>
     }>(deps, `/repos/${repo}/commits/${row.sha}?per_page=100`)
     if (!got.ok) return got
+    // The rest would be missing from what is shown, and from a branch made again.
+    if ((got.value?.files?.length ?? 0) >= FILES_MAX) return refused('a commit changes too many files')
     const message = typeof got.value?.commit?.message === 'string' ? got.value.commit.message : ''
     const mark = FIX_MARK.exec(message)
     commits.push({
@@ -93,11 +97,32 @@ export function diffOf(commits: readonly ChangeCommit[], max = 8_000): string {
   for (const c of commits) {
     for (const f of c.files) {
       const lines = (f.patch ?? '').split('\n').filter((l) => /^[+-]/.test(l))
-      out.push(f.path, ...lines)
+      out.push(f.path, ...(f.patch === null ? ['(GitHub doesn’t show this file’s lines)'] : lines))
     }
   }
   const text = out.join('\n')
-  return text.length > max ? `${text.slice(0, max - 2)}\n…` : text
+  const cut = '\n… and more: see the pull request on GitHub'
+  return text.length > max ? `${text.slice(0, max - cut.length)}${cut}` : text
+}
+
+/** What a small fix has no business touching: what the site is built from and with, and its secrets. */
+const NOT_A_PAGE = /(?:^|\/)(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|\.npmrc|\.env[^/]*)$|^\.(?:github|husky|circleci)\//i
+const CODE = /<script\b|<iframe\b|<object\b|<embed\b|\bon(?:click|load|error|mouseover)\s*=|javascript:|\beval\s*\(/gi
+
+/**
+ * Whether commits bring in more than words and links: a script or a frame, an
+ * address outside the site that the person wasn't told of, a file that isn't a
+ * page's, or a file whose lines nobody can see. Pure.
+ */
+export function addsMore(commits: readonly ChangeCommit[], known: ReadonlySet<string>): boolean {
+  const files = commits.flatMap((c) => c.files)
+  if (files.some((f) => f.patch === null || NOT_A_PAGE.test(f.path))) return true
+  const patches = files.map((f) => f.patch ?? '')
+  if (addedHostsOf(patches).some((h) => !known.has(h))) return true
+  return patches.some((p) => {
+    const count = (sign: string) => p.split('\n').reduce((n, l) => n + (l.startsWith(sign) ? (l.slice(1).match(CODE)?.length ?? 0) : 0), 0)
+    return count('+') > count('-')
+  })
 }
 
 /** Whether the lines a fix's commits add hold these words, however the code spells them. Pure. */
@@ -196,16 +221,11 @@ export async function rebuildBranch(deps: GithubDeps, repo: string, number: numb
       } else {
         if (file.patch === null) return refused(`${file.path} can’t be changed on its own`)
         const before = await textOf(source)
-        const after = before === null ? null : applyPatch(before, file.patch)
-        if (after === null) return refused(`${file.path} is part of another fix too`)
-        let text = after
-        if (how.words?.at(commit)) {
-          const swapped = swapWords(text, how.words.from, how.words.to)
-          if (swapped !== null) {
-            text = swapped
-            found = true
-          }
-        }
+        // New words go only into the lines this commit adds: the same words elsewhere in the file are the website's own.
+        const reworded = how.words?.at(commit) ? rewordPatch(file.patch, how.words.from, how.words.to) : null
+        if (reworded !== null) found = true
+        const text = before === null ? null : applyPatch(before, reworded ?? file.patch)
+        if (text === null) return refused(`${file.path} is part of another fix too`)
         now.set(file.path, { mode, text })
         writes.push({ path: file.path, mode, type: 'blob', content: text })
       }

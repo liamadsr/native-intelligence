@@ -6,8 +6,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import 'server-only'
 import { inngest, SEO_FIX_LIVE, SEO_FIX_PREVIEW } from '@/lib/inngest/client'
-import { addsWords, changeCommits, diffOf, rebuildBranch, type ChangeCommit } from '@/lib/website/branch'
-import type { GithubDeps } from '@/lib/website/github'
+import { knownHosts } from '@/lib/website/approval'
+import { addsMore, addsWords, changeCommits, diffOf, rebuildBranch, type ChangeCommit } from '@/lib/website/branch'
+import { addedHostsOf, type GithubDeps } from '@/lib/website/github'
 import { getChange } from '@/lib/website/store'
 import type { WebsiteChange, WebsiteSite } from '@/lib/website/types'
 import { BY_PLACE } from './brief'
@@ -37,6 +38,10 @@ export async function settleFixes(svc: SupabaseClient, change: WebsiteChange, si
   // Only asking the host to build again: the fixes' commits are in the site already.
   if (active.length && active.every((f) => f.carrierChangeId && f.carrierChangeId !== change.id)) return { ok: true, head: pull.headSha, summary: summaryOf(active) }
   if (commits.some((c) => c.fix === null || c.parents !== 1 || !active.some((f) => f.position === c.fix))) return { ok: false, reason: 'the change held more than the fixes, so I stopped it' }
+
+  // An address in the owner's own answer is theirs to add. Anything else new, they would be saying yes to unseen.
+  const told = new Set([...knownHosts(site), ...addedHostsOf(active.flatMap((f) => f.pages.flatMap((p) => (f.kind === 'questions' ? [`+${p.new ?? ''}`, `+${p.question ?? ''}`] : []))))])
+  if (addsMore(commits, told)) return { ok: false, reason: 'the change held more than the fixes, so I stopped it' }
 
   const drop = new Set<string>()
   const ready: FixRecord[] = []
@@ -72,9 +77,26 @@ export async function settleFixes(svc: SupabaseClient, change: WebsiteChange, si
     const rebuilt = await rebuildBranch(gh, site.repoFullName, change.prNumber, { without: (c: ChangeCommit) => drop.has(c.sha) }, head)
     if (!rebuilt.ok) return { ok: false, reason: 'part of the change could not be left out' }
     head = rebuilt.value.headSha
+    if (!(await restamp(svc, change, site, gh, head))) return { ok: false, reason: 'GitHub would not show the fixes' }
     await sendFixEvent(SEO_FIX_PREVIEW, { workspaceId: change.workspaceId, changeId: change.id, head }, `seo-fix-preview:${change.id}:${head}`)
   }
   return { ok: true, head, summary: summaryOf(ready) }
+}
+
+/**
+ * The branch was made again: what each fix shows is read from the commits that
+ * are there now, so nobody says yes to lines other than the ones they see.
+ * False when GitHub doesn't show them, or shows another version.
+ */
+export async function restamp(svc: SupabaseClient, change: WebsiteChange, site: WebsiteSite, gh: GithubDeps, head: string): Promise<boolean> {
+  const read = await changeCommits(gh, site.repoFullName, change.prNumber!)
+  if (!read.ok || read.value.commits.at(-1)?.sha !== head) return false
+  for (const fix of (await fixesOfChange(svc, change.workspaceId, change.id)).filter((f) => f.state === 'ready')) {
+    const own = read.value.commits.filter((c) => c.fix === fix.position)
+    if (!own.length) return false
+    await updateFix(svc, change.workspaceId, fix.id, { diff: diffOf(own), commit_sha: own.at(-1)!.sha })
+  }
+  return true
 }
 
 /** What the card and the text say: the fixes by name. */

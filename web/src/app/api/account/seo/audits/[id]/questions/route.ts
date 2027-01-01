@@ -9,7 +9,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
 import { requireWorkspaceMember } from '@/lib/api-auth'
-import { badRequest, notFound, serverError } from '@/lib/api-errors'
+import { badRequest, forbidden, notFound, serverError } from '@/lib/api-errors'
 import { getSiteAudit } from '@/lib/seo/audit/queries'
 import { answerQuestion, type AnswerInput } from '@/lib/seo/fixes/questions'
 import { auditSite } from '@/lib/seo/fixes/site'
@@ -36,7 +36,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const at = audit ? await auditSite(svc, auth.workspaceId, audit.start_url) : null
     if (!at?.own) return notFound('Check not found')
     const out = await answerQuestion(svc, { workspaceId: auth.workspaceId, userId: auth.user.id }, at.host, input)
-    return out.ok ? NextResponse.json(out) : badRequest(out.error)
+    if (out.ok) return NextResponse.json(out)
+    return out.code === 'NOT_ALLOWED' ? forbidden(out.error) : badRequest(out.error)
   } catch (err) {
     console.error('[seo-fix] answer failed', err)
     return serverError('I couldn’t save that just now. Try again in a moment.')

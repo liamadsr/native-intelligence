@@ -28,11 +28,12 @@ import { getBusinessProfile, upsertBusinessProfile } from '@/lib/customers/store
 import { searchUploadText } from '@/lib/drive/file-search'
 import { wrapUntrusted } from '@/lib/email/untrusted'
 import { runUtilityTask, type UtilityUsageReport } from '@/lib/eve/utility/run-utility'
+import { MANAGES_SITE, roleOf } from '@/lib/website/start'
 import { logRunUsage } from '@/lib/writing/review'
 import { getSearchConsolePerformance } from '../google/search-console'
 import { isGood, pagesOf, type AuditPage } from './findings'
 import { pageName, pathOf } from './page-name'
-import { questionsOf, saveQuestions, updateQuestion, type QuestionRecord, type QuestionWrite } from './store'
+import { questionKey, questionsOf, saveQuestions, updateQuestion, type QuestionRecord, type QuestionWrite } from './store'
 
 type Who = { workspaceId: string; userId: string }
 
@@ -180,9 +181,10 @@ export async function checkQuestions(svc: SupabaseClient, who: Who, audit: { id:
   const pages = (await pagesOf(svc, who.workspaceId, audit.id, true)).filter((p) => isGood(p) && p.indexable && p.body).slice(0, PAGES_MAX)
   const asked = [...(await askedByCustomers(svc, who.workspaceId)).slice(0, MESSAGES_MAX), ...(await (deps.search ?? askedInSearch)(svc, who))]
   const before = await questionsOf(svc, who.workspaceId, audit.host)
+  const listed = before.filter((q) => q.state !== 'skipped')
   const found: Array<Omit<QuestionWrite, 'state' | 'pageUrl' | 'pageTitle' | 'pageQuote' | 'note'>> = []
   if (asked.length) {
-    const message = asked.map((a, i) => `${i + 1}. ${a.source === 'search' ? 'searched' : 'wrote'}: ${a.text.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')
+    const message = asked.map((a, i) => `${i + 1}. ${a.source === 'search' ? 'searched' : 'wrote'}: ${a.text.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n') + (listed.length ? `\n\nAlready on the list:\n${listed.map((q) => `- ${q.question}`).join('\n')}` : '')
     const got = await call(svc, who, 'find', message, FindSchema, deps)
     for (const q of got.questions.slice(0, 12)) {
       const question = q.question.replace(/\s+/g, ' ').trim()
@@ -195,9 +197,10 @@ export async function checkQuestions(svc: SupabaseClient, who: Who, audit: { id:
       found.push({ question, source, asked: people.length ? new Set(people.map((p) => p.person)).size : 0, firstAt: at[0] ?? null, lastAt: at.at(-1) ?? null })
     }
   }
-  // Questions the owner added, and ones already on the list: looked at again on the pages as they are now.
-  for (const q of before) {
-    if (q.state !== 'skipped' && (q.source === 'owner' || q.answer) && !found.some((f) => f.question === q.question)) found.push({ question: q.question, source: q.source, asked: q.asked, firstAt: q.firstAt, lastAt: q.lastAt })
+  // Every question on the list is looked at again on the pages as they are now, whoever asked it.
+  const keys = new Set(found.map((f) => questionKey(f.question)))
+  for (const q of listed) {
+    if (!keys.has(q.key)) found.push({ question: q.question, source: q.source, asked: q.asked, firstAt: q.firstAt, lastAt: q.lastAt })
   }
   if (!found.length || !pages.length) return { open: 0, answered: 0 }
   const verdicts = await answeredBy(svc, who, found.map((f) => f.question), pageSources(pages), deps)
@@ -221,7 +224,7 @@ const STOP = new Set(['what', 'when', 'where', 'which', 'your', 'you', 'the', 'd
 /** Words of the business's own that answer a question: what it told the agent, and the documents the person who ran the check may read. */
 async function notesFor(svc: SupabaseClient, who: Who, questions: readonly string[], deps: QuestionsDeps): Promise<Array<QuestionRecord['note']>> {
   if (!questions.length) return []
-  const sources: Array<Source & { where: string }> = []
+  const sources: Array<Source & { where: string; for?: string }> = []
   const facts = (await getBusinessProfile(svc, who.workspaceId).catch(() => null))?.customerFacts
   if (facts) sources.push({ title: 'What you told me about your business', text: facts.slice(0, 6_000), where: 'your business facts' })
   const seen = new Set<string>()
@@ -232,19 +235,36 @@ async function notesFor(svc: SupabaseClient, who: Who, questions: readonly strin
       const id = `${hit.attachmentId}:${hit.snippet}`
       if (seen.has(id) || !hit.snippet) continue
       seen.add(id)
-      sources.push({ title: hit.fileName, text: hit.snippet, where: 'Drive' })
+      sources.push({ title: hit.fileName, text: hit.snippet, where: 'Drive', for: who.userId })
     }
   }
   const verdicts = await answeredBy(svc, who, questions, sources.slice(0, 20), deps)
-  return verdicts.map((v) => (v.answered === 'yes' && v.at !== null && v.quote ? { quote: v.quote.slice(0, 600), title: sources[v.at].title, where: sources[v.at].where } : null))
+  return verdicts.map((v) => {
+    if (v.answered !== 'yes' || v.at === null || !v.quote) return null
+    const from = sources[v.at]
+    return { quote: v.quote.slice(0, 600), title: from.title, where: from.where, ...(from.for ? { for: from.for } : {}) }
+  })
 }
 
 // ── The owner's part ─────────────────────────────────────────────────────────
 
+/** The note offered for a question, for this person: one from somebody else's documents is not theirs to see. Pure. */
+export function noteFor(q: Pick<QuestionRecord, 'note'>, userId: string): { quote: string; title: string; where: string } | null {
+  if (!q.note || (q.note.where === 'Drive' ? q.note.for !== userId : !!q.note.for && q.note.for !== userId)) return null
+  return { quote: q.note.quote, title: q.note.title, where: q.note.where }
+}
+
 export type AnswerInput = { action: 'answer'; id: string; answer: string } | { action: 'use_note'; id: string } | { action: 'skip' | 'unskip'; id: string } | { action: 'add'; question: string }
 
-/** Save the owner's answer, as typed, and keep it as a fact about the business. */
-export async function answerQuestion(svc: SupabaseClient, who: Who, host: string, input: AnswerInput): Promise<{ ok: true; saved?: boolean } | { ok: false; error: string }> {
+/**
+ * Save the owner's answer, as typed, and keep it as a fact about the business.
+ * Those facts are what customers are told, so answering is for the people who
+ * run the workspace, and the business profile stays its owner's to change
+ * (api/account/business says the same).
+ */
+export async function answerQuestion(svc: SupabaseClient, who: Who, host: string, input: AnswerInput): Promise<{ ok: true; saved?: boolean } | { ok: false; error: string; code?: 'NOT_ALLOWED' }> {
+  const role = input.action === 'answer' || input.action === 'use_note' ? ((await roleOf(svc, who)) ?? '') : null
+  if (role !== null && !MANAGES_SITE.has(role)) return { ok: false, code: 'NOT_ALLOWED', error: 'Only an owner or admin of the workspace can answer for the business.' }
   const all = await questionsOf(svc, who.workspaceId, host)
   if (input.action === 'add') {
     const question = input.question.replace(/\s+/g, ' ').trim()
@@ -259,11 +279,11 @@ export async function answerQuestion(svc: SupabaseClient, who: Who, host: string
     return { ok: true }
   }
   const fromNote = input.action !== 'answer'
-  const answer = (input.action === 'answer' ? input.answer : (q.note?.quote ?? '')).replace(/\s+/g, ' ').trim()
+  const answer = (input.action === 'answer' ? input.answer : (noteFor(q, who.userId)?.quote ?? '')).replace(/\s+/g, ' ').trim()
   if (!answer) return { ok: false, error: 'Type your answer first.' }
   if (answer.length > 1_200) return { ok: false, error: 'That’s too long for the page. Keep it to a few sentences.' }
   await updateQuestion(svc, who.workspaceId, q.id, { answer, answer_from: fromNote ? 'note' : 'owner', answered_by: who.userId, answered_at: new Date().toISOString() })
-  return { ok: true, saved: await keepAsFact(svc, who, q.question, answer, q.answer) }
+  return { ok: true, saved: role === 'owner' && (await keepAsFact(svc, who, q.question, answer, q.answer)) }
 }
 
 /** The answer among the facts the business's agent answers customers from. False when there is no business profile, or no room. */

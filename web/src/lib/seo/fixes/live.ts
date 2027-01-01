@@ -135,7 +135,11 @@ export async function goneFrom(live: LiveReader, kind: FixKind, place: FixPage, 
   // Words the person chose are right as they are, whatever a length rule says: they only have to be there.
   if (place.byPerson && place.new && [page.title, page.metaDescription, page.h1Text].some((t) => plain(t ?? '').includes(plain(place.new!)))) return true
   const shared = WORDS[kind]
-  if (shared) return !!page[shared] && !same(page[shared], place.was ?? place.now)
+  if (shared) {
+    // Without what it was, nobody can say it changed.
+    const was = place.was || place.now
+    return !!was && !!page[shared] && !same(page[shared], was)
+  }
   if (!isAuditIssueType(kind)) return false
   // A page nothing can read says nothing about its title.
   if (page.javascriptShell && kind !== 'javascript-rendering-suspected') throw new Error('the page looks empty until it has loaded')

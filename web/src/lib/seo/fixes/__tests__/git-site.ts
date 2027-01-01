@@ -73,7 +73,7 @@ export class GitSite {
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'pipe'],
       maxBuffer: 20_000_000,
-      env: { PATH: process.env.PATH!, HOME: this.dir, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Jane', GIT_AUTHOR_EMAIL: 'jane@fernhillflowers.example', GIT_COMMITTER_NAME: 'Jane', GIT_COMMITTER_EMAIL: 'jane@fernhillflowers.example', GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at, ...env },
+      env: { PATH: process.env.PATH!, HOME: this.dir, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Jane', GIT_AUTHOR_EMAIL: 'jane@fernhillflowers.example', GIT_COMMITTER_NAME: 'Jane', GIT_COMMITTER_EMAIL: 'jane@fernhillflowers.example', GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at, ...env } as unknown as NodeJS.ProcessEnv,
     })
   }
 

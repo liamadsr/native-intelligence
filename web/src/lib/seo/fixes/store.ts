@@ -153,10 +153,14 @@ export async function updateFix(svc: Svc, workspaceId: string, id: string, patch
   return (data ?? []).length > 0
 }
 
+const NO_TABLE = new Set(['42P01', 'PGRST205'])
+
 /** A change's fixes; `carried` also finds those whose lines it merged when a later change only built them again. */
 export async function fixesOfChange(svc: Svc, workspaceId: string, changeId: string, carried = false): Promise<FixRecord[]> {
   const q = svc.from('seo_fix').select(FIELDS).eq('workspace_id', workspaceId)
   const { data, error } = await (carried ? q.or(`change_id.eq.${changeId},carrier_change_id.eq.${changeId}`) : q.eq('change_id', changeId)).order('position')
+  // Before migration 767 no change carries fixes, and every website change still asks.
+  if (error && NO_TABLE.has((error as { code?: string }).code ?? '')) return []
   must('seo_fix read', error)
   return ((data ?? []) as Row[]).map(toFix)
 }
@@ -207,8 +211,17 @@ export async function saveReaders(svc: Svc, audit: { id: string; workspaceId: st
   must('seo_reader_check write', error)
 }
 
-/** Dealt with since a check read the site: seen fixed after it, or online and only not showing yet. Pure. */
-export const dealtWith = (f: Pick<FixRecord, 'state' | 'fixedAt'>, checkedAt: string): boolean => f.state === 'not_showing' || (f.state === 'fixed' && !!f.fixedAt && f.fixedAt > checkedAt)
+/**
+ * Dealt with since a check read the site: seen fixed after it, or online and
+ * only not showing yet. A check well after the last look that still finds the
+ * problem wins over "not yet". Pure.
+ */
+export function dealtWith(f: Pick<FixRecord, 'state' | 'fixedAt' | 'checkedAt' | 'lookAgainAt'>, checkedAt: string): boolean {
+  if (f.state === 'fixed') return !!f.fixedAt && f.fixedAt > checkedAt
+  if (f.state !== 'not_showing') return false
+  const until = f.lookAgainAt ?? f.checkedAt
+  return !until || Date.parse(checkedAt) <= Date.parse(until) + 3_600_000
+}
 
 export async function readersOf(svc: Svc, workspaceId: string, auditId: string): Promise<ReaderCheck[]> {
   const { data, error } = await svc.from('seo_reader_check').select('bot, robots_allowed, robots_lines, outcome, status_code').eq('workspace_id', workspaceId).eq('audit_id', auditId)
@@ -236,7 +249,8 @@ export interface QuestionRecord {
   pageUrl: string | null
   pageTitle: string | null
   pageQuote: string | null
-  note: { quote: string; title: string; where: string } | null
+  /** `for`: the person whose documents it is from; nobody else is shown it or can use it. Absent for the business's own facts. */
+  note: { quote: string; title: string; where: string; for?: string } | null
   answer: string | null
   answerFrom: 'owner' | 'note' | null
   auditId: string | null

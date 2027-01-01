@@ -4,7 +4,8 @@
  *   seo-fix-prepare   decide a batch from the live pages and start its run.
  *   seo-fix-live      read the live pages again once it is online: at once,
  *                     after one minute and after three more; what still isn't
- *                     there is looked at once more an hour later.
+ *                     there is looked at once more an hour later (a few
+ *                     times, while the website doesn't answer).
  *   seo-fix-preview   the host's preview of a version made from the page (a
  *                     fix left out, words changed).
  *
@@ -43,7 +44,13 @@ export const seoFixLive = inngest.createFunction(
       if (i < LOOKS.length) await step.sleep(`wait-${i}`, LOOKS[i])
     }
     await step.sleep('wait-an-hour', '1h')
-    return step.run('look-again', () => secondRead(svc, { ...data, last: true }))
+    let look = await step.run('look-again', () => secondRead(svc, { ...data, last: true }))
+    // The website didn't answer: that says nothing about the fixes, so a few more tries.
+    for (let i = 0; i < 3 && look.unread; i++) {
+      await step.sleep(`wait-another-${i}`, '1h')
+      look = await step.run(`look-another-${i}`, () => secondRead(svc, { ...data, last: true }))
+    }
+    return look
   },
 )
 

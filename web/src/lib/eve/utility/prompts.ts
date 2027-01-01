@@ -499,13 +499,13 @@ For each question answer:
 
 Answer once for every question.`
   }
-  return `You find the questions customers ask a business, so its website can answer them. You get numbered messages customers sent, and searches people typed. ${data}
+  return `You find the questions customers ask a business, so its website can answer them. You get numbered messages customers sent, and searches people typed, and the questions that are on the list already. ${data}
 
 List the questions a stranger could also have, whose answer is the same for everyone: opening hours, prices, delivery, how to book, what happens if something goes wrong. Leave out anything about one person's own order, appointment, address or complaint, and anything that isn't a question about the business.
 
 For each:
-- question: one short question in plain words, as a customer would ask it, at most 90 characters. No names, no dates of theirs, nothing that says who asked. Put different wordings of one question together.
-- from: the numbers of every message and search that asks it.
+- question: one short question in plain words, as a customer would ask it, at most 90 characters. No names, no dates of theirs, nothing that says who asked. Put different wordings of one question together. When a question is on the list already, use the list's words exactly.
+- from: the numbers of every message and search that asks it. Never list a question only because it is on the list already.
 
 At most 12, the most asked first. An empty list when there are none.`
 }

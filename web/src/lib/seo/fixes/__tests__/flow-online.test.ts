@@ -83,7 +83,7 @@ describe('from Fix to seen on the live website', () => {
   it('gives the run a brief that fences the website’s words', async () => {
     await open()
     await ready(['missing-title'])
-    expect(w.requests[0]).toContain('[fix:1.1] page /weddings')
+    expect(w.requests[0]).toContain('[fix:1.1] page <<</weddings>>>')
     expect(w.requests[0]).toContain('new: <<<Wedding Flowers in Portland | Fernhill Flowers>>>')
   })
 

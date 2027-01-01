@@ -132,7 +132,7 @@ comment on column public.seo_question.source is
 comment on column public.seo_question.page_quote is
   'The words on page_url that answer it, found on the page as written. A question is called answered only with these.';
 comment on column public.seo_question.note is
-  'Words from the business''s own documents that may answer it: {"quote", "title", "where"}. Offered, never used unasked.';
+  'Words from the business''s own documents that may answer it: {"quote", "title", "where", "for"}, where "for" is the person whose documents they are from: only they are shown it. Offered, never used unasked.';
 comment on column public.seo_question.answer is
   'The owner''s answer, in the owner''s words (typed, or a note they chose). Never written by a model.';
 

@@ -26,7 +26,7 @@ import { settleAttentionCard } from '@/lib/attention/settle-card'
 import { businessName } from '@/lib/customers/store'
 import { SEO_FIX_PREVIEW, SEO_FIX_REQUESTED } from '@/lib/inngest/client'
 import { storedGithubToken } from '@/lib/oauth/github-token'
-import { raiseMergeCard } from '@/lib/website/approval'
+import { failChange, raiseMergeCard } from '@/lib/website/approval'
 import { buildAgainPull, changeCommits, mergeableSoon, movedFiles, rebuildBranch, type ChangeCommit, type Rebuild } from '@/lib/website/branch'
 import { closePull, findPreviewUrl, type GithubDeps } from '@/lib/website/github'
 import { launchRun, siteFor, startUndo, type StartDeps, type Who } from '@/lib/website/start'
@@ -42,7 +42,7 @@ import { KIND_ORDER, agentCanFix, isListedKind } from './kinds'
 import { liveReader, lookAgain, opens, type LiveReader } from './live'
 import { pageName } from './page-name'
 import { PAGES_PER_FIX, placeholder, planFix } from './plan'
-import { fixesAbout, sendFixEvent, summaryOf } from './settle'
+import { fixesAbout, restamp, sendFixEvent, summaryOf } from './settle'
 import { auditSite } from './site'
 import { dealtWith, fixesOfChange, fixesOfHost, ignoredOf, insertFixes, questionsOf, readersOf, updateFix, updateQuestion, type FixRecord } from './store'
 import type { FixKind, FixPage } from './types'
@@ -102,7 +102,12 @@ async function cardOf(svc: Svc, change: WebsiteChange): Promise<string | null> {
 }
 
 /** The batch the person is acting on: theirs, and carrying fixes. */
-async function batch(svc: Svc, who: Who, changeId: string): Promise<{ change: WebsiteChange; site: WebsiteSite; fixes: FixRecord[] } | null> {
+interface Batch {
+  change: WebsiteChange
+  site: WebsiteSite
+  fixes: FixRecord[]
+}
+async function batch(svc: Svc, who: Who, changeId: string): Promise<Batch | null> {
   const change = await getChange(svc, who.workspaceId, changeId)
   const site = change ? await getSite(svc, who.workspaceId, change.siteId) : null
   if (!change || !site || site.connectedBy !== who.userId) return null
@@ -112,6 +117,8 @@ async function batch(svc: Svc, who: Who, changeId: string): Promise<{ change: We
 const GONE = no('NOT_FOUND', 'These fixes aren’t here any more.')
 
 // ── Start ────────────────────────────────────────────────────────────────────
+
+const PLACES_PER_CHANGE = 60
 
 export interface StartInput {
   auditId: string
@@ -131,6 +138,14 @@ export async function startFixes(svc: Svc, who: Who, input: StartInput, deps: Wo
   if (!allowed.ok) return refusal(allowed.outcome as { code?: unknown })
 
   const places = await placesFor(svc, who.workspaceId, { id: audit.id, host: at.host, at: audit.completed_at ?? audit.created_at, origin: new URL(audit.start_url).origin }, kinds, input.letTraining)
+  // One change holds what a person can look through and a branch can carry (a commit per place); the rest stay on the list for the next one.
+  let room = PLACES_PER_CHANGE
+  for (const k of kinds) {
+    const all = places.get(k)
+    if (!all || !BY_PLACE(k)) continue
+    places.set(k, all.slice(0, room))
+    room -= places.get(k)!.length
+  }
   const wanted = kinds.filter((k) => places.get(k)?.length)
   if (!wanted.length) return no('NOTHING', 'There’s nothing left to fix here.')
   const titles = wanted.map((k) => titleOf(k, places.get(k)!))
@@ -177,6 +192,11 @@ async function placesFor(svc: Svc, workspaceId: string, audit: { id: string; hos
       const url = q.pageUrl ?? home
       return { key: q.id, url, where: `${names.get(url) ?? pageName({ url })}, under “Questions people ask”`, now: 'Nothing about this', new: q.answer, question: q.question }
     }))
+  }
+  // What a shared title or text was: without it, "is it still shared" can't be asked of one page.
+  for (const k of ['duplicate-title', 'duplicate-meta-description', 'duplicate-content'] as const) {
+    const found = out.get(k)
+    if (found?.length) out.set(k, await withWas(svc, workspaceId, audit.id, k, found))
   }
   return out
 }
@@ -260,6 +280,10 @@ async function remake(svc: Svc, at: { change: WebsiteChange; site: WebsiteSite }
     return no('CANT_SPLIT', made.error.startsWith('those words') ? 'I couldn’t find those words in your website’s code to change them. Leave this one out, and ask me in chat.' : 'I couldn’t change that one on its own: it shares lines with another fix. Use all of them, or none.')
   }
   await after()
+  if (!(await restamp(svc, change, site, gh, made.value.headSha))) {
+    await failChange(svc, change, site, 'GitHub would not show the fixes', { notify: async () => undefined })
+    return no('FAILED', 'I changed it, and then GitHub wouldn’t show me the result. Nothing on your website changed.')
+  }
   // The card for the version that is gone: no yes on it could merge anything, and nobody should be asked it.
   if (change.approvalId) {
     await svc.from('tool_approval').update({ status: 'expired', decided_at: new Date().toISOString() }).eq('id', change.approvalId).eq('workspace_id', change.workspaceId).eq('status', 'pending')
@@ -405,24 +429,30 @@ export async function tryAgain(svc: Svc, who: Who, changeId: string, deps: WorkD
   if (!at) return GONE
   if (at.change.state !== 'failed') return no('MOVED_ON', 'These aren’t stuck any more.')
   if (!at.change.mergedAt) return prepareAgain(svc, who, changeId, deps)
+  return turn(svc, who, at, true, deps)
+}
+
+/** The host builds the website's code as it is once more. `again`: the change whose build failed. */
+async function buildAgain(svc: Svc, who: Who, at: Batch, again: WebsiteChange, deps: WorkDeps): Promise<Done> {
   const allowed = await siteFor(svc, who)
   if (!allowed.ok) return refusal(allowed.outcome as { code?: unknown })
   const gh = await github(svc, at.site, deps)
   if (!gh) return refusal({ code: 'NO_GITHUB' })
-  const made = await insertChange(svc, { workspaceId: who.workspaceId, siteId: at.site.id, kind: 'edit', request: at.change.request, requestedBy: who.userId, summary: at.change.summary })
+  const undo = again.kind === 'revert'
+  const made = await insertChange(svc, { workspaceId: who.workspaceId, siteId: at.site.id, kind: undo ? 'revert' : 'edit', request: again.request, requestedBy: who.userId, summary: again.summary, ...(undo ? { revertsChangeId: again.revertsChangeId } : {}) })
   if (!made.ok) return refusal({ code: 'OPEN_CHANGE' })
   const pull = await buildAgainPull(gh, at.site.repoFullName, {
     branch: at.site.defaultBranch,
     name: `native-intelligence/build-again-${made.change.id.slice(0, 8)}`,
     title: 'Build the website again',
-    body: `Owner summary: ${at.change.summary ?? 'The fixes from your site audit.'}\n\nChanges no file: it asks the host to build the version that failed once more.`,
+    body: `Owner summary: ${again.summary ?? 'The fixes from your site audit.'}\n\nChanges no file: it asks the host to build the version that failed once more.`,
   })
   if (!pull.ok) {
     await updateChange(svc, who.workspaceId, made.change.id, { state: 'failed', error: pull.error }, ['preparing'])
     return no('FAILED', 'I couldn’t ask your host to build it again just now.')
   }
   await updateChange(svc, who.workspaceId, made.change.id, { pr_number: pull.value.number, pr_url: pull.value.url }, ['preparing'])
-  for (const f of at.fixes.filter((x) => x.state === 'ready')) await updateFix(svc, who.workspaceId, f.id, { change_id: made.change.id })
+  if (!undo) for (const f of at.fixes.filter((x) => x.state === 'ready')) await updateFix(svc, who.workspaceId, f.id, { change_id: made.change.id })
   return raiseAndSayYes(svc, who, made.change.id, deps)
 }
 
@@ -454,11 +484,26 @@ export async function dropFailed(svc: Svc, who: Who, changeId: string, deps: Wor
 export async function undoFixes(svc: Svc, who: Who, changeId: string, deps: WorkDeps = {}): Promise<Done> {
   const at = await batch(svc, who, changeId)
   if (!at) return GONE
-  const carrier = at.fixes.find((f) => f.carrierChangeId)?.carrierChangeId ?? changeId
-  // The newest merged link of the chain: the batch, or the last undo of it.
+  return turn(svc, who, at, at.fixes.some((f) => f.state === 'undone'), deps)
+}
+
+/**
+ * Have the batch on the website, or off it. Which way the code stands is read
+ * from the chain of merged changes (the batch, its undo, the undo's undo…), so
+ * a second press after a failed build never turns it the other way.
+ */
+async function turn(svc: Svc, who: Who, at: Batch, on: boolean, deps: WorkDeps): Promise<Done> {
   const recent = (await recentChanges(svc, who.workspaceId, at.site.id, 50)).filter((c) => c.mergedAt)
-  let target = carrier
-  for (let next = recent.find((c) => c.revertsChangeId === target); next; next = recent.find((c) => c.revertsChangeId === target)) target = next.id
+  let target = at.fixes.find((f) => f.carrierChangeId)?.carrierChangeId ?? at.change.id
+  // The build that counts is the link's newest; the lines are in its first (the others only built again).
+  let built: WebsiteChange | undefined = at.change
+  let stands = true
+  for (let links = recent.filter((c) => c.revertsChangeId === target); links.length; links = recent.filter((c) => c.revertsChangeId === target)) {
+    built = links[0]
+    target = links.at(-1)!.id
+    stands = !stands
+  }
+  if (stands === on) return built.state === 'failed' ? buildAgain(svc, who, at, built, deps) : no('MOVED_ON', on ? 'They’re on your website already.' : 'They’re off your website already.')
   const out = await startUndo(svc, who, { changeId: target }, { ...deps, send: async () => undefined })
   if (!out.success) return refusal(out)
   return raiseAndSayYes(svc, who, String(out.change_id), deps)
@@ -469,43 +514,49 @@ export async function undoFixes(svc: Svc, who: Who, changeId: string, deps: Work
 /**
  * Read the live pages again after a change went online. `last` says this look
  * is the one that counts: what isn't there then is "not showing yet" and
- * looked at once more in an hour; missed again, it goes back on the list.
+ * looked at once more in an hour; missed again, it goes back on the list. A
+ * page that didn't answer was not looked at: that is no miss (`unread`).
  */
-export async function secondRead(svc: Svc, args: { workspaceId: string; changeId: string; last: boolean }, deps: WorkDeps = {}): Promise<{ done: boolean }> {
+export async function secondRead(svc: Svc, args: { workspaceId: string; changeId: string; last: boolean }, deps: WorkDeps = {}): Promise<{ done: boolean; unread?: boolean }> {
   const change = await getChange(svc, args.workspaceId, args.changeId)
   const about = change ? await fixesAbout(svc, change) : null
   if (!change || change.state !== 'live' || !about) return { done: true }
   const nowIso = new Date().toISOString()
   const live = deps.live ?? liveReader()
   let done = true
+  let unread = false
+  // Taken off since, and only an undo's own undo puts a fix back: an older look that comes late changes nothing.
+  const back = change.kind === 'revert'
   for (const fix of about.fixes) {
     if (!about.on) {
       if (fix.state === 'undone' || fix.state === 'left_out' || fix.state === 'cant') continue
       await updateFix(svc, args.workspaceId, fix.id, { state: 'undone', checked_at: nowIso, look_again_at: null, misses: 0 })
       continue
     }
-    if (!['ready', 'not_showing', 'undone'].includes(fix.state)) continue
+    if (fix.state !== 'ready' && fix.state !== 'not_showing' && !(back && fix.state === 'undone')) continue
     const look = await lookAgain(live, fix.kind, fix.pages, { origin: originOf(fix), visit: true })
     if (look.fixed) {
-      await updateFix(svc, args.workspaceId, fix.id, { state: 'fixed', pages: look.pages, checked_at: nowIso, fixed_at: nowIso, look_again_at: null, misses: 0 })
+      await updateFix(svc, args.workspaceId, fix.id, { state: 'fixed', pages: look.pages, checked_at: nowIso, fixed_at: nowIso, look_again_at: null, misses: 0 }, [fix.state])
       if (fix.kind === 'questions') for (const p of look.pages) await updateQuestion(svc, args.workspaceId, p.key, { state: 'answered', page_url: p.url, page_title: p.where.split(', under ')[0], page_quote: p.new?.slice(0, 600) ?? null }).catch(() => null)
       continue
     }
     done = false
     if (!args.last) {
-      await updateFix(svc, args.workspaceId, fix.id, { pages: look.pages, checked_at: nowIso })
+      await updateFix(svc, args.workspaceId, fix.id, { pages: look.pages, checked_at: nowIso }, [fix.state])
       continue
     }
-    const misses = fix.misses + 1
+    const missed = look.pages.filter((p) => p.seen !== 'fixed').length > look.unread
+    unread ||= !missed
+    const misses = fix.misses + (missed ? 1 : 0)
     await updateFix(svc, args.workspaceId, fix.id, {
       state: misses >= 2 ? 'back' : 'not_showing',
       pages: look.pages,
       checked_at: nowIso,
       misses,
       look_again_at: misses >= 2 ? null : new Date(Date.now() + 3_600_000).toISOString(),
-    })
+    }, [fix.state])
   }
-  return { done }
+  return { done, ...(unread ? { unread } : {}) }
 }
 
 const originOf = (fix: FixRecord) => {
@@ -551,7 +602,6 @@ export async function lookAtMine(svc: Svc, who: Who, auditId: string, kind: stri
     places = (await readersOf(svc, who.workspaceId, auditId)).filter((c) => c.outcome === 'host').map((c) => ({ key: findingKey(kind, robots, c.bot), url: robots, where: 'Your host', now: '', new: null, target: c.bot }))
   } else places = (await placesFor(svc, who.workspaceId, { id: audit.id, host, at: audit.completed_at ?? audit.created_at, origin }, [kind])).get(kind) ?? []
   if (!places.length) return GONE
-  if (kind === 'duplicate-title' || kind === 'duplicate-meta-description' || kind === 'duplicate-content') places = await withWas(svc, who.workspaceId, auditId, kind, places)
   const look = await lookAgain(deps.live ?? liveReader(), kind, places, { origin, visit: at.own })
   if (look.unread === places.length) return no('NOT_READ', 'Your website didn’t answer just now. Try again in a minute.')
   const mended = look.pages.filter((p) => p.seen === 'fixed')

@@ -4,6 +4,7 @@
  * there), so a test that draws a page over the app's real routes imports
  * this first, before React.
  */
+// @ts-expect-error the package ships no types, and only this file needs it
 import { JSDOM } from 'jsdom'
 import { populateGlobal } from 'vitest/environments'
 

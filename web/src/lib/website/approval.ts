@@ -100,7 +100,7 @@ const notifyOf = (deps: ApprovalDeps) => deps.notify ?? notifyOwner
 // ── Ready: the card ──────────────────────────────────────────────────────────
 
 /** The hosts a change may add without being called out: Native Intelligence's own (the intake) and the site's. Pure. */
-function knownHosts(site: Pick<WebsiteSite, 'siteUrl'>): Set<string> {
+export function knownHosts(site: Pick<WebsiteSite, 'siteUrl'>): Set<string> {
   const hosts = new Set<string>()
   for (const url of [appOrigin(), site.siteUrl]) {
     try {

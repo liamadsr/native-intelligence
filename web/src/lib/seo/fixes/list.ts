@@ -11,7 +11,7 @@ import { READER_ROWS, TRAINING_BOTS, readerName, turnedAway } from '../audit/rea
 import type { SiteAuditView } from '../audit/view'
 import { getChange, getOpenChange, recentChanges } from '@/lib/website/store'
 import { reconcileOpenChange } from '@/lib/website/reconcile'
-import { isOpenChangeState, type WebsiteChange } from '@/lib/website/types'
+import { isOpenChangeState, type WebsiteApprovalContext, type WebsiteChange } from '@/lib/website/types'
 import { doneOf, readerNames, titleOf } from './copy'
 import { findingsOf, isGood, pagesOf, type Finding } from './findings'
 import { findingKey } from './keys'
@@ -19,6 +19,7 @@ import { agentCanFix, CUT_KINDS, groupOf, isListedKind, KIND_ORDER, kindCopy, ty
 import { pageName, pathOf } from './page-name'
 import { fixesAbout } from './settle'
 import { auditSite, mayChange } from './site'
+import { noteFor } from './questions'
 import { dealtWith, fixesOfHost, ignoredOf, questionsOf, readersOf, type FixRecord, type QuestionRecord } from './store'
 import type { FindingPlace, FixItem, FixKind, FixListView, FixRow, FixWork, QuestionRow, ReadersView, WorkPhase } from './types'
 
@@ -79,9 +80,12 @@ async function workOf(svc: SupabaseClient, change: WebsiteChange, fixes: FixReco
   const phase = phaseOf(change, fixes, on)
   if (!phase) return null
   let expiresAt: string | null = null
+  let card: Partial<WebsiteApprovalContext> | undefined
   if (change.state === 'awaiting_yes' && change.approvalId) {
-    const { data } = await svc.from('tool_approval').select('expires_at').eq('id', change.approvalId).eq('workspace_id', change.workspaceId).maybeSingle()
-    expiresAt = (data as { expires_at?: string } | null)?.expires_at ?? null
+    const { data } = await svc.from('tool_approval').select('expires_at, context').eq('id', change.approvalId).eq('workspace_id', change.workspaceId).maybeSingle()
+    const row = data as { expires_at?: string; context?: { website?: Partial<WebsiteApprovalContext> } | null } | null
+    expiresAt = row?.expires_at ?? null
+    card = row?.context?.website
   }
   const undo = change.kind === 'revert' ? (on ? 'redo' : 'undo') : null
   return {
@@ -91,6 +95,9 @@ async function workOf(svc: SupabaseClient, change: WebsiteChange, fixes: FixReco
     items: fixes.filter((f) => f.state !== 'left_out' && (phase === 'preparing' || phase === 'review' || phase === 'failed' || f.state !== 'cant')).map(itemOf),
     previewUrl: change.previewUrl,
     headSha: change.headSha,
+    outside: card?.outside ?? [],
+    unchecked: card?.unchecked === true,
+    pullUrl: change.prUrl,
     expiresAt,
     sentAt: change.mergedAt,
     onlineAt: change.liveAt,
@@ -270,7 +277,7 @@ export async function fixList(svc: SupabaseClient, who: { userId: string; worksp
     fixed,
     byHand: fixes.filter((f) => f.byOwner && f.fixedAt && f.fixedAt > checkedAt).map(itemOf),
     readers: readersView(checks, at.own, at.place),
-    questions: at.own ? questions.filter((q) => q.state !== 'skipped').map((q) => questionRow(q, fixes, audit.started_by === who.userId)) : null,
+    questions: at.own ? questions.filter((q) => q.state !== 'skipped').map((q) => questionRow(q, fixes, who.userId)) : null,
     ignored: ignored.map((i) => ({ key: i.key, kind: i.kind as FixKind, title: isListedKind(i.kind) ? kindCopy(i.kind).row(1, nameOf(i.url)) : nameOf(i.url), url: i.url, at: i.at })),
     cut: cut ? CUT_KINDS[cut.type] : null,
   }
@@ -309,7 +316,7 @@ export function readersView(checks: Awaited<ReturnType<typeof readersOf>>, own: 
   return { rows, training: training.length ? training.some((c) => c.robotsAllowed) : null, visited: own && checks.some((c) => c.outcome !== 'not_visited' && c.outcome !== 'robots') }
 }
 
-function questionRow(q: QuestionRecord, fixes: readonly FixRecord[], mine: boolean): QuestionRow {
+function questionRow(q: QuestionRecord, fixes: readonly FixRecord[], userId: string): QuestionRow {
   const put = fixes.find((f) => f.kind === 'questions' && f.pages.some((p) => p.key === q.id))
   return {
     id: q.id,
@@ -317,8 +324,7 @@ function questionRow(q: QuestionRecord, fixes: readonly FixRecord[], mine: boole
     state: q.state,
     asked: askedWords(q),
     page: q.pageUrl ? { url: q.pageUrl, name: q.pageTitle ?? pageName({ url: q.pageUrl }) } : null,
-    // A note comes from documents the person who ran the check may read: only they are shown it.
-    note: mine ? q.note : null,
+    note: noteFor(q, userId),
     answer: q.answer,
     put: put?.state === 'fixed' || put?.state === 'not_showing' ? 'online' : put?.state === 'ready' || put?.state === 'preparing' ? 'waiting' : null,
   }

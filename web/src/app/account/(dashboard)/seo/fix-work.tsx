@@ -208,6 +208,25 @@ function Review({ work, host, fix, onList, onSteps }: { work: FixWork; host: str
           ? i.pages.map((p) => <FixCard key={`${i.id}:${p.key}`} item={{ ...i, title: p.question ?? i.title, pages: [p], diff: null }} host={host} work={work} fix={fix} alone={one} single={p.key} />)
           : [<FixCard key={i.id} item={i} host={host} work={work} fix={fix} alone={one} />],
       )}
+      {ready.filter((i) => i.kind === 'questions' && i.diff).map((i) => <Lines key={i.id} text={i.diff!} />)}
+      {(work.outside.length > 0 || work.unchecked) && (
+        <Note
+          warn
+          icon={<TriangleAlert aria-hidden />}
+          title={work.outside.length ? 'It adds an address outside your website' : 'I couldn’t check all of it'}
+          data-seo-fix-warning=""
+          acts={
+            work.pullUrl ? (
+              <a className="sa-b" href={work.pullUrl} target="_blank" rel="noreferrer noopener">
+                <ExternalLink aria-hidden />
+                See it on GitHub
+              </a>
+            ) : null
+          }
+        >
+          {[work.outside.length ? `It links to or loads from ${work.outside.join(', ')}.` : '', work.unchecked ? 'GitHub didn’t show me every line, so look at it there before you say yes.' : ''].filter(Boolean).join(' ')}
+        </Note>
+      )}
       <div className={cn('sa-do', cards > 2 && 'is-bar')}>
         <MainButton data-seo-fix-yes="" disabled={held || !work.headSha || !ready.length} onClick={() => yes(work.headSha)}>
           {one ? 'Put it online' : `Put ${n} ${noun} online`}
@@ -223,6 +242,20 @@ function Review({ work, host, fix, onList, onSteps }: { work: FixWork; host: str
         </B>
       </div>
     </>
+  )
+}
+
+/** The lines answers put in, which their cards show only as words. */
+function Lines({ text }: { text: string }) {
+  const [open, setOpen] = React.useState(false)
+  return (
+    <div>
+      <B look="quiet" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Code aria-hidden />
+        See the lines
+      </B>
+      {open && <pre className="sa-code">{text}</pre>}
+    </div>
   )
 }
 

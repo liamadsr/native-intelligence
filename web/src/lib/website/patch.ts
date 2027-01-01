@@ -120,21 +120,54 @@ function written(code: string, at: number, end: number, words: string): string |
   return /[:#"'`\\{}<>&|[\]]/.test(words) ? null : words
 }
 
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * Where these words stand in code, whole: never inside a longer word, and an
+ * address ("/shop") only as all of what its quotes or brackets hold, so
+ * "/shop/roses" and "</a>" are not it.
+ */
+function finder(words: string): RegExp | null {
+  const text = words.trim()
+  const ways = spellings(text).filter(Boolean).sort((a, b) => b.length - a.length).map(escaped).join('|')
+  if (!ways) return null
+  return text.startsWith('/') ? new RegExp(`(?<=["'\`(])(?:${ways})(?=["'\`)])`, 'g') : new RegExp(`(?<![\\p{L}\\p{N}])(?:${ways})(?![\\p{L}\\p{N}])`, 'gu')
+}
+
 /** `code` with every place the old words stand now holding the new ones, or null when they aren't there or can't be swapped safely. */
 export function swapWords(code: string, from: string, to: string): string | null {
-  let out = code
-  let swapped = false
-  for (const s of spellings(from.trim())) {
-    if (!s) continue
-    let at = out.indexOf(s)
-    while (at >= 0) {
-      const next = written(out, at, at + s.length, to.trim())
-      if (next === null) return null
-      out = out.slice(0, at) + next + out.slice(at + s.length)
-      swapped = true
-      at = out.indexOf(s, at + next.length)
-    }
-    if (swapped) break
+  const find = finder(from)
+  if (!find) return null
+  let out = ''
+  let last = 0
+  for (const m of code.matchAll(find)) {
+    const next = written(code, m.index, m.index + m[0].length, to.trim())
+    if (next === null) return null
+    out += code.slice(last, m.index) + next
+    last = m.index + m[0].length
   }
-  return swapped ? out : null
+  return last ? out + code.slice(last) : null
+}
+
+/**
+ * A commit's patch with new words in the lines it adds, and in no other line.
+ * Null when they aren't there, can't be written safely, or when it can't be
+ * told which of several places are the patch's own work: the lines it takes
+ * out held the same words already.
+ */
+export function rewordPatch(patch: string, from: string, to: string): string | null {
+  const find = finder(from)
+  if (!find) return null
+  const lines = patch.split('\n')
+  const count = (sign: string) => lines.reduce((n, l) => n + (l.startsWith(sign) ? [...l.slice(1).matchAll(find)].length : 0), 0)
+  const added = count('+')
+  if (!added || (added > 1 && count('-') > 0)) return null
+  let safe = true
+  const out = lines.map((l) => {
+    if (!l.startsWith('+') || ![...l.slice(1).matchAll(find)].length) return l
+    const next = swapWords(l.slice(1), from, to)
+    safe &&= next !== null
+    return `+${next}`
+  })
+  return safe ? out.join('\n') : null
 }
