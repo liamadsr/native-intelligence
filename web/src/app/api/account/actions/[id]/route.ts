@@ -1,9 +1,8 @@
 import { requireWorkspace, requireWorkspaceMember } from '@/lib/api-auth'
 import { badRequest, forbidden, notFound, serverError } from '@/lib/api-errors'
 import { createNotification } from '@/lib/notifications'
-import { emitStatusChange } from '@/lib/flows/emit-status-change'
+import { announceStatusChange, completionStateId } from '@/lib/actions/completion'
 import { checkDelegate, responsibleAssigneeIds } from '@/lib/actions/delegate'
-import { trackServerEvent } from '@/lib/posthog'
 import { syncDescriptionMentions } from '@/lib/entity-links/description-mentions'
 import { NextResponse, type NextRequest } from 'next/server'
 
@@ -173,31 +172,8 @@ export async function PATCH(
       return notFound('Action not found')
     }
 
-    if (body.toggle_complete === true) {
-      const { data: doneState } = await supabase
-        .from('workflow_state')
-        .select('id')
-        .eq('team_id', action.team_id)
-        .eq('category', 'completed')
-        .order('sort_order', { ascending: true })
-        .limit(1)
-        .single()
-
-      if (doneState) {
-        updates.status_id = doneState.id
-      }
-    } else {
-      const { data: defaultState } = await supabase
-        .from('workflow_state')
-        .select('id')
-        .eq('team_id', action.team_id)
-        .eq('is_default', true)
-        .single()
-
-      if (defaultState) {
-        updates.status_id = defaultState.id
-      }
-    }
+    const stateId = await completionStateId(supabase, action.team_id, body.toggle_complete === true)
+    if (stateId) updates.status_id = stateId
   }
 
   // Handle direct status_id changes
@@ -443,54 +419,18 @@ export async function PATCH(
     // Status changed — notify all assignees for meaningful transitions
     const newStatusId = updates.status_id as string | undefined
     if (newStatusId && newStatusId !== previousData.status_id) {
-      const newCategory = flattened.status_category as string
-      // Track completion specifically — the launch dashboard's "actions
-      // completed" metric and the create→complete throughput ratio depend on
-      // this. Fires only on the transition INTO completed (guarded by the
-      // status-changed check above), not on every PATCH of an already-done action.
-      if (newCategory === 'completed') {
-        trackServerEvent('action_completed', { userId: user.id, workspaceId, email: user.email }, {
-          action_id: id,
-        })
-      }
-      if (newCategory === 'completed' || newCategory === 'started') {
-        const assigneeList = (flattened.assignees as { id: string }[]) || []
-        for (const a of assigneeList) {
-          if (a.id !== member.id) {
-            createNotification({
-              workspaceId,
-              recipientId: a.id,
-              type: 'action_status_changed',
-              title: newCategory === 'completed'
-                ? `${actorName} completed ${actionIdentifier}`
-                : `${actorName} reopened ${actionIdentifier}`,
-              body: actionTitle,
-              actorId: member.id,
-              targetType: 'action',
-              targetId: id,
-              metadata: {
-                action_identifier: actionIdentifier,
-                new_status: flattened.status_name,
-                new_category: newCategory,
-              },
-            })
-          }
-        }
-      }
-
-      // Fire any Flows tied to this entity status transition via the shared
-      // emit helper (GEN-112) — the single place every status writer funnels
-      // through. The Inngest function filters by entity_type + workspace +
-      // team + from/to, performs the HTTP call, and writes a flow_run row per
-      // attempt. Fire-and-forget so the API response isn't slowed.
-      emitStatusChange({
-        entityType: 'action',
-        entityId: id,
+      announceStatusChange({
         workspaceId,
-        teamId: flattened.team_id as string | undefined,
+        actor: { userId: user.id, memberId: member.id, name: member.display_name, email: user.email },
+        action: {
+          id,
+          identifier: actionIdentifier,
+          title: actionTitle,
+          teamId: flattened.team_id as string | undefined,
+          assigneeIds: ((flattened.assignees as { id: string }[]) || []).map((a) => a.id),
+        },
         fromStatusId: previousData.status_id,
-        toStatusId: newStatusId,
-        actorUserId: user.id,
+        to: { id: newStatusId, name: flattened.status_name as string, category: flattened.status_category as string },
       })
     }
   }
