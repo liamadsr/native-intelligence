@@ -1,6 +1,6 @@
 'use client'
 
-/** A free account's agent at the top of Settings › Model providers: the setup page's steps until it is on, then where it runs. */
+/** A free account's agent at the top of Settings › Models: the setup page's steps until it is on, then where it runs. */
 import { useEffect, useRef } from 'react'
 import { AgentOn } from './agent-states'
 import { SetupSteps } from './setup-steps'

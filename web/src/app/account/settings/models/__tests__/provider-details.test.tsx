@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * "Configured providers" (../providers-section.tsx) and what each opens
+ * "Where work can run" (../providers-section.tsx) and what each opens
  * (../provider-details.tsx), from the real buildEnginesResponse over made-up
  * computers (./engines-fixtures.ts). What the Engines tab's cards did, each
  * still here:
@@ -126,12 +126,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('Configured providers', () => {
+describe('Where work can run', () => {
   it('heading, one sentence and Add provider (24px); one quiet line when the providers can’t be read; a placeholder while they load', async () => {
     await mount(makeEngines())
     const section = container.querySelector('[data-providers]')!
-    expect(section.querySelector('h2')?.textContent).toBe('Configured providers')
-    expect(section.textContent).toContain('Where a job can run.')
+    expect(section.querySelector('h2')?.textContent).toBe('Where work can run')
+    expect(section.textContent).toContain('Your computers’ models and plans stay yours.')
     expect(container.querySelector('[data-provider-add]')?.className).toContain('h-6')
     act(() => root.unmount())
     root = createRoot(container)

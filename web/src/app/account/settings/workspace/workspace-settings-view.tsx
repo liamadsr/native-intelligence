@@ -1,28 +1,19 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { usePostHog } from 'posthog-js/react'
 import {
-  AlertTriangle,
-  Building2,
   Check,
-  Clock,
   Crown,
   Loader2,
-  LogOut,
-  Mail,
   RefreshCw,
   Shield,
   Trash2,
-  Users,
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/separator'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
   Tooltip,
@@ -50,6 +41,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useWorkspaceCacheRefresh } from '@/app/account/workspace-switcher'
+import { useSettingsNavigate } from '../settings-context'
+import { SettingsGroup, SettingsPage, SettingsRow } from '../settings-parts'
 import { MergeWorkspaceSheet } from './merge-workspace-sheet'
 import { OutsideAgentLinksSection } from './outside-agent-links-section'
 import { JoiningSection, useJoinSettings } from './joining-section'
@@ -131,9 +124,15 @@ function getInitials(name: string) {
     .slice(0, 2)
 }
 
-export function WorkspaceSettingsView() {
-  const router = useRouter()
-  const posthog = usePostHog()
+const PARTS = {
+  general: { title: 'General', line: 'Its name, its plan and what happens to it.' },
+  features: { title: 'Features', line: 'Each one brings its page, and the tools your agent uses with it.' },
+  people: { title: 'People', line: 'Who’s here, what they can do, and how others join.' },
+} as const
+
+/** Settings › Workspace: General, Features and People, each its own page of this one view. */
+export function WorkspaceSettingsView({ part }: { part: keyof typeof PARTS }) {
+  const navigate = useSettingsNavigate()
   // Edition and feature writes change the app's SURFACE (nav rail, tab bar,
   // command palette), all of which render from the workspace cache rather than
   // from this view. Without invalidating it, a toggle saves correctly but the
@@ -216,6 +215,11 @@ export function WorkspaceSettingsView() {
     fetchWorkspace()
     fetchFeatures()
   }, [])
+
+  // An old link to the long page's features.
+  useEffect(() => {
+    if (part === 'general' && window.location.hash === '#features' && window.location.pathname.endsWith('/settings/workspace')) navigate('/account/settings/features')
+  }, [part, navigate])
 
   // The EDITION and the OVERRIDES both come from this one response — the
   // features route already normalizes and returns the stored edition, so the
@@ -525,115 +529,73 @@ export function WorkspaceSettingsView() {
 
   if (isLoading) {
     return (
-      <div className="h-full overflow-y-auto">
-        <div className="mx-auto max-w-4xl px-8 py-10">
-          <Skeleton className="h-8 w-48" />
-          <Skeleton className="mt-2 h-4 w-72" />
-          <div className="mt-8 space-y-4">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-32 w-full" />
-          </div>
-        </div>
-      </div>
+      <SettingsPage title={PARTS[part].title} line={PARTS[part].line}>
+        <Skeleton className="h-48 w-full rounded-3xl" />
+      </SettingsPage>
     )
   }
 
   if (error) {
     return (
-      <div className="h-full overflow-y-auto">
-        <div className="mx-auto max-w-4xl px-8 py-10">
-          <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-400">
-            {error}
-          </div>
-        </div>
-      </div>
+      <SettingsPage title={PARTS[part].title}>
+        <p role="alert" className="st-note is-warn mt-0">{error}</p>
+      </SettingsPage>
     )
   }
 
+  const canSave = !saving && !(editName === workspace?.name && editSlug === workspace?.slug)
+
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-4xl px-8 py-10">
-        <h1 className="text-2xl font-bold">Workspace</h1>
-        <p className="mt-1 text-muted-foreground">
-          Manage your workspace settings, members, and invites.
-        </p>
+    <SettingsPage
+      title={PARTS[part].title}
+      line={part === 'general' && !isOwnerOrAdmin ? 'Only the owner and admins can change these.' : PARTS[part].line}
+      action={
+        part === 'general' && isOwner ? (
+          <Button onClick={handleSave} disabled={!canSave}>
+            {saving ? 'Saving…' : 'Save'}
+          </Button>
+        ) : undefined
+      }
+    >
+      {part === 'general' && (
+        <>
+          <SettingsGroup>
+            <SettingsRow label="Workspace name" labelFor="ws-name">
+              <Input id="ws-name" value={editName} onChange={(e) => setEditName(e.target.value)} disabled={!isOwner} className="w-64" />
+            </SettingsRow>
+            <SettingsRow label="Short name" labelFor="ws-slug" hint="Used in links and references.">
+              <Input
+                id="ws-slug"
+                value={editSlug}
+                onChange={(e) => setEditSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                disabled={!isOwner}
+                className="w-64"
+              />
+            </SettingsRow>
+            <SettingsRow label="Plan">
+              <span className="text-[15px] capitalize text-muted-foreground">{workspace?.plan}</span>
+              <Button variant="secondary" size="sm" onClick={() => navigate('/account/settings/billing')}>
+                Billing
+              </Button>
+            </SettingsRow>
+          </SettingsGroup>
+          {saveError && <p role="alert" className="st-foot text-destructive">{saveError}</p>}
+          {saveSuccess && <p role="status" className="st-foot">{saveSuccess}</p>}
 
-        {/* General Settings */}
-        <div className="mt-8">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <Building2 className="h-4 w-4" />
-            General
-          </div>
-          <Separator className="mt-2 mb-4" />
+          {/* Product facts: the doc the live agent states product facts
+              from on calls. Owners/admins pick it; members see it. */}
+          <ProductDocCard canManage={isOwnerOrAdmin} />
+        </>
+      )}
 
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex-1">
-                <Label htmlFor="ws-name" className="text-sm font-medium">
-                  Workspace Name
-                </Label>
-                <Input
-                  id="ws-name"
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  disabled={!isOwner}
-                  className="mt-1"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex-1">
-                <Label htmlFor="ws-slug" className="text-sm font-medium">
-                  Slug
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  Used in URLs and references
-                </p>
-                <Input
-                  id="ws-slug"
-                  value={editSlug}
-                  onChange={(e) =>
-                    setEditSlug(
-                      e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''),
-                    )
-                  }
-                  disabled={!isOwner}
-                  className="mt-1"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <Label className="text-sm font-medium">Plan</Label>
-                <p className="text-xs text-muted-foreground">
-                  Your current workspace plan
-                </p>
-              </div>
-              <Badge variant="secondary" className="capitalize">
-                {workspace?.plan}
-              </Badge>
-            </div>
-
-            {/* Product facts — the doc the live agent states product facts
-                from on calls. Owners/admins pick it; members see it. */}
-            <ProductDocCard canManage={isOwnerOrAdmin} />
-
-            {/* Features — the per-feature tri-state on top of the edition.
-                The edition (set at signup, changeable only from the admin
-                console) picks a preset; this is where it stops being a prison.
-                Effective state is derived, so an edition change re-bases every
-                row while explicit choices keep their Custom marker. */}
-            <div id="features" className="scroll-mt-8">
-              <Label className="text-sm font-medium">Features</Label>
-              <p className="text-xs text-muted-foreground">
-                Turn anything on or off — each one brings its whole bundle:
-                the sidebar item and the AI tools that go with it.
-              </p>
-
-              <div className="mt-2 divide-y rounded-lg border">
+      {/* Features: the per-feature tri-state on top of the edition.
+          The edition (set at signup, changeable only from the admin
+          console) picks a preset; this is where it stops being a prison.
+          Effective state is derived, so an edition change re-bases every
+          row while explicit choices keep their Custom marker. */}
+      {part === 'features' && (
+        <>
+          <SettingsGroup id="features">
                 {FEATURE_LIST.map((feature) => {
                   const isOn = effective.has(feature.id)
                   const isDefault = defaults.has(feature.id)
@@ -664,146 +626,85 @@ export function WorkspaceSettingsView() {
                         : null
 
                   return (
-                    <div
+                    <SettingsRow
                       key={feature.id}
-                      className="flex items-center justify-between gap-4 px-4 py-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium">{feature.label}</p>
+                      label={
+                        <>
+                          {feature.label}
                           {isCustom && (
-                            <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
+                            <Badge variant="outline" className="ml-2 h-5 px-1.5 text-[11px]">
                               Custom
                             </Badge>
                           )}
-                        </div>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
+                        </>
+                      }
+                      hint={
+                        <>
                           {feature.description}
-                        </p>
-                        {/* An OPT-IN feature is in no edition's preset, so it
-                            reads as off even on a Full workspace. Say why,
-                            the same way the row says what a bundle pulls in. */}
-                        {feature.optIn && (
-                          <p className="mt-0.5 text-xs text-muted-foreground/80">
-                            Off by default. Turn it on to add it to this workspace.
-                          </p>
-                        )}
-                        {note && (
-                          <p className="mt-0.5 text-xs text-muted-foreground/80">{note}</p>
-                        )}
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-2">
-                        {isCustom && isOwnerOrAdmin && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2 text-xs text-muted-foreground"
-                            disabled={busy}
-                            onClick={() => handleFeatureReset(feature.id)}
-                          >
-                            Reset
-                          </Button>
-                        )}
-                        {feature.locked ? (
-                          <span className="text-xs text-muted-foreground">Always on</span>
-                        ) : (
-                          <>
-                            {busy && (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                            )}
-                            <Switch
-                              checked={isOn}
-                              disabled={!isOwnerOrAdmin || busy}
-                              aria-label={feature.label}
-                              onCheckedChange={(val) => handleFeatureToggle(feature.id, val)}
-                            />
-                          </>
-                        )}
-                      </div>
-                    </div>
+                          {/* An OPT-IN feature is in no edition's preset, so it
+                              reads as off even on a Full workspace. Say why,
+                              the same way the row says what a bundle pulls in. */}
+                          {feature.optIn && <span className="block">Off by default. Turn it on to add it to this workspace.</span>}
+                          {note && <span className="block">{note}</span>}
+                        </>
+                      }
+                    >
+                      {isCustom && isOwnerOrAdmin && (
+                        <Button variant="ghost" size="sm" className="text-muted-foreground" disabled={busy} onClick={() => handleFeatureReset(feature.id)}>
+                          Reset
+                        </Button>
+                      )}
+                      {feature.locked ? (
+                        <span className="text-sm text-muted-foreground">Always on</span>
+                      ) : (
+                        <>
+                          {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+                          <Switch
+                            checked={isOn}
+                            disabled={!isOwnerOrAdmin || busy}
+                            aria-label={feature.label}
+                            onCheckedChange={(val) => handleFeatureToggle(feature.id, val)}
+                          />
+                        </>
+                      )}
+                    </SettingsRow>
                   )
                 })}
-              </div>
+          </SettingsGroup>
+          {featureError && <p role="alert" className="st-foot text-destructive">{featureError}</p>}
+        </>
+      )}
 
-              {featureError && (
-                <p className="mt-1.5 text-sm text-destructive">{featureError}</p>
-              )}
-            </div>
-
-            {isOwner && (
-              <div className="flex items-center gap-2">
-                <Button
-                  onClick={handleSave}
-                  disabled={
-                    saving ||
-                    (editName === workspace?.name &&
-                      editSlug === workspace?.slug)
-                  }
-                >
-                  {saving ? 'Saving...' : 'Save Changes'}
-                </Button>
-                {saveError && (
-                  <p className="text-sm text-destructive">{saveError}</p>
-                )}
-                {saveSuccess && (
-                  <p className="text-sm text-green-600 dark:text-green-400">{saveSuccess}</p>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Members */}
-        <div className="mt-10">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <Users className="h-4 w-4" />
-            Members
-            <span className="ml-1 text-xs font-normal text-muted-foreground">
-              {members.length}
-            </span>
-          </div>
-          <Separator className="mt-2 mb-4" />
-
-          <div className="divide-y rounded-lg border">
+      {part === 'people' && (
+        <>
+          <SettingsGroup title="Members">
             {members.map((member) => {
               const isSelf = member.id === currentMemberId
               const canManage =
                 isOwnerOrAdmin && !isSelf && member.role !== 'owner'
 
               return (
-                <div
+                <SettingsRow
                   key={member.id}
-                  className="flex items-center justify-between gap-4 px-4 py-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
+                  icon={
                     <Avatar className="h-9 w-9 shrink-0">
                       <AvatarImage src={member.avatar_url ?? undefined} />
-                      <AvatarFallback className="text-xs">
-                        {getInitials(member.display_name)}
-                      </AvatarFallback>
+                      <AvatarFallback className="text-xs">{getInitials(member.display_name)}</AvatarFallback>
                     </Avatar>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
-                        {member.display_name}
-                        {isSelf && (
-                          <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                            you
-                          </span>
-                        )}
-                      </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {member.email}
-                      </p>
-                      {joinedViaNote(member.joined_via) && (
-                        <p className="truncate text-xs text-muted-foreground/70">
-                          {joinedViaNote(member.joined_via)}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
+                  }
+                  label={
+                    <>
+                      {member.display_name}
+                      {isSelf && <span className="ml-1.5 text-sm font-normal text-muted-foreground">you</span>}
+                    </>
+                  }
+                  hint={
+                    <>
+                      {member.email}
+                      {joinedViaNote(member.joined_via) && <span className="block">{joinedViaNote(member.joined_via)}</span>}
+                    </>
+                  }
+                >
                     {canManage ? (
                       <>
                         <Select
@@ -859,24 +760,16 @@ export function WorkspaceSettingsView() {
                         {ROLE_LABELS[member.role] ?? member.role}
                       </Badge>
                     )}
-                  </div>
-                </div>
+                </SettingsRow>
               )
             })}
-          </div>
-        </div>
+          </SettingsGroup>
 
-        {/* Invites: owners and admins, and members while they may invite */}
-        {canSendInvites && (
-          <div className="mt-10">
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <Mail className="h-4 w-4" />
-              Invitations
-            </div>
-            <Separator className="mt-2 mb-4" />
-
-            <form onSubmit={handleInvite} className="flex items-end gap-3">
-              <div className="flex-1">
+          {/* Invites: owners and admins, and members while they may invite */}
+          {canSendInvites && (
+            <SettingsGroup title="Invited">
+            <form onSubmit={handleInvite} className="flex flex-wrap items-end gap-3 py-4">
+              <div className="min-w-48 flex-1">
                 <Label htmlFor="invite-email" className="text-sm font-medium">
                   Email address
                 </Label>
@@ -907,45 +800,21 @@ export function WorkspaceSettingsView() {
                 </Select>
               </div>
               <Button type="submit" disabled={inviting || !inviteEmail.trim()}>
-                {inviting ? 'Sending...' : 'Send Invite'}
+                {inviting ? 'Sending...' : 'Send invite'}
               </Button>
             </form>
 
             {inviteError && (
-              <p className="mt-2 text-sm text-destructive">{inviteError}</p>
+              <p role="alert" className="pb-4 text-sm text-destructive">{inviteError}</p>
             )}
 
-            {isOwnerOrAdmin && invites.length > 0 && (
-              <div className="mt-6 space-y-3">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Pending Invites
-                </p>
-                <div className="divide-y rounded-lg border">
-                  {invites.map((invite) => {
+            {isOwnerOrAdmin &&
+              invites.map((invite) => {
                     const isSent = resentIds.has(invite.id)
                     const isSending = resendingId === invite.id
 
                     return (
-                      <div
-                        key={invite.id}
-                        className="flex items-center justify-between px-4 py-3 transition-colors"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">
-                            <Mail className="h-3.5 w-3.5 text-muted-foreground" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">
-                              {invite.email}
-                            </p>
-                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                              <Clock className="h-3 w-3" />
-                              Expires{' '}
-                              {new Date(invite.expires_at).toLocaleDateString()}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0 ml-3">
+                      <SettingsRow key={invite.id} className="st-line" label={invite.email} hint={`Ends ${new Date(invite.expires_at).toLocaleDateString()}`}>
                           <Select
                             value={invite.role}
                             onValueChange={(val) => handleChangeInviteRole(invite.id, val)}
@@ -995,132 +864,58 @@ export function WorkspaceSettingsView() {
                           >
                             <X className="h-4 w-4" />
                           </Button>
-                        </div>
-                      </div>
+                      </SettingsRow>
                     )
                   })}
-                </div>
-              </div>
+            </SettingsGroup>
+          )}
+
+          {/* Joining: the invite link, join by email domain, members can invite */}
+          <JoiningSection view={joinView} onChange={setJoinView} />
+
+          {/* Agents outside this workspace (agent links, decision 5) */}
+          {currentRole && <OutsideAgentLinksSection />}
+        </>
+      )}
+
+      {/* ── What can't easily be undone ── */}
+      {part === 'general' && currentRole && (
+        <>
+          <SettingsGroup title="Changes you can’t easily undo">
+            {/* Owners only, when other members exist */}
+            {isOwner && transferableMembers.length > 0 && (
+              <SettingsRow label="Hand it to someone else" hint="Another member becomes the owner, and you become an admin.">
+                <Button variant="secondary" size="sm" onClick={() => { setTransferOpen(true); setDangerError('') }}>
+                  Transfer
+                </Button>
+              </SettingsRow>
             )}
-          </div>
-        )}
-
-        {/* Joining: the invite link, join by email domain, members can invite */}
-        <JoiningSection view={joinView} onChange={setJoinView} />
-
-        {/* Agents outside this workspace (agent links, decision 5) */}
-        {currentRole && <OutsideAgentLinksSection />}
-
-        {/* ── Danger Zone ──────────────────────────────────────────────────── */}
-        {currentRole && (
-          <div className="mt-10">
-            <div className="flex items-center gap-2 text-sm font-semibold text-destructive">
-              <AlertTriangle className="h-4 w-4" />
-              Danger Zone
-            </div>
-            <Separator className="mt-2 mb-4 bg-destructive/20" />
-
-            <div className="divide-y divide-destructive/10 rounded-lg border border-destructive/20">
-              {/* Transfer Ownership — owners only, when other members exist */}
-              {isOwner && transferableMembers.length > 0 && (
-                <div className="flex items-center justify-between px-4 py-4">
-                  <div>
-                    <p className="text-sm font-medium">Transfer Ownership</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Pass owner status to another member. You&apos;ll become an
-                      admin.
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setTransferOpen(true)
-                      setDangerError('')
-                    }}
-                  >
-                    Transfer
-                  </Button>
-                </div>
-              )}
-
-              {/* Leave Workspace — non-owners only */}
-              {!isOwner && (
-                <div className="flex items-center justify-between px-4 py-4">
-                  <div>
-                    <p className="text-sm font-medium">Leave Workspace</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Remove yourself from this workspace.
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    onClick={() => {
-                      setLeaveOpen(true)
-                      setDangerError('')
-                    }}
-                  >
-                    <LogOut className="mr-1.5 h-3.5 w-3.5" />
-                    Leave
-                  </Button>
-                </div>
-              )}
-
-              {/* Merge another workspace into this one — owners only (of both) */}
-              {isOwner && (
-                <div className="flex items-center justify-between px-4 py-4">
-                  <div>
-                    <p className="text-sm font-medium">Merge Another Workspace Into This One</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Move everything from another workspace you own into{' '}
-                      {workspace?.name ?? 'this one'}. That workspace is removed
-                      once it is empty.
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setMergeOpen(true)
-                      setDangerError('')
-                    }}
-                  >
-                    Merge…
-                  </Button>
-                </div>
-              )}
-
-              {/* Delete Workspace — owners only */}
-              {isOwner && (
-                <div className="flex items-center justify-between px-4 py-4">
-                  <div>
-                    <p className="text-sm font-medium">Delete Workspace</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Permanently delete this workspace and all its data.
-                    </p>
-                  </div>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={() => {
-                      setDeleteOpen(true)
-                      setDangerError('')
-                    }}
-                  >
-                    Delete
-                  </Button>
-                </div>
-              )}
-            </div>
-
-            {dangerError && !leaveOpen && !deleteOpen && !transferOpen && (
-              <p className="mt-3 text-sm text-destructive">{dangerError}</p>
+            {!isOwner && (
+              <SettingsRow label="Leave this workspace" hint="You lose access to everything in it.">
+                <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => { setLeaveOpen(true); setDangerError('') }}>
+                  Leave
+                </Button>
+              </SettingsRow>
             )}
-          </div>
-        )}
-      </div>
+            {/* Owners only (of both) */}
+            {isOwner && (
+              <SettingsRow label="Merge another workspace into this one" hint={`Everything in a workspace you own moves into ${workspace?.name ?? 'this one'}. The other one is removed once it’s empty.`}>
+                <Button variant="secondary" size="sm" onClick={() => { setMergeOpen(true); setDangerError('') }}>
+                  Merge
+                </Button>
+              </SettingsRow>
+            )}
+            {isOwner && (
+              <SettingsRow label="Delete this workspace" hint="It goes for good, with all its data.">
+                <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => { setDeleteOpen(true); setDangerError('') }}>
+                  Delete
+                </Button>
+              </SettingsRow>
+            )}
+          </SettingsGroup>
+          {dangerError && !leaveOpen && !deleteOpen && !transferOpen && <p role="alert" className="st-foot text-destructive">{dangerError}</p>}
+        </>
+      )}
 
       {/* ── Remove member confirmation ────────────────────────────────────── */}
       <AlertDialog
@@ -1307,6 +1102,6 @@ export function WorkspaceSettingsView() {
           destination={{ id: workspace.id, name: workspace.name }}
         />
       )}
-    </div>
+    </SettingsPage>
   )
 }

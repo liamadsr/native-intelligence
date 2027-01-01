@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Settings → Autonomy (plan Part 5 row 9). Agents act by default, so there is
+ * Settings → What the agent can do (plan Part 5 row 9). Agents act by default, so there is
  * no mode chooser: the page shows one kill switch (on = 'attempt', off =
  * 'off'), hides the limits while it is off, and writes one change at a time:
  * the switch, a number (validated before it is sent), a teammate's role or
@@ -96,12 +96,30 @@ const button = (name: string) => Array.from(container.querySelectorAll('button')
 const writes = () => calls.filter((c) => c.method !== 'GET')
 const killSwitch = () => container.querySelector('[role="switch"][aria-label="Agents work on their own"]') as HTMLButtonElement
 
+const delegate = (role: string) => container.querySelector(`button[role="switch"][aria-label="Chat can delegate to ${role}"]`) as HTMLButtonElement
+/** A picker's button, by the name it is read out with. */
+const picker = (name: string) =>
+  Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]')).find(
+    (b) => document.getElementById(b.getAttribute('aria-labelledby')!.split(' ')[0])?.textContent === name,
+  ) as HTMLButtonElement
+async function choose(name: string, value: string) {
+  await act(async () => picker(name).click())
+  const option = document.querySelector(`[role="listbox"][aria-label="${name}"] [role="option"][data-value="${value}"]`) as HTMLButtonElement
+  await act(async () => option.click())
+}
+
 describe('AutonomySettingsView', () => {
+  it('is named after the agent in every state', async () => {
+    await act(async () => root.render(h(AutonomySettingsView)))
+    expect(container.querySelector('h1')?.textContent).toBe('What Joseph can do')
+    await render()
+    expect(container.querySelector('h1')?.textContent).toBe('What Joseph can do')
+  })
+
   it('saves the chat role allowlist independently of teammate autonomy', async () => {
     await render()
-    const writer = container.querySelector('input[aria-label="Chat can delegate to Writer"]') as HTMLInputElement
-    expect(writer.checked).toBe(true)
-    await act(async () => writer.click())
+    expect(delegate('Writer').getAttribute('aria-checked')).toBe('true')
+    await act(async () => delegate('Writer').click())
     expect(writes()).toEqual([expect.objectContaining({ url: AGENT_AUTONOMY_URL, body: { policy: { chat_can_delegate_to: ['researcher', 'correspondent'] } } })])
     expect(text()).toContain('Helpers per conversation')
   })
@@ -127,7 +145,7 @@ describe('AutonomySettingsView', () => {
     expect(killSwitch().getAttribute('aria-checked')).toBe('false')
     expect(text()).toContain('Switched off')
     expect(text()).not.toContain('First passes per meeting')
-    expect(container.querySelector('input[aria-label="Chat can delegate to Writer"]')).toBeNull()
+    expect(delegate('Writer')).toBeNull()
   })
 
   it('switching back on writes mode attempt and says how many teammates it added', async () => {
@@ -224,16 +242,8 @@ describe('AutonomySettingsView', () => {
 
   it('a teammate’s role and autonomy are saved on its own route', async () => {
     await render()
-    const role = container.querySelector('select[aria-label="Rory role"]') as HTMLSelectElement
-    await act(async () => {
-      role.value = 'researcher'
-      role.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    const autonomy = container.querySelector('select[aria-label="Quill autonomy"]') as HTMLSelectElement
-    await act(async () => {
-      autonomy.value = 'propose'
-      autonomy.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    await choose('Rory role', 'researcher')
+    await choose('Quill autonomy', 'propose')
     expect(writes().map((c) => [c.url, c.body])).toEqual([
       [`${AGENT_AUTONOMY_URL}/teammates/rory`, { role: 'researcher' }],
       [`${AGENT_AUTONOMY_URL}/teammates/quill`, { autonomy: 'propose' }],
@@ -246,7 +256,8 @@ describe('AutonomySettingsView', () => {
     expect(text()).toContain('Only workspace admins can change this')
     expect(killSwitch().disabled).toBe(true)
     expect(button('Resume Writer').disabled).toBe(true)
-    expect((container.querySelector('select') as HTMLSelectElement).disabled).toBe(true)
-    expect((container.querySelector('input[aria-label="Chat can delegate to Writer"]') as HTMLInputElement).disabled).toBe(true)
+    expect(picker('Quill role').disabled).toBe(true)
+    expect(picker('Quill autonomy').disabled).toBe(true)
+    expect(delegate('Writer').disabled).toBe(true)
   })
 })

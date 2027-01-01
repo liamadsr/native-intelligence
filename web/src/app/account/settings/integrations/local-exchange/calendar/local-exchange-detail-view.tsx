@@ -2,16 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { ThinkingOrb } from 'thinking-orbs'
-import {
-  ArrowLeft, Monitor, Loader2, CheckCircle2, XCircle, Info, Eye,
-  Users, UserPlus, Plus, X,
-} from 'lucide-react'
-import Link from 'next/link'
-import { useSettingsNavigate } from '../../../settings-shell'
+import { Monitor, Loader2, UserPlus, Plus, X } from 'lucide-react'
+import { SettingsGroup, SettingsPage, SettingsRow } from '../../../settings-parts'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Popover,
@@ -53,7 +48,6 @@ function getSyncContactsEnabled(): boolean {
 }
 
 export function LocalExchangeDetailView() {
-  const settingsNavigate = useSettingsNavigate()
   const [status, setStatus] = useState<LocalCalendarStatus | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isConnecting, setIsConnecting] = useState(false)
@@ -242,329 +236,207 @@ export function LocalExchangeDetailView() {
   const hasAccessNoCalendars = status?.hasAccess && (status?.exchangeCalendars?.length ?? 0) === 0
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-3xl px-8 py-10">
-        {/* Header */}
-        <div className="flex items-center gap-4">
-          <button
-            onClick={() => settingsNavigate('/account/settings/connectors')}
-            aria-label="Back to Connectors"
-            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white">
-            <Monitor className="h-5 w-5 text-orange-500" />
-          </div>
-          <div className="flex-1">
-            <h1 className="text-2xl font-bold">Exchange (Local Calendar)</h1>
-          </div>
-          {isConnected && (
-            <Badge
-              variant="outline"
-              className="h-7 border-green-500/30 bg-green-500/10 text-green-500"
-            >
-              Connected
-            </Badge>
-          )}
+    <SettingsPage
+      title="Exchange, through your Mac"
+      line="Some work accounts don’t let other apps sign in, but do sync to your Mac. This reads those events from the Mac’s Calendar app, so they never leave it."
+      mark={
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white ring-1 ring-inset ring-border/70">
+          <Monitor className="h-5 w-5 text-orange-500" />
         </div>
+      }
+      action={
+        isConnected ? (
+          <Badge variant="outline" className="h-7 border-green-500/30 bg-green-500/10 text-green-600 dark:text-green-500">
+            Connected
+          </Badge>
+        ) : undefined
+      }
+    >
+      {/* Not on desktop */}
+      {!isDesktop && <p className="st-note !mt-0">This integration is only available in the Native Intelligence desktop app.</p>}
 
-        <p className="mt-3 text-muted-foreground pl-[52px]">
-          Read Exchange calendar events directly from the macOS Calendar app — no Microsoft sign-in required.
-        </p>
+      {/* Desktop: Loading */}
+      {isDesktop && isLoading && (
+        <div className="flex items-center gap-2 px-5 text-muted-foreground">
+          <ThinkingOrb state="breathing" size={20} theme="auto" />
+          <span className="text-[15px]">Checking calendar access...</span>
+        </div>
+      )}
 
-        <div className="mt-8 pl-[52px] space-y-8">
-          {/* Not on desktop */}
-          {!isDesktop && (
-            <div className="rounded-lg border border-border p-6 text-center">
-              <Monitor className="h-8 w-8 mx-auto text-muted-foreground mb-3" />
-              <p className="text-sm text-muted-foreground">
-                This integration is only available in the Native Intelligence desktop app.
+      {/* Desktop: Content */}
+      {isDesktop && !isLoading && (
+        <>
+          {/* Exchange Calendars with toggles */}
+          <SettingsGroup title={isConnected ? 'Exchange calendars' : 'Connection'}>
+            {isConnected && status && status.exchangeCalendars.map((cal) => {
+              const isEnabled = !disabledCalendars.has(cal.id)
+              return (
+                <SettingsRow
+                  key={cal.id}
+                  icon={
+                    <div
+                      className="h-3 w-3 shrink-0 rounded-full transition-opacity"
+                      style={{
+                        backgroundColor: cal.color,
+                        opacity: isEnabled ? 1 : 0.3,
+                      }}
+                    />
+                  }
+                  label={<span className={!isEnabled ? 'text-muted-foreground' : undefined}>{cal.title}</span>}
+                  hint={cal.accountName}
+                >
+                  <Switch
+                    checked={isEnabled}
+                    onCheckedChange={() => toggleCalendar(cal.id)}
+                    aria-label={`Toggle ${cal.title}`}
+                  />
+                </SettingsRow>
+              )
+            })}
+
+            {hasAccessNoCalendars && (
+              <SettingsRow
+                label="No Exchange accounts found"
+                hint={
+                  <>
+                    Calendar access is granted, but no Exchange accounts were detected in macOS Calendar.
+                    Add your Exchange account via <strong>System Settings &gt; Internet Accounts &gt; Exchange</strong>.
+                  </>
+                }
+              />
+            )}
+
+            {!status?.hasAccess && (
+              <SettingsRow
+                label="Calendar access"
+                hint="Grant Native Intelligence permission to read your macOS Calendar to get started."
+              >
+                <Button onClick={handleConnect} disabled={isConnecting}>
+                  {isConnecting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  Grant Calendar Access
+                </Button>
+              </SettingsRow>
+            )}
+          </SettingsGroup>
+          {isConnected && status && (
+            <p className="st-foot">Disabled calendars won&apos;t appear in the calendar view or system tray.</p>
+          )}
+
+          {/* Setup Instructions */}
+          {!isConnected && (
+            <SettingsGroup title="Setup">
+              <ol className="list-inside list-decimal space-y-2 py-4 text-[15px] text-muted-foreground">
+                <li>Open <strong>System Settings &gt; Internet Accounts</strong> on your Mac</li>
+                <li>Click <strong>Add Account &gt; Exchange</strong> and sign in with your work email</li>
+                <li>Make sure <strong>Calendars</strong> is enabled for the account</li>
+                <li>Come back here and click <strong>Grant Calendar Access</strong></li>
+              </ol>
+            </SettingsGroup>
+          )}
+
+          {/* Workspace Visibility */}
+          {isConnected && workspaces.length > 1 && (
+            <SettingsGroup title="Workspace visibility" line="Choose which workspaces can see your local Exchange calendar events.">
+              <div className="flex flex-wrap items-center gap-2 py-4">
+                <span className="shrink-0 text-sm text-muted-foreground">Visible in</span>
+                {Array.from(enabledWorkspaceIds).map((wsId) => {
+                  const ws = workspaces.find((w) => w.id === wsId)
+                  return ws ? (
+                    <Badge key={wsId} variant="secondary" className="h-7 gap-1 pl-2.5 pr-1 text-[13px] font-normal">
+                      {ws.name}
+                      <button
+                        onClick={() => handleToggleWorkspace(wsId)}
+                        aria-label={`Hide from ${ws.name}`}
+                        className="rounded-sm p-0.5 transition-colors hover:bg-muted-foreground/20"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </Badge>
+                  ) : null
+                })}
+                {enabledWorkspaceIds.size === 0 && <span className="text-sm text-muted-foreground">No workspaces</span>}
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="secondary" size="sm" className="h-7 rounded-full px-3 text-[13px]">
+                      <Plus className="h-3 w-3" />
+                      Add
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-56 p-2" align="start">
+                    <p className="px-2 pb-1.5 text-xs font-medium text-muted-foreground">
+                      Select workspaces
+                    </p>
+                    <div className="space-y-0.5">
+                      {workspaces.map((ws) => {
+                        const isEnabled = enabledWorkspaceIds.has(ws.id)
+                        return (
+                          <label
+                            key={ws.id}
+                            className="flex items-center gap-2.5 rounded-2xl px-2 py-1.5 text-sm cursor-pointer hover:bg-accent transition-colors"
+                          >
+                            <Checkbox
+                              checked={isEnabled}
+                              onCheckedChange={() => handleToggleWorkspace(ws.id)}
+                            />
+                            <span className="truncate">{ws.name}</span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              </div>
+            </SettingsGroup>
+          )}
+
+          {/* CRM Contact Sync */}
+          {isConnected && (
+            <SettingsGroup title="Contacts">
+              <SettingsRow
+                label="Create contacts from meeting participants"
+                labelFor="sync-contacts"
+                hint="Automatically add meeting attendees from your Exchange calendar to your CRM as contacts. Existing contacts (matched by email) won’t be duplicated."
+              >
+                <Switch id="sync-contacts" checked={syncContacts} onCheckedChange={handleSyncContactsToggle} />
+              </SettingsRow>
+              {syncContacts && (
+                <SettingsRow label="Add them now" hint={syncResult ?? 'From the last 30 days of events.'}>
+                  <Button variant="secondary" size="sm" onClick={handleSyncNow} disabled={isSyncing}>
+                    {isSyncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}
+                    Sync contacts now
+                  </Button>
+                </SettingsRow>
+              )}
+            </SettingsGroup>
+          )}
+
+          {/* Capabilities */}
+          <SettingsGroup title="What it can do">
+            <SettingsRow label="View Exchange events" />
+            <SettingsRow label="Show in calendar &amp; tray" />
+            <SettingsRow label="Link to meeting notes" />
+            <SettingsRow
+              label="Edit &amp; move events (drag/drop)"
+              hint="Changes made to Exchange events in Native Intelligence are written back to macOS Calendar, which syncs them to your Exchange server. Your organization’s policies still apply: if the server rejects a change, it may revert."
+            />
+          </SettingsGroup>
+
+          {/* How It Works */}
+          <SettingsGroup title="How it works">
+            <div className="space-y-2 py-4 text-[15px] leading-[22px] text-muted-foreground">
+              <p>
+                Some work accounts don&apos;t allow signing in to third-party apps with your Microsoft/Exchange
+                credentials, but they <em>do</em> allow syncing to macOS via <strong>System Settings &gt; Internet Accounts</strong>.
+              </p>
+              <p>
+                This integration reads your Exchange calendar events directly from the macOS Calendar app
+                using Apple&apos;s EventKit framework. Your events never leave your device; they&apos;re
+                merged locally with your other calendar accounts.
               </p>
             </div>
-          )}
-
-          {/* Desktop: Loading */}
-          {isDesktop && isLoading && (
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <ThinkingOrb state="breathing" size={20} theme="auto" />
-              <span className="text-sm">Checking calendar access...</span>
-            </div>
-          )}
-
-          {/* Desktop: Content */}
-          {isDesktop && !isLoading && (
-            <>
-              {/* How It Works */}
-              <div className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  How It Works
-                </h3>
-                <div className="rounded-lg border border-border p-4 space-y-3">
-                  <div className="flex gap-3">
-                    <Info className="h-4 w-4 shrink-0 text-blue-500 mt-0.5" />
-                    <div className="space-y-2 text-sm text-muted-foreground">
-                      <p>
-                        Some work accounts don&apos;t allow signing in to third-party apps with your Microsoft/Exchange
-                        credentials, but they <em>do</em> allow syncing to macOS via <strong>System Settings &gt; Internet Accounts</strong>.
-                      </p>
-                      <p>
-                        This integration reads your Exchange calendar events directly from the macOS Calendar app
-                        using Apple&apos;s EventKit framework. Your events never leave your device — they&apos;re
-                        merged locally with your other calendar accounts.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Capabilities */}
-              <div className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Capabilities
-                </h3>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div className="flex items-center gap-2 rounded-lg border border-border px-3 py-2">
-                    <Eye className="h-4 w-4 text-green-500 shrink-0" />
-                    <span className="text-sm">View Exchange events</span>
-                  </div>
-                  <div className="flex items-center gap-2 rounded-lg border border-border px-3 py-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />
-                    <span className="text-sm">Show in calendar &amp; tray</span>
-                  </div>
-                  <div className="flex items-center gap-2 rounded-lg border border-border px-3 py-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />
-                    <span className="text-sm">Link to meeting notes</span>
-                  </div>
-                  <div className="flex items-center gap-2 rounded-lg border border-border px-3 py-2">
-                    <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />
-                    <span className="text-sm">Edit &amp; move events (drag/drop)</span>
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Changes made to Exchange events in Native Intelligence are written back to macOS Calendar, which syncs them
-                  to your Exchange server. Your organization&apos;s policies still apply — if the server rejects a change,
-                  it may revert.
-                </p>
-              </div>
-
-              {/* Exchange Calendars with toggles */}
-              <div className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {isConnected ? 'Exchange Calendars' : 'Connection'}
-                </h3>
-
-                {isConnected && status && (
-                  <div className="space-y-2">
-                    {status.exchangeCalendars.map((cal) => {
-                      const isEnabled = !disabledCalendars.has(cal.id)
-                      return (
-                        <div
-                          key={cal.id}
-                          className="flex items-center gap-3 rounded-lg border border-border px-4 py-3"
-                        >
-                          <div
-                            className="h-3 w-3 shrink-0 rounded-full transition-opacity"
-                            style={{
-                              backgroundColor: cal.color,
-                              opacity: isEnabled ? 1 : 0.3,
-                            }}
-                          />
-                          <div className="flex-1 min-w-0">
-                            <span className={`text-sm font-medium ${!isEnabled ? 'text-muted-foreground' : ''}`}>
-                              {cal.title}
-                            </span>
-                            <p className="text-xs text-muted-foreground">{cal.accountName}</p>
-                          </div>
-                          <Switch
-                            checked={isEnabled}
-                            onCheckedChange={() => toggleCalendar(cal.id)}
-                            aria-label={`Toggle ${cal.title}`}
-                          />
-                        </div>
-                      )
-                    })}
-                    <p className="text-xs text-muted-foreground">
-                      Disabled calendars won&apos;t appear in the calendar view or system tray.
-                    </p>
-                  </div>
-                )}
-
-                {hasAccessNoCalendars && (
-                  <div className="rounded-lg border border-border p-4">
-                    <div className="flex items-start gap-3">
-                      <Info className="h-4 w-4 shrink-0 text-amber-500 mt-0.5" />
-                      <div className="text-sm text-muted-foreground">
-                        <p className="font-medium text-foreground">No Exchange accounts found</p>
-                        <p className="mt-1">
-                          Calendar access is granted, but no Exchange accounts were detected in macOS Calendar.
-                          Add your Exchange account via <strong>System Settings &gt; Internet Accounts &gt; Exchange</strong>.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {!status?.hasAccess && (
-                  <div className="space-y-3">
-                    <p className="text-sm text-muted-foreground">
-                      Grant Native Intelligence permission to read your macOS Calendar to get started.
-                    </p>
-                    <Button
-                      onClick={handleConnect}
-                      disabled={isConnecting}
-                    >
-                      {isConnecting ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : null}
-                      Grant Calendar Access
-                    </Button>
-                  </div>
-                )}
-              </div>
-
-              {/* Workspace Visibility */}
-              {isConnected && workspaces.length > 1 && (
-                <div className="space-y-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Workspace Visibility
-                  </h3>
-                  <div className="rounded-lg border border-border p-4 space-y-3">
-                    <p className="text-xs text-muted-foreground">
-                      Choose which workspaces can see your local Exchange calendar events.
-                    </p>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs text-muted-foreground shrink-0">Visible in</span>
-                      {Array.from(enabledWorkspaceIds).map((wsId) => {
-                        const ws = workspaces.find((w) => w.id === wsId)
-                        return ws ? (
-                          <Badge
-                            key={wsId}
-                            variant="secondary"
-                            className="h-6 gap-1 pl-2 pr-1 text-xs font-normal"
-                          >
-                            {ws.name}
-                            <button
-                              onClick={() => handleToggleWorkspace(wsId)}
-                              className="rounded-sm p-0.5 hover:bg-muted-foreground/20 transition-colors"
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
-                          </Badge>
-                        ) : null
-                      })}
-                      {enabledWorkspaceIds.size === 0 && (
-                        <span className="text-xs text-muted-foreground/60 italic">
-                          No workspaces
-                        </span>
-                      )}
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button variant="outline" size="sm" className="h-6 px-2 text-xs text-muted-foreground">
-                            <Plus className="h-3 w-3 mr-1" />
-                            Add
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-56 p-2" align="start">
-                          <p className="px-2 pb-1.5 text-xs font-medium text-muted-foreground">
-                            Select workspaces
-                          </p>
-                          <div className="space-y-0.5">
-                            {workspaces.map((ws) => {
-                              const isEnabled = enabledWorkspaceIds.has(ws.id)
-                              return (
-                                <label
-                                  key={ws.id}
-                                  className="flex items-center gap-2.5 rounded-2xl px-2 py-1.5 text-sm cursor-pointer hover:bg-accent transition-colors"
-                                >
-                                  <Checkbox
-                                    checked={isEnabled}
-                                    onCheckedChange={() => handleToggleWorkspace(ws.id)}
-                                  />
-                                  <span className="truncate">{ws.name}</span>
-                                </label>
-                              )
-                            })}
-                          </div>
-                        </PopoverContent>
-                      </Popover>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* CRM Contact Sync */}
-              {isConnected && (
-                <div className="space-y-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    CRM Contact Sync
-                  </h3>
-                  <div className="rounded-lg border border-border p-4 space-y-4">
-                    <div className="flex items-start gap-3">
-                      <Users className="h-4 w-4 shrink-0 text-blue-500 mt-0.5" />
-                      <div className="flex-1 space-y-1">
-                        <div className="flex items-center justify-between">
-                          <Label htmlFor="sync-contacts" className="text-sm font-medium cursor-pointer">
-                            Create contacts from meeting participants
-                          </Label>
-                          <Switch
-                            id="sync-contacts"
-                            checked={syncContacts}
-                            onCheckedChange={handleSyncContactsToggle}
-                          />
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          Automatically add meeting attendees from your Exchange calendar to your CRM as contacts.
-                          Existing contacts (matched by email) won&apos;t be duplicated.
-                        </p>
-                      </div>
-                    </div>
-
-                    {syncContacts && (
-                      <div className="flex items-center gap-3 pt-1">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 text-xs"
-                          onClick={handleSyncNow}
-                          disabled={isSyncing}
-                        >
-                          {isSyncing ? (
-                            <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
-                          ) : (
-                            <UserPlus className="mr-1.5 h-3 w-3" />
-                          )}
-                          Sync contacts now
-                        </Button>
-                        {syncResult && (
-                          <span className="text-xs text-muted-foreground">{syncResult}</span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Setup Instructions */}
-              {!isConnected && (
-                <div className="space-y-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Setup
-                  </h3>
-                  <div className="rounded-lg border border-border p-4">
-                    <ol className="space-y-2 text-sm text-muted-foreground list-decimal list-inside">
-                      <li>Open <strong>System Settings &gt; Internet Accounts</strong> on your Mac</li>
-                      <li>Click <strong>Add Account &gt; Exchange</strong> and sign in with your work email</li>
-                      <li>Make sure <strong>Calendars</strong> is enabled for the account</li>
-                      <li>Come back here and click <strong>Grant Calendar Access</strong></li>
-                    </ol>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+          </SettingsGroup>
+        </>
+      )}
+    </SettingsPage>
   )
 }

@@ -4,7 +4,7 @@
  * Native Intelligence's Slack app under Settings › Connectors (`connectors/slack`),
  * laid out like a connector's own page:
  *
- *   ← Your connectors
+ *   ‹ Connectors
  *   [icon] Slack
  *   what it does
  *   Slack workspaces   each one bound to this Native Intelligence workspace: whether the
@@ -29,7 +29,7 @@
  * (unlink me) and `DELETE …?team=` (disconnect).
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Check, Copy, ExternalLink, Loader2 } from 'lucide-react'
+import { Check, Copy, ExternalLink, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -41,7 +41,7 @@ import { onSlackInstallCallback } from '@/lib/navigation-events'
 import { isDesktopApp } from '@/lib/platform'
 import { SLACK_INSTALL_RESULT_PARAM, parseSlackInstallResult, slackInstallMessage, type SlackInstallResult } from '@/lib/slack/install-result'
 import { RowIcon } from '../../(dashboard)/side-panels/connections-section'
-import { useSettingsNavigate } from '../settings-shell'
+import { SettingsPage } from '../settings-parts'
 
 /** GET /api/account/integrations/slack (route.ts there). */
 interface SlackState {
@@ -65,6 +65,8 @@ interface LinkCode {
   expiresAt: string
 }
 
+const IN_A_THREAD = "In a thread, each person's @mention gets their own agent. Approvals come to you in a direct message."
+
 const SLACK_ROW = { kind: 'app', provider: SLACK_APP_ENTRY.provider, capability: SLACK_APP_ENTRY.capability } as const
 
 /** Opens the Native Intelligence app's DM in Slack (Slack's own redirect). */
@@ -74,29 +76,9 @@ function openInSlackHref(appId: string | null | undefined, teamId?: string): str
 }
 
 export function SlackConnectorView() {
-  const settingsNavigate = useSettingsNavigate()
-  const backToConnectors = useCallback(() => settingsNavigate('/account/settings/connectors'), [settingsNavigate])
-  return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-3xl px-8 py-10">
-        <button
-          type="button"
-          onClick={backToConnectors}
-          className="-ml-1 inline-flex items-center gap-2 rounded-md px-1 py-0.5 text-sm text-foreground transition-colors hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-        >
-          <ArrowLeft aria-hidden className="h-4 w-4" />
-          Your connectors
-        </button>
-        <SlackConnectorContent />
-      </div>
-    </div>
-  )
+  return <SlackConnectorContent />
 }
 
-/**
- * Everything under the page's back link: the connector's page, and (`compact`:
- * a smaller title and headings) the agent panel's Communication tab.
- */
 /**
  * The Slack connector's state and actions, shared by its settings page
  * (SlackConnectorContent) and the agent panel's Slack tab
@@ -323,57 +305,64 @@ export function useSlackConnector() {
   return { state, loading, installing, linkCode, codeTeam, makingCode, busyTeam, confirmTeam, setConfirmTeam, copied, error, notice, fetchState, installations, makeCode, install, unlink, setAlerts, disconnect, copyCode, connected, slackHref }
 }
 
+/**
+ * The connector's page (inside SettingsPage, its sections as white cards), and
+ * (`compact`: its own small title, bordered boxes) the form for outside Settings.
+ */
 export function SlackConnectorContent({ compact = false }: { compact?: boolean }) {
   const { state, loading, installing, linkCode, codeTeam, makingCode, busyTeam, confirmTeam, setConfirmTeam, copied, error, notice, fetchState, installations, makeCode, install, unlink, setAlerts, disconnect, copyCode, connected, slackHref } = useSlackConnector()
 
-  return (
+  const buttonSize = compact ? 'h-7 px-3 text-xs' : 'rounded-full'
+
+  const content = (
     <div data-slack-section="">
       {loading ? (
-        <div className={cn(compact ? 'space-y-3' : 'mt-8 space-y-4')} aria-hidden>
-          <div className="flex items-center gap-3">
-            <Skeleton className="size-9 rounded-lg" />
-            <Skeleton className="h-6 w-40" />
+        compact ? (
+          <div className="space-y-3" aria-hidden>
+            <div className="flex items-center gap-3">
+              <Skeleton className="size-9 rounded-lg" />
+              <Skeleton className="h-6 w-40" />
+            </div>
+            <Skeleton className="h-4 w-72" />
+            <Skeleton className="h-24 w-full rounded-xl" />
           </div>
-          <Skeleton className="h-4 w-72" />
-          <Skeleton className="h-24 w-full rounded-xl" />
-        </div>
+        ) : (
+          <div aria-hidden>
+            <Skeleton className="h-32 w-full rounded-3xl" />
+          </div>
+        )
       ) : !state ? (
-        <div className={cn('flex items-center gap-3', !compact && 'mt-8')}>
+        <div className={cn('flex items-center gap-3', !compact && 'px-5')}>
           <p className="text-sm text-muted-foreground">Couldn&apos;t load Slack.</p>
-          <Button variant="outline" size="sm" className="h-7 px-3 text-xs" onClick={() => void fetchState()}>
+          <Button variant="outline" size="sm" className={buttonSize} onClick={() => void fetchState()}>
             Try again
           </Button>
         </div>
       ) : !state.configured ? (
-        <div className={cn(!compact && 'mt-8')}>
+        <div className={cn(!compact && 'px-5')}>
           <p className="text-sm text-muted-foreground">Slack isn&apos;t available here.</p>
         </div>
       ) : (
         <>
-          <div className={cn('flex items-center gap-3', !compact && 'mt-6')}>
-            <RowIcon size={compact ? 'sm' : 'md'} row={SLACK_ROW} />
-            {compact ? (
-              <h3 className="min-w-0 flex-1 truncate text-sm font-medium">{SLACK_APP_ENTRY.name}</h3>
-            ) : (
-              <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">{SLACK_APP_ENTRY.name}</h1>
-            )}
-          </div>
-          <p className={cn(compact ? 'mt-2 text-sm' : 'mt-4', 'text-muted-foreground')}>{SLACK_APP_ENTRY.description}.</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            In a thread, each person&apos;s @mention gets their own agent. Approvals come to you in a direct message.
-          </p>
+          {compact && (
+            <>
+              <div className="flex items-center gap-3">
+                <RowIcon size="sm" row={SLACK_ROW} />
+                <h3 className="min-w-0 flex-1 truncate text-sm font-medium">{SLACK_APP_ENTRY.name}</h3>
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">{SLACK_APP_ENTRY.description}.</p>
+              <p className="mt-1 text-sm text-muted-foreground">{IN_A_THREAD}</p>
+            </>
+          )}
 
           {!connected && !linkCode && (
-            <section aria-labelledby="slack-setup" className={cn(compact ? 'mt-4' : 'mt-8', 'rounded-xl border p-4')}>
-              <h2 id="slack-setup" className="text-sm font-medium">
-                Set up Slack
-              </h2>
+            <Panel id="slack-setup" title="Set up Slack" compact={compact}>
               {state.canInstall ? (
                 <ol className="mt-3 space-y-4 text-sm">
                   <SetupStep n={1} title="Add Native Intelligence to your Slack">
                     Slack asks you to allow it, then brings you back here, connected.
                     <div>
-                      <Button size="sm" className="mt-2 h-7 px-3 text-xs" onClick={() => void install()} disabled={installing}>
+                      <Button size="sm" className={cn('mt-2', buttonSize)} onClick={() => void install()} disabled={installing}>
                         {installing && <Loader2 aria-hidden className="mr-1 h-3 w-3 animate-spin motion-reduce:animate-none" />}
                         Add to Slack
                       </Button>
@@ -401,26 +390,27 @@ export function SlackConnectorContent({ compact = false }: { compact?: boolean }
                   Slack account here.
                 </p>
               )}
-            </section>
+            </Panel>
           )}
 
           {notice && !error && (
-            <p role="status" className="mt-5 text-sm text-muted-foreground">
+            <p role="status" className={compact ? 'mt-5 text-sm text-muted-foreground' : 'st-note first:!mt-0'}>
               {notice}
             </p>
           )}
 
           {error && (
-            <p role="alert" className="mt-5 text-sm text-destructive">
+            <p role="alert" className={compact ? 'mt-5 text-sm text-destructive' : 'st-note is-warn first:!mt-0'}>
               {error}
             </p>
           )}
 
           {linkCode && (
-            <section aria-labelledby="slack-code" className={cn(compact ? 'mt-4' : 'mt-8', 'rounded-xl border p-4')}>
-              <h2 id="slack-code" className="text-sm font-medium">
-                {connected ? 'In Slack, send Native Intelligence this code' : 'Last step: in Slack, send this code to Native Intelligence'}
-              </h2>
+            <Panel
+              id="slack-code"
+              title={connected ? 'In Slack, send Native Intelligence this code' : 'Last step: in Slack, send this code to Native Intelligence'}
+              compact={compact}
+            >
               {!connected && (
                 <p className="mt-1 text-sm text-muted-foreground">Open Native Intelligence in Slack and send it this code as a message.</p>
               )}
@@ -445,7 +435,7 @@ export function SlackConnectorContent({ compact = false }: { compact?: boolean }
                   </button>
                 </p>
                 {slackHref && (
-                  <Button variant="outline" size="sm" className="h-7 shrink-0 px-3 text-xs" asChild>
+                  <Button variant="outline" size="sm" className={cn('shrink-0', buttonSize)} asChild>
                     <a href={slackHref} target="_blank" rel="noreferrer">
                       <ExternalLink aria-hidden className="mr-1.5 h-3 w-3" />
                       Open Native Intelligence in Slack
@@ -453,33 +443,39 @@ export function SlackConnectorContent({ compact = false }: { compact?: boolean }
                   </Button>
                 )}
               </div>
-            </section>
+            </Panel>
           )}
 
           {connected && (
-            <section aria-labelledby="slack-workspaces" className={compact ? 'mt-5' : 'mt-10'}>
-              <h2 id="slack-workspaces" className={compact ? 'text-xs font-medium uppercase tracking-wide text-muted-foreground' : 'text-base font-semibold'}>
-                Slack workspaces
-              </h2>
+            <section aria-labelledby="slack-workspaces" className={compact ? 'mt-5' : 'st-sec first:!mt-0'}>
+              {compact ? (
+                <h2 id="slack-workspaces" className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Slack workspaces
+                </h2>
+              ) : (
+                <div className="st-sh">
+                  <h2 id="slack-workspaces">Slack workspaces</h2>
+                </div>
+              )}
               {connected ? (
-                <ul className={cn(compact ? 'mt-2' : 'mt-4', 'divide-y overflow-hidden rounded-xl border')}>
+                <ul className={compact ? 'mt-2 divide-y overflow-hidden rounded-xl border' : 'st-rows'}>
                   {installations.map((team) => {
                     const name = team.teamName || team.teamDomain || team.teamId
                     const busy = busyTeam === team.teamId
                     if (team.tokenStored === false) {
                       // Connected, but the app holds no token there: it can't answer until it is added again.
                       return (
-                        <li key={team.teamId} data-slack-team={team.teamId} data-slack-readd="" className="flex items-center gap-3 px-4 py-3">
+                        <li key={team.teamId} data-slack-team={team.teamId} data-slack-readd="" className={compact ? 'flex items-center gap-3 px-4 py-3' : 'st-row flex-wrap !gap-x-3'}>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium">{name}</p>
-                            <p className="text-xs text-muted-foreground">
+                            <p className={compact ? 'truncate text-sm font-medium' : 'st-l'}>{name}</p>
+                            <p className={compact ? 'text-xs text-muted-foreground' : 'st-hint'}>
                               {state.canInstall
                                 ? 'Native Intelligence has to be added to this Slack workspace again before it answers there. Everyone’s links come back with it.'
                                 : 'Native Intelligence has to be added to this Slack workspace again before it answers there. Ask an admin of this workspace to add it.'}
                             </p>
                           </div>
                           {state.canInstall && (
-                            <Button size="sm" className="h-7 shrink-0 px-3 text-xs" disabled={installing} aria-label={`Add Native Intelligence to ${name} again`} onClick={() => void install()}>
+                            <Button size="sm" className={cn('shrink-0', buttonSize)} disabled={installing} aria-label={`Add Native Intelligence to ${name} again`} onClick={() => void install()}>
                               {installing && <Loader2 aria-hidden className="mr-1 h-3 w-3 animate-spin motion-reduce:animate-none" />}
                               Add to Slack
                             </Button>
@@ -488,7 +484,7 @@ export function SlackConnectorContent({ compact = false }: { compact?: boolean }
                             <Button
                               variant="secondary"
                               size="sm"
-                              className="h-7 shrink-0 px-3 text-xs"
+                              className={cn('shrink-0', buttonSize)}
                               disabled={busy}
                               aria-label={`Disconnect ${name}`}
                               onClick={() => setConfirmTeam({ teamId: team.teamId, teamName: name })}
@@ -499,32 +495,36 @@ export function SlackConnectorContent({ compact = false }: { compact?: boolean }
                         </li>
                       )
                     }
+                    const alerts = team.myLink && typeof team.myLink.alertsOn === 'boolean' && (
+                      <label
+                        className={cn('flex items-center gap-2 text-muted-foreground', compact ? 'shrink-0 text-xs' : 'basis-full justify-between text-sm')}
+                        data-slack-alerts={team.teamId}
+                      >
+                        <span title="Native Intelligence DMs you here when it needs your OK and you're not in the app">DM me when Native Intelligence needs my OK</span>
+                        <Switch
+                          checked={team.myLink.alertsOn}
+                          onCheckedChange={(v) => void setAlerts(team.teamId, v)}
+                          disabled={busy}
+                          aria-label={`DM me in ${name} when Native Intelligence needs my OK`}
+                        />
+                      </label>
+                    )
                     return (
-                      <li key={team.teamId} data-slack-team={team.teamId} className="flex items-center gap-3 px-4 py-3">
+                      <li key={team.teamId} data-slack-team={team.teamId} className={compact ? 'flex items-center gap-3 px-4 py-3' : 'st-row flex-wrap !gap-x-3'}>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">{name}</p>
-                          <p className="truncate text-xs text-muted-foreground">
+                          <p className={compact ? 'truncate text-sm font-medium' : 'st-l'}>{name}</p>
+                          <p className={compact ? 'truncate text-xs text-muted-foreground' : 'st-hint'}>
                             {team.myLink
                               ? `You're ${team.myLink.slackUserName ? `@${team.myLink.slackUserName}` : 'linked'}`
                               : 'Your Slack account isn’t linked'}
                           </p>
                         </div>
-                        {team.myLink && typeof team.myLink.alertsOn === 'boolean' && (
-                          <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground" data-slack-alerts={team.teamId}>
-                            <span title="Native Intelligence DMs you here when it needs your OK and you're not in the app">DM me when Native Intelligence needs my OK</span>
-                            <Switch
-                              checked={team.myLink.alertsOn}
-                              onCheckedChange={(v) => void setAlerts(team.teamId, v)}
-                              disabled={busy}
-                              aria-label={`DM me in ${name} when Native Intelligence needs my OK`}
-                            />
-                          </label>
-                        )}
+                        {compact && alerts}
                         {team.myLink ? (
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-7 shrink-0 px-2 text-xs"
+                            className={compact ? 'h-7 shrink-0 px-2 text-xs' : 'shrink-0 rounded-full'}
                             disabled={busy}
                             aria-label={`Unlink me from ${name}`}
                             onClick={() => void unlink(team.teamId)}
@@ -537,7 +537,7 @@ export function SlackConnectorContent({ compact = false }: { compact?: boolean }
                             <Button
                               variant="outline"
                               size="sm"
-                              className="h-7 shrink-0 px-3 text-xs"
+                              className={cn('shrink-0', buttonSize)}
                               disabled={makingCode}
                               aria-label={`Link my account in ${name}`}
                               onClick={() => void makeCode(team.teamId)}
@@ -551,7 +551,7 @@ export function SlackConnectorContent({ compact = false }: { compact?: boolean }
                           <Button
                             variant="secondary"
                             size="sm"
-                            className="h-7 shrink-0 px-3 text-xs"
+                            className={cn('shrink-0', buttonSize)}
                             disabled={busy}
                             aria-label={`Disconnect ${name}`}
                             onClick={() => setConfirmTeam({ teamId: team.teamId, teamName: name })}
@@ -559,6 +559,7 @@ export function SlackConnectorContent({ compact = false }: { compact?: boolean }
                             Disconnect
                           </Button>
                         )}
+                        {!compact && alerts}
                       </li>
                     )
                   })}
@@ -581,6 +582,40 @@ export function SlackConnectorContent({ compact = false }: { compact?: boolean }
         />
       )}
     </div>
+  )
+
+  if (compact) return content
+  return (
+    <SettingsPage
+      title={SLACK_APP_ENTRY.name}
+      mark={<RowIcon size="md" row={SLACK_ROW} />}
+      line={
+        <>
+          {SLACK_APP_ENTRY.description}. {IN_A_THREAD}
+        </>
+      }
+    >
+      {content}
+    </SettingsPage>
+  )
+}
+
+/** One of the connector's boxes: a named group with a white card on the page, a bordered box in the compact form. */
+function Panel({ id, title, compact, children }: { id: string; title: string; compact: boolean; children: ReactNode }) {
+  return compact ? (
+    <section aria-labelledby={id} className="mt-4 rounded-xl border p-4">
+      <h2 id={id} className="text-sm font-medium">
+        {title}
+      </h2>
+      {children}
+    </section>
+  ) : (
+    <section aria-labelledby={id} className="st-sec first:!mt-0">
+      <div className="st-sh">
+        <h2 id={id}>{title}</h2>
+      </div>
+      <div className="st-rows !pb-4 !pt-1">{children}</div>
+    </section>
   )
 }
 

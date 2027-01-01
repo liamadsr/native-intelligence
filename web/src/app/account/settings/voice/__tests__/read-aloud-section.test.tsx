@@ -9,7 +9,7 @@
  *    and the Kyutai Pocket TTS / CC BY 4.0 credit (links open in the OS
  *    browser).
  *  - Once Ready: an Auto-read switch and a voice picker fed by tts_voices,
- *    both stored device-locally; Preview speaks a sample in the chosen voice.
+ *    both stored device-locally; Listen speaks a sample in the chosen voice.
  *
  * The real useLocalModule drives the section; the bridge is mocked.
  */
@@ -260,10 +260,10 @@ describe('ReadAloudSection — once Ready', () => {
     expect(voiceTrigger()).toBeNull()
   })
 
-  it('Preview speaks a sample in the chosen voice, becomes Stop while playing, and resets when done', async () => {
+  it('Listen speaks a sample in the chosen voice, becomes Stop while playing, and resets when done', async () => {
     localStorage.setItem('ni:read-aloud:voice', 'marius')
     await mount()
-    await act(async () => button(/Preview/)!.click())
+    await act(async () => button(/Listen/)!.click())
     await flush()
     const speak = bridge.calls.find((c) => c[0] === 'speak')![1] as { id: string; text: string; voice: string }
     expect(bridge.calls.map((c) => c[0])).toEqual(['modules_list', 'voices', 'cancel', 'speak'])
@@ -274,38 +274,38 @@ describe('ReadAloudSection — once Ready', () => {
     await emitTts({ id: speak.id, state: 'speaking' })
     expect(button(/Stop/)).toBeTruthy()
     await emitTts({ id: speak.id, state: 'done' })
-    expect(button(/Preview/)).toBeTruthy()
+    expect(button(/Listen/)).toBeTruthy()
   })
 
   it('Stop on a playing preview cancels it', async () => {
     await mount()
-    await act(async () => button(/Preview/)!.click())
+    await act(async () => button(/Listen/)!.click())
     await flush()
     bridge.calls = []
     await act(async () => button(/Stop/)!.click())
     await flush()
     expect(bridge.calls).toEqual([['cancel']])
-    expect(button(/Preview/)).toBeTruthy()
+    expect(button(/Listen/)).toBeTruthy()
   })
 
   it('explains a preview refused because a capture is recording', async () => {
     bridge.speakError = new TtsRefusedError('recording')
     await mount()
-    await act(async () => button(/Preview/)!.click())
+    await act(async () => button(/Listen/)!.click())
     await flush()
     expect(container.textContent).toContain('Read aloud is paused while a capture is recording.')
-    expect(button(/Preview/)).toBeTruthy()
+    expect(button(/Listen/)).toBeTruthy()
   })
 
-  it('disables Preview while recording', async () => {
+  it('disables Listen while recording', async () => {
     bridge.recording = { isRecording: true, isStarting: false }
     await mount()
-    expect(button(/Preview/)!.disabled).toBe(true)
+    expect(button(/Listen/)!.disabled).toBe(true)
   })
 
-  it('a Voice ID enrollment recording stops a playing preview and disables Preview until it ends', async () => {
+  it('a Voice ID enrollment recording stops a playing preview and disables Listen until it ends', async () => {
     await mount()
-    await act(async () => button(/Preview/)!.click())
+    await act(async () => button(/Listen/)!.click())
     await flush()
     bridge.calls = []
     let release!: () => void
@@ -314,8 +314,8 @@ describe('ReadAloudSection — once Ready', () => {
     })
     await flush()
     expect(bridge.calls.map((c) => c[0])).toContain('cancel')
-    expect(button(/Preview/)!.disabled).toBe(true)
+    expect(button(/Listen/)!.disabled).toBe(true)
     await act(async () => release())
-    expect(button(/Preview/)!.disabled).toBe(false)
+    expect(button(/Listen/)!.disabled).toBe(false)
   })
 })

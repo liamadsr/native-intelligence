@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Settings → Dictation → Dictate anywhere: tap the right Option key in any app,
+ * Settings → Dictation → In any app (Dictate anywhere): tap the right Option key in any app,
  * talk, tap it again, and the words are pasted where the cursor is
  * (desktop/src-tauri/src/dictate.rs; docs/plans/dictate-anywhere.md).
  *
@@ -15,12 +15,11 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { useLocalModule } from '@/hooks/use-local-module'
 import { LOCAL_STT_MODULE_ID, isLocalModuleUsable } from '@/lib/local-modules'
 import { tauriBridge, type DictateStatus } from '@/lib/tauri-bridge'
+import { SettingsGroup, SettingsRow } from '../settings-parts'
 import { PermissionRow } from '../voice/read-anywhere-section'
 
 const PERMISSION_POLL_MS = 1500
@@ -80,11 +79,7 @@ export function DictateAnywhereSection() {
 
   return (
     <div data-testid="dictate-anywhere-section">
-      <Separator className="my-6" />
-
-      <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">Dictate anywhere</div>
-
-      <div className="mt-3 space-y-4 rounded-lg border border-border bg-muted/30 px-4 py-3">
+      <SettingsGroup title="In any app">
         <PermissionRow
           accessibility={status.accessibility}
           keystrokes={status.keystrokes}
@@ -92,29 +87,24 @@ export function DictateAnywhereSection() {
           busy={busy}
           onAllow={() => void requestAccess()}
         />
-
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <Label className="text-sm font-medium">Type with your voice</Label>
-            <p className="text-xs text-muted-foreground">
-              In any app, tap the right ⌥ key, talk, and tap it again. Your words are pasted where the cursor is.
-            </p>
-          </div>
+        <SettingsRow
+          label="Type with your voice"
+          hint="Tap the right ⌥ key, talk, and tap it again. Your words go where the cursor is."
+        >
           <Switch
             aria-label="Type with your voice"
             checked={status.enabled}
             disabled={busy || (!status.enabled && !status.accessibility)}
             onCheckedChange={(on) => void setEnabled(on)}
           />
-        </div>
-
-        {status.enabled && status.error === 'no_event_tap' && (
-          <p className="text-[11px] text-red-700 dark:text-red-400">
-            Native Intelligence can’t watch the right ⌥ key yet. Allow access above, then turn this off and on.
-          </p>
-        )}
-        {error && <p className="text-[11px] text-red-700 dark:text-red-400">{error}</p>}
-      </div>
+        </SettingsRow>
+      </SettingsGroup>
+      {status.enabled && status.error === 'no_event_tap' && (
+        <p role="alert" className="st-foot !text-destructive">
+          Native Intelligence can’t watch the right ⌥ key yet. Allow access above, then turn this off and on.
+        </p>
+      )}
+      {error && <p role="alert" className="st-foot !text-destructive">{error}</p>}
     </div>
   )
 }

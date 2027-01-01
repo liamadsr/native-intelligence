@@ -1,6 +1,7 @@
 'use client'
 
 import { WhatNiLearned } from '@/components/memory/what-ni-learned'
+import { SettingsGroup, SettingsPage } from '../settings-parts'
 
 /**
  * Settings → Memory: what Native Intelligence has learned, every area (one-agent plan
@@ -14,14 +15,10 @@ import { WhatNiLearned } from '@/components/memory/what-ni-learned'
  */
 export function MemorySettingsView() {
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-8 py-8">
-        <h1 className="text-lg font-semibold">What Native Intelligence has learned</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Preferences Native Intelligence follows in each area: yours, and your workspace’s. Edit or remove any line, including what Native Intelligence noticed on its own.
-        </p>
-        <WhatNiLearned className="mt-8" />
-      </div>
-    </div>
+    <SettingsPage title="Memory" line="What you’ve told it, and what it has noticed.">
+      <SettingsGroup>
+        <WhatNiLearned className="py-5" />
+      </SettingsGroup>
+    </SettingsPage>
   )
 }

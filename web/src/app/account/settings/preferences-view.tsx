@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useState, useRef } from 'react'
 import { ThinkingOrb } from 'thinking-orbs'
-import { Monitor, Moon, Sun, ChevronDown, Check, Palette, Paintbrush, Image as ImageIcon, Upload, X, Volume2, AppWindow, PanelsTopLeft } from 'lucide-react'
+import { Moon, Sun, Check, Upload, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Switch } from '@/components/ui/switch'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { SettingsSelect, type SettingsSelectOption } from '@/components/settings/settings-select'
 import { isDesktopApp } from '@/lib/platform'
 import { useDesktopOS } from '@/components/desktop-titlebar'
 import { tauriBridge } from '@/lib/tauri-bridge'
@@ -43,7 +43,7 @@ import {
   BackgroundImageError,
   type BackgroundMode,
 } from '@/lib/custom-background'
-import { AssistantSection } from './assistant-section'
+import { SettingsGroup, SettingsPage, SettingsRow } from './settings-parts'
 import { mediaMatches, subscribeMedia } from '@/lib/media-query'
 import { applyAppLayout, type AppLayout } from '@/lib/app-layout'
 import { useAppLayout } from '@/components/use-app-layout'
@@ -83,12 +83,6 @@ function applyTheme(mode: ThemeMode) {
   // Re-apply theme variant for the new light/dark mode
   const themeId = localStorage.getItem(THEME_STORAGE_KEY) || 'default'
   applyThemeVariables(themeId)
-}
-
-const themeModeLabels: Record<ThemeMode, string> = {
-  system: 'System',
-  light: 'Light',
-  dark: 'Dark',
 }
 
 function ThemeSwatch({
@@ -364,48 +358,6 @@ function CustomBackgroundSlot({
   )
 }
 
-function ThemeModeDropdown({
-  value,
-  onChange,
-}: {
-  value: ThemeMode
-  onChange: (mode: ThemeMode) => void
-}) {
-  const [open, setOpen] = useState(false)
-
-  return (
-    // Radix closes it on a click outside (pointerdown, which Tauri's drag
-    // strip does not swallow) or Escape, and keeps it inside the window.
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-      <button
-        className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm transition-colors hover:bg-muted/50"
-      >
-        <span>{themeModeLabels[value]}</span>
-        <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-      </button>
-      </PopoverTrigger>
-        <PopoverContent align="end" className="w-36 rounded-3xl border border-border bg-popover p-2 shadow-md">
-          {(['system', 'light', 'dark'] as ThemeMode[]).map((mode) => (
-            <button
-              key={mode}
-              onClick={() => { onChange(mode); setOpen(false) }}
-              className={cn(
-                'flex w-full items-center gap-2 rounded-2xl px-2.5 py-1.5 text-sm transition-colors',
-                value === mode ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/50',
-              )}
-            >
-              {mode === 'system' && <Monitor className="h-3.5 w-3.5" />}
-              {mode === 'light' && <Sun className="h-3.5 w-3.5" />}
-              {mode === 'dark' && <Moon className="h-3.5 w-3.5" />}
-              {themeModeLabels[mode]}
-            </button>
-          ))}
-        </PopoverContent>
-    </Popover>
-  )
-}
-
 export function PreferencesView() {
   const [theme, setTheme] = useState<ThemeMode>('system')
   const [activeThemeId, setActiveThemeId] = useState('default')
@@ -448,7 +400,14 @@ export function PreferencesView() {
   const [isDesktop, setIsDesktop] = useState<boolean | null>(null)
   const [closeToTray, setCloseToTray] = useState<boolean | null>(null)
   // The Windows app: its tray is the system tray, and it has no Glass.
-  const windows = useDesktopOS() === 'windows'
+  const os = useDesktopOS()
+  const windows = os === 'windows'
+  const computer = os === 'macos' ? 'Mac' : windows ? 'PC' : 'device'
+  const themeModes: SettingsSelectOption<ThemeMode>[] = [
+    { value: 'system', label: `Follows your ${computer}` },
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
+  ]
 
   useEffect(() => {
     setIsDesktop(isDesktopApp())
@@ -559,239 +518,148 @@ export function PreferencesView() {
   }
 
   return (
-    <div className="space-y-8">
-      {/* Your assistant — every platform: the name the chat goes by (on the
-          desktop, Interactive mode's wake word) and the model it runs on. */}
-      <AssistantSection />
+    <SettingsPage title="Preferences" line="How Native Intelligence looks and sounds for you.">
+      <SettingsGroup title="How it looks">
+        <SettingsRow label="Theme" hint={`Light, dark, or the same as your ${computer}.`}>
+          <SettingsSelect ariaLabel="Theme" value={theme} options={themeModes} onChange={handleThemeChange} panelWidth="w-56" />
+        </SettingsRow>
 
-      {/* Appearance */}
-      <div>
-        <h3 className="mb-3 text-sm font-medium text-muted-foreground">Appearance</h3>
-        <div className="rounded-xl border border-border bg-card">
-          {/* Theme mode row */}
-          <div className="flex items-center justify-between px-5 py-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
-                <Palette className="h-4.5 w-4.5 text-muted-foreground" />
-              </div>
-              <div>
-                <p className="text-sm font-medium">Theme</p>
-                <p className="text-[13px] text-muted-foreground">Choose your interface color scheme</p>
-              </div>
-            </div>
-            <ThemeModeDropdown value={theme} onChange={handleThemeChange} />
+        <div className="st-line pb-5">
+          <SettingsRow label="Style" />
+          <div className="-mx-1 flex items-center gap-4 overflow-x-auto px-1 pb-1.5">
+            {mounted ? themes.map((t) => (
+              <ThemeSwatch
+                key={t.id}
+                theme={t}
+                isActive={activeThemeId === t.id}
+                isDark={darkMode}
+                onClick={() => handleThemeVariant(t.id)}
+              />
+            )) : themes.map((t) => (
+              <div key={t.id} className="h-[88px] w-16 shrink-0 animate-pulse rounded-xl bg-muted/60" />
+            ))}
+          </div>
+        </div>
+
+        <div className="st-line pb-5">
+          <SettingsRow label="Layout" hint="Pages fill the window, or float as panels." />
+          <div className="-mx-1 flex items-center gap-4 overflow-x-auto px-1 pb-1.5">
+            {LAYOUTS.map((l) => (
+              <LayoutSwatch key={l.id} layout={l} isActive={layout === l.id} onClick={() => handleLayout(l.id)} />
+            ))}
+          </div>
+        </div>
+
+        <div className="st-line pb-5">
+          <SettingsRow label="Background" hint="What shows behind the window’s columns." />
+          <div className="-mx-1 flex items-center gap-4 overflow-x-auto px-1 pb-1.5">
+            {mounted ? availableBackgrounds(isDesktop === true && !windows).map((b) => (
+              <BackgroundSwatch
+                key={b.id}
+                background={b}
+                isActive={activeBackgroundId === b.id}
+                isDark={darkMode}
+                customPreview={
+                  b.id === CUSTOM_BACKGROUND_ID
+                    // Show the EFFECTIVE image (with cross-mode fallback) so the
+                    // swatch matches what actually renders when only one is set.
+                    ? (darkMode ? (customDark ?? customLight) : (customLight ?? customDark))
+                    : undefined
+                }
+                onClick={() => handleBackground(b.id)}
+              />
+            )) : availableBackgrounds(false).map((b) => (
+              <div key={b.id} className="h-[88px] w-24 shrink-0 animate-pulse rounded-xl bg-muted/60" />
+            ))}
           </div>
 
-          {/* Dashed divider */}
-          <div className="mx-5 border-t border-dashed border-border" />
-
-          {/* Theme variant row */}
-          <div className="px-5 py-4">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
-                <Paintbrush className="h-4.5 w-4.5 text-muted-foreground" />
-              </div>
-              <div>
-                <p className="text-sm font-medium">Style</p>
-                <p className="text-[13px] text-muted-foreground">Pick a visual style for Native Intelligence</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-4 overflow-x-auto rounded-lg bg-muted/40 px-4 py-3">
-              {mounted ? themes.map((t) => (
-                <ThemeSwatch
-                  key={t.id}
-                  theme={t}
-                  isActive={activeThemeId === t.id}
-                  isDark={darkMode}
-                  onClick={() => handleThemeVariant(t.id)}
-                />
-              )) : (
-                <div className="flex items-center gap-4 py-2">
-                  {themes.map((t) => (
-                    <div key={t.id} className="h-[88px] w-16 rounded-xl bg-muted/60 animate-pulse" />
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Dashed divider */}
-          <div className="mx-5 border-t border-dashed border-border" />
-
-          {/* Layout row */}
-          <div className="px-5 py-4">
-            <div className="mb-4 flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
-                <PanelsTopLeft className="h-4.5 w-4.5 text-muted-foreground" />
-              </div>
-              <div>
-                <p className="text-sm font-medium">Layout</p>
-                <p className="text-[13px] text-muted-foreground">Floating panels, or pages that fill the window</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-4 overflow-x-auto rounded-lg bg-muted/40 px-4 py-3">
-              {LAYOUTS.map((l) => (
-                <LayoutSwatch key={l.id} layout={l} isActive={layout === l.id} onClick={() => handleLayout(l.id)} />
-              ))}
-            </div>
-          </div>
-
-          {/* Dashed divider */}
-          <div className="mx-5 border-t border-dashed border-border" />
-
-          {/* Background row */}
-          <div className="px-5 py-4">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
-                <ImageIcon className="h-4.5 w-4.5 text-muted-foreground" />
-              </div>
-              <div>
-                <p className="text-sm font-medium">Background</p>
-                <p className="text-[13px] text-muted-foreground">Choose the backdrop behind your workspace</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-4 overflow-x-auto rounded-lg bg-muted/40 px-4 py-3">
-              {mounted ? availableBackgrounds(isDesktop === true && !windows).map((b) => (
-                <BackgroundSwatch
-                  key={b.id}
-                  background={b}
-                  isActive={activeBackgroundId === b.id}
-                  isDark={darkMode}
-                  customPreview={
-                    b.id === CUSTOM_BACKGROUND_ID
-                      // Show the EFFECTIVE image (with cross-mode fallback) so the
-                      // swatch matches what actually renders when only one is set.
-                      ? (darkMode ? (customDark ?? customLight) : (customLight ?? customDark))
-                      : undefined
-                  }
-                  onClick={() => handleBackground(b.id)}
-                />
-              )) : (
-                <div className="flex items-center gap-4 py-2">
-                  {availableBackgrounds(false).map((b) => (
-                    <div key={b.id} className="h-[88px] w-24 rounded-xl bg-muted/60 animate-pulse" />
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Glass: how solid the window is, from frosted glass to near solid. */}
-            {mounted && isGlassBackground(activeBackgroundId) && (
-              <div className="mt-3 rounded-lg bg-muted/40 px-4 py-3">
-                {windowBackdropUnsupported ? (
-                  <p className="text-[12px] text-muted-foreground">
-                    Update the Native Intelligence desktop app to see through the window. Until then the background is plain.
+          {/* Glass: how solid the window is, from frosted glass to near solid. */}
+          {mounted && isGlassBackground(activeBackgroundId) && (
+            <div className="mt-4">
+              {windowBackdropUnsupported ? (
+                <p className="st-hint">
+                  Update the Native Intelligence desktop app to see through the window. Until then the background is plain.
+                </p>
+              ) : (
+                <>
+                  <p className="st-hint mb-2">
+                    What’s behind Native Intelligence shows through, frosted. Slide right for a more solid window.
                   </p>
-                ) : (
-                  <>
-                    <p className="mb-2 text-[12px] text-muted-foreground">
-                      What’s behind Native Intelligence shows through, frosted. Slide right for a more solid window.
-                    </p>
-                    <div className="flex items-center gap-3">
-                      <span className="text-[11px] font-medium text-muted-foreground">Opacity</span>
-                      <input
-                        type="range"
-                        aria-label="Glass opacity"
-                        aria-valuetext={`${glassOpacity}%`}
-                        min={0}
-                        max={100}
-                        step={5}
-                        value={glassOpacity}
-                        onChange={(e) => handleGlassOpacity(Number(e.currentTarget.value))}
-                        className="h-1.5 min-w-0 max-w-64 flex-1 cursor-pointer accent-primary"
-                      />
-                      <span className="w-9 text-right text-[11px] tabular-nums text-muted-foreground">{glassOpacity}%</span>
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
+                  <div className="flex items-center gap-3">
+                    <span className="text-[13px] font-medium text-muted-foreground">Opacity</span>
+                    <input
+                      type="range"
+                      aria-label="Glass opacity"
+                      aria-valuetext={`${glassOpacity}%`}
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={glassOpacity}
+                      onChange={(e) => handleGlassOpacity(Number(e.currentTarget.value))}
+                      className="h-1.5 min-w-0 max-w-64 flex-1 cursor-pointer accent-primary"
+                    />
+                    <span className="w-9 text-right text-[13px] tabular-nums text-muted-foreground">{glassOpacity}%</span>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
-            {/* Upload slots — revealed when the Custom background is selected.
-                Light and dark are independent; either can be left empty and the
-                app falls back to the flat surface for that mode. */}
-            {mounted && activeBackgroundId === CUSTOM_BACKGROUND_ID && (
-              <div className="mt-3 rounded-lg bg-muted/40 px-4 py-3">
-                <p className="mb-3 text-[12px] text-muted-foreground">
-                  Upload a background for light and/or dark mode. Either is optional — leave one empty to keep the flat surface there.
-                </p>
-                <div className="flex flex-wrap gap-5">
-                  <CustomBackgroundSlot
-                    mode="light"
-                    value={customLight}
-                    onChange={(v) => handleCustomChange('light', v)}
-                  />
-                  <CustomBackgroundSlot
-                    mode="dark"
-                    value={customDark}
-                    onChange={(v) => handleCustomChange('dark', v)}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Sounds — every platform; the setting lives on this device. */}
-      <div>
-        <h3 className="mb-3 text-sm font-medium text-muted-foreground">Sounds</h3>
-        <div className="rounded-xl border border-border bg-card">
-          <div className="flex items-center justify-between gap-6 px-5 py-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted">
-                <Volume2 className="h-4.5 w-4.5 text-muted-foreground" />
-              </div>
-              <div>
-                <p className="text-sm font-medium">Sound effects</p>
-                <p className="text-[13px] text-muted-foreground">
-                  A short sound when an agent needs you, a run you started
-                  finishes, or a notification arrives, and when dictation or
-                  voice mode starts and ends. Alerts stay quiet while your mic
-                  is on or a capture is recording. Applies to this device.
-                </p>
+          {/* Upload slots, shown when the Custom background is selected.
+              Light and dark are independent; either can be left empty and the
+              app falls back to the flat surface for that mode. */}
+          {mounted && activeBackgroundId === CUSTOM_BACKGROUND_ID && (
+            <div className="mt-4">
+              <p className="st-hint mb-3">
+                Upload a picture for light mode, dark mode, or both. Leave one empty to keep the plain background there.
+              </p>
+              <div className="flex flex-wrap gap-5">
+                <CustomBackgroundSlot
+                  mode="light"
+                  value={customLight}
+                  onChange={(v) => handleCustomChange('light', v)}
+                />
+                <CustomBackgroundSlot
+                  mode="dark"
+                  value={customDark}
+                  onChange={(v) => handleCustomChange('dark', v)}
+                />
               </div>
             </div>
-            <Switch
-              checked={soundEffects}
-              onCheckedChange={handleSoundEffectsToggle}
-              aria-label="Sound effects"
-            />
-          </div>
+          )}
         </div>
-      </div>
+      </SettingsGroup>
 
-      {/* Desktop app — only rendered once the native getter resolves, so an
+      {/* Every platform; the setting lives on this device. */}
+      <SettingsGroup title="Sounds">
+        <SettingsRow
+          label="Sound effects"
+          hint="When an agent needs you or finishes, and when you start or stop talking. Quiet while you’re recording."
+        >
+          <Switch
+            checked={soundEffects}
+            onCheckedChange={handleSoundEffectsToggle}
+            aria-label="Sound effects"
+          />
+        </SettingsRow>
+      </SettingsGroup>
+
+      {/* Desktop app: only rendered once the native getter resolves, so an
           older binary without the command shows nothing here. */}
       {isDesktop && closeToTray !== null && (
-        <div>
-          <h3 className="mb-3 text-sm font-medium text-muted-foreground">Desktop App</h3>
-          <div className="rounded-xl border border-border bg-card">
-            <div className="flex items-center justify-between gap-6 px-5 py-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted">
-                  <AppWindow className="h-4.5 w-4.5 text-muted-foreground" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium">
-                    Keep Native Intelligence running in the background when the window is
-                    closed
-                  </p>
-                  <p className="text-[13px] text-muted-foreground">
-                    Native Intelligence stays in the {windows ? 'system tray' : 'menu bar'} so
-                    notifications keep arriving. Quit from its menu there to
-                    close it fully.
-                  </p>
-                </div>
-              </div>
-              <Switch
-                checked={closeToTray}
-                onCheckedChange={handleCloseToTrayToggle}
-              />
-            </div>
-          </div>
-        </div>
+        <SettingsGroup title={`On this ${computer}`}>
+          <SettingsRow
+            label="Keep running when the window is closed"
+            hint={`Stays in the ${windows ? 'system tray' : 'menu bar'}, so notifications keep coming. Quit from its menu there to close it fully.`}
+          >
+            <Switch
+              checked={closeToTray}
+              onCheckedChange={handleCloseToTrayToggle}
+              aria-label="Keep running when the window is closed"
+            />
+          </SettingsRow>
+        </SettingsGroup>
       )}
-    </div>
+    </SettingsPage>
   )
 }

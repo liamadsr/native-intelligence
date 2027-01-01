@@ -3,15 +3,17 @@
 import { useEffect, useState } from 'react'
 import { ThinkingOrb } from 'thinking-orbs'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { RefreshCw } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { MailSettings } from '@/components/email/lanes/mail-settings'
 import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import { CompanyStagesSettings } from '@/components/crm/company-stages-settings'
+import { cn } from '@/lib/utils'
+import { useAssistantName } from '@/lib/voice/assistant-name-store'
+import { SettingsAnchor, SettingsGroup, SettingsPage, SettingsRow } from '../settings-parts'
 
 /**
- * Settings → Email & CRM: sync your mail threads and contacts, and see the
+ * Settings → Email and CRM: sync your mail threads and contacts, and see the
  * counts.
  *
  * There are no draft settings (Liam, 2026-10-17). "Auto-generate drafts",
@@ -42,6 +44,7 @@ async function fetchCounts(): Promise<{ contacts: number; companies: number }> {
 }
 
 export default function EmailCrmSettingsPage() {
+  const { name } = useAssistantName()
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
 
@@ -96,57 +99,51 @@ export default function EmailCrmSettingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 p-6">
-      <div>
-        <h1 className="text-xl font-semibold">Email & CRM</h1>
-        <p className="text-sm text-muted-foreground">Sync your email threads, contacts and companies.</p>
-      </div>
-
+    <SettingsPage title="Email and CRM" line="Your inbox, and the people and companies that come from it.">
       {mailLanesOn() && <MailSettings />}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Email</CardTitle>
-          <CardDescription>Native Intelligence drafts replies the way you write. See what it has learned in Settings → Memory.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button variant="outline" size="sm" onClick={handleSyncEmail} disabled={syncing}>
-            <RefreshCw className={cn('mr-2 h-3.5 w-3.5', syncing && 'animate-spin')} />
-            Sync Email Threads
+      <SettingsGroup title="Bring in what you have">
+        <SettingsRow
+          label="Bring in your email threads"
+          hint={
+            <>
+              So {name} writes replies the way you do. See what it has learned in{' '}
+              <SettingsAnchor className="underline underline-offset-2 hover:text-foreground" href="/account/settings/memory">
+                Memory
+              </SettingsAnchor>
+              .
+            </>
+          }
+        >
+          <Button variant="secondary" size="sm" aria-label="Sync now: email threads" onClick={handleSyncEmail} disabled={syncing}>
+            <RefreshCw aria-hidden className={cn('mr-2 h-3.5 w-3.5', syncing && 'animate-spin')} />
+            Sync now
           </Button>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Contacts</CardTitle>
-          <CardDescription>Import contacts from your email provider.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="text-sm text-muted-foreground">
-            {loading ? (
+        </SettingsRow>
+        <SettingsRow
+          label="Bring in your contacts"
+          hint={
+            loading ? (
               <ThinkingOrb state="working" size={20} theme="auto" />
             ) : (
               <>
-                <p>Contacts imported: {contactCount}</p>
-                <p>Companies created: {companyCount}</p>
-                {lastSynced && <p>Last synced: {lastSynced}</p>}
+                Contacts imported: {contactCount}. Companies created: {companyCount}.
+                {lastSynced && ` Last synced: ${lastSynced}.`}
               </>
-            )}
-          </div>
-
-          <Button variant="outline" size="sm" onClick={handleSync} disabled={syncing}>
-            <RefreshCw className={cn('mr-2 h-3.5 w-3.5', syncing && 'animate-spin')} />
-            {syncing ? 'Syncing...' : 'Sync Now'}
+            )
+          }
+        >
+          <Button variant="secondary" size="sm" aria-label="Sync now: contacts" onClick={handleSync} disabled={syncing}>
+            <RefreshCw aria-hidden className={cn('mr-2 h-3.5 w-3.5', syncing && 'animate-spin')} />
+            {syncing ? 'Syncing...' : 'Sync now'}
           </Button>
-        </CardContent>
-      </Card>
+        </SettingsRow>
+      </SettingsGroup>
 
-      <CompanyStagesSettings />
-    </div>
+      {/* Its own card (components/crm), at this page's shape. */}
+      <div className="mt-10 [&>div]:rounded-3xl [&>div]:border-0 [&>div]:bg-[color:var(--st-card)] [&>div]:shadow-[var(--st-lift)]">
+        <CompanyStagesSettings />
+      </div>
+    </SettingsPage>
   )
-}
-
-function cn(...classes: (string | boolean | undefined)[]) {
-  return classes.filter(Boolean).join(' ')
 }

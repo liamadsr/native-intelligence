@@ -1,7 +1,7 @@
 import { McpSettingsView } from './mcp-settings-view'
 
 export const metadata = {
-  title: 'Native Intelligence MCP – Settings',
+  title: 'Other AI apps – Settings',
 }
 
 export default function McpSettingsPage() {

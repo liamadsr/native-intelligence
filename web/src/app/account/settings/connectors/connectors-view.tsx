@@ -9,7 +9,7 @@
  *                          its account (or host) and ONE status; the row opens
  *                          the connector's own page, an amber Reconnect /
  *                          Update access re-runs the connect right there.
- *   Discover               what could be added: search, an Integrations /
+ *   Add more               what could be added: search, an Integrations /
  *                          MCP servers filter, category chips, one Connect
  *                          each; unfiltered, the cards sit under category
  *                          headings (the vetted catalog: mcp-client/suggested.ts).
@@ -23,10 +23,9 @@
  * side panel card's (connections-section.tsx), read through useConnections.
  */
 import { useCallback, useMemo, useState } from 'react'
-import { AlertCircle, ChevronRight, Loader2, Plus, Search } from 'lucide-react'
+import { ChevronRight, Loader2, Plus, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { ConnectionRow } from '@/lib/integrations/connections'
 import { connectorCategoryLabel, type ConnectorCategory } from '@/lib/integrations/connector-categories'
@@ -46,13 +45,16 @@ import { clearConnectorFix, useConnectorFix, withConnectorFix } from '@/lib/inte
 import { useConnections } from '@/lib/integrations/use-connections'
 import { useConnectProvider } from '@/lib/integrations/use-connect-provider'
 import { actionWord, connectingIdOf, RowIcon, runConnectionAction, toneOf } from '../../(dashboard)/side-panels/connections-section'
+import { useAssistantName } from '@/lib/voice/assistant-name-store'
 import { useSettingsNavigate } from '../settings-shell'
+import { SettingsPage } from '../settings-parts'
 import { AddCustomConnectorDialog } from './add-custom-connector-dialog'
 
 export function ConnectorsView() {
   const connections = useConnections({ active: true })
   const { groups, loading, refresh } = connections
   const settingsNavigate = useSettingsNavigate()
+  const { name: agentName } = useAssistantName()
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<ConnectorKindFilter>('all')
   const [category, setCategory] = useState<ConnectorCategory | null>(null)
@@ -60,7 +62,7 @@ export function ConnectorsView() {
   const [connectError, setConnectError] = useState<string | null>(null)
 
   // Every return (popup, system browser, EventKit) re-reads the statuses; a
-  // reported failure shows under Discover.
+  // reported failure shows under Add more.
   const { connect, connectWithUrl, connectingId } = useConnectProvider({
     origin: 'settings',
     onReturn: (result) => {
@@ -84,7 +86,7 @@ export function ConnectorsView() {
   const yours = useMemo(() => withConnectorFix(yourConnectors(groups), fix), [groups, fix])
   const showKinds = useMemo(() => hasBothKinds(groups.available), [groups.available])
   // A filter applies only while it's shown: connect the last of one kind (or
-  // category) and Discover shows the rest again.
+  // category) and Add more shows the rest again.
   const effectiveKind = showKinds ? kind : 'all'
   const categories = useMemo(
     () => categoriesIn(discoverConnectors(groups, { kind: effectiveKind })),
@@ -108,33 +110,29 @@ export function ConnectorsView() {
   }, [discover, query, effectiveCategory])
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-3xl px-8 py-10">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold">Connectors</h1>
-            <p className="mt-1 text-muted-foreground">
-              The apps your agent works with. Integrations sync your data into Native Intelligence; MCP servers give the agent an
-              app&apos;s own tools.
-            </p>
-          </div>
-          <Button variant="outline" size="sm" className="mt-1 shrink-0" onClick={() => setAddOpen(true)}>
-            <Plus className="mr-1 h-3.5 w-3.5" />
+    <>
+      <SettingsPage
+        title="Connectors"
+        line={`The apps and MCP servers ${agentName} can use.`}
+        wide
+        action={
+          <Button onClick={() => setAddOpen(true)}>
+            <Plus className="h-4 w-4" />
             Add custom connector
           </Button>
-        </div>
-
+        }
+      >
         {loading ? (
           <ConnectorsSkeleton />
         ) : (
           <>
-            {/* Nothing connected yet: no empty section, Discover is the page. */}
+            {/* Nothing connected yet: no empty section, Add more is the page. */}
             {yours.length > 0 && (
-              <section aria-labelledby="your-connectors" className="mt-8">
-                <h2 id="your-connectors" className={SECTION_HEADING}>
-                  Your connectors
-                </h2>
-                <ul className="divide-y overflow-hidden rounded-xl border">
+              <section aria-labelledby="your-connectors" className="st-sec">
+                <div className="st-sh">
+                  <h2 id="your-connectors">Your connectors</h2>
+                </div>
+                <ul className="st-rows">
                   {yours.map((row) => (
                     <YourConnectorRow
                       key={row.key}
@@ -150,21 +148,21 @@ export function ConnectorsView() {
             )}
 
             {groups.available.length > 0 && (
-              <section aria-labelledby="discover-connectors" className="mt-10">
-                <h2 id="discover-connectors" className={SECTION_HEADING}>
-                  Discover
-                </h2>
+              <section aria-labelledby="discover-connectors" className="st-sec">
+                <div className="st-sh">
+                  <h2 id="discover-connectors">Add more</h2>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative min-w-[200px] flex-1">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
+                  <label className="st-search min-w-[200px] flex-1">
+                    <Search aria-hidden />
+                    <input
+                      type="text"
                       placeholder="Search connectors"
                       aria-label="Search connectors"
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
-                      className="pl-9"
                     />
-                  </div>
+                  </label>
                   {showKinds && (
                     <div role="group" aria-label="Show" className="flex items-center gap-1">
                       {CONNECTOR_KIND_FILTERS.map((f) => (
@@ -174,7 +172,7 @@ export function ConnectorsView() {
                           aria-pressed={kind === f.id}
                           onClick={() => setKind(f.id)}
                           className={cn(
-                            'h-8 rounded-full px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+                            'h-9 rounded-full px-3.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
                             kind === f.id
                               ? 'bg-foreground text-background'
                               : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -197,10 +195,10 @@ export function ConnectorsView() {
                         aria-pressed={effectiveCategory === id}
                         onClick={() => setCategory(id)}
                         className={cn(
-                          'h-7 rounded-full border px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+                          'h-8 rounded-full px-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
                           effectiveCategory === id
-                            ? 'border-foreground/20 bg-muted text-foreground'
-                            : 'border-border text-muted-foreground hover:text-foreground',
+                            ? 'bg-[var(--st-fill2)] text-foreground'
+                            : 'text-muted-foreground hover:bg-[var(--st-fill)] hover:text-foreground',
                         )}
                       >
                         {id ? connectorCategoryLabel(id) : 'All categories'}
@@ -210,19 +208,14 @@ export function ConnectorsView() {
                 )}
 
                 {connectError && (
-                  <div className="mt-3 rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2">
-                    <div className="flex items-start gap-2">
-                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-500" />
-                      <span className="select-text text-xs text-red-500">{connectError}</span>
-                    </div>
-                  </div>
+                  <p className="st-foot select-text !text-destructive">{connectError}</p>
                 )}
 
                 {discover.length > 0 && sections ? (
                   <div className="mt-5 space-y-6">
                     {sections.map((section) => (
                       <div key={section.id ?? 'more'} data-discover-category={section.id ?? 'more'}>
-                        <h3 className="mb-2 text-sm font-medium">{section.id ? connectorCategoryLabel(section.id) : 'More'}</h3>
+                        <h3 className="mb-2.5 px-5 text-[15px] font-medium">{section.id ? connectorCategoryLabel(section.id) : 'More'}</h3>
                         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           {section.rows.map((row) => (
                             <DiscoverCard key={row.key} row={row} busy={connectingId === connectingIdOf(row)} onAction={act} />
@@ -238,13 +231,13 @@ export function ConnectorsView() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="mt-6 text-center text-sm text-muted-foreground">No connectors match your search.</p>
+                  <p className="st-foot">No connectors match your search.</p>
                 )}
               </section>
             )}
           </>
         )}
-      </div>
+      </SettingsPage>
 
       <AddCustomConnectorDialog
         open={addOpen}
@@ -255,18 +248,16 @@ export function ConnectorsView() {
           open(`connectors/mcp/${server.id}`)
         }}
       />
-    </div>
+    </>
   )
 }
-
-const SECTION_HEADING = 'mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground'
 
 /** "MCP" / "Custom MCP" beside an MCP row's name (Claude's "Custom"). */
 function KindLabel({ row }: { row: ConnectionRow }) {
   const label = connectorKindLabel(row)
   if (!label) return null
   return (
-    <span className="shrink-0 rounded border px-1 py-px text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+    <span className="shrink-0 text-[13px] text-muted-foreground">
       {label}
     </span>
   )
@@ -298,25 +289,22 @@ function YourConnectorRow({
       data-connector={row.key}
       data-connector-group={row.group}
       data-lit={lit || undefined}
-      className={cn(
-        'relative flex items-center gap-3 px-4 py-3 transition-colors motion-reduce:transition-none',
-        lit ? 'bg-[var(--wide-selected,hsl(var(--accent)))]' : 'hover:bg-muted/50',
-      )}
+      className="st-row group relative"
     >
       <RowIcon row={row} size="md" />
-      <div className="min-w-0 flex-1">
+      <div className="st-t">
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={() => row.settingsPath && onOpen(row.settingsPath)}
             aria-label={`Manage ${row.name}${connectorKindLabel(row) ? ` (${connectorKindLabel(row)})` : ''}`}
-            className="truncate text-left text-sm font-medium after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+            className="st-l truncate text-left decoration-[var(--st-line)] underline-offset-4 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none group-hover:underline focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
           >
             {row.name}
           </button>
           <KindLabel row={row} />
         </div>
-        {subtitle && <p className="truncate text-xs text-muted-foreground">{subtitle}</p>}
+        {subtitle && <p className="st-hint truncate !whitespace-nowrap">{subtitle}</p>}
       </div>
       {fixHere ? (
         <button
@@ -325,7 +313,7 @@ function YourConnectorRow({
           aria-busy={busy || undefined}
           onClick={() => onAction(row)}
           className={cn(
-            'relative z-10 inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 motion-reduce:transition-none',
+            'relative z-10 inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 motion-reduce:transition-none',
             toneOf(row),
           )}
         >
@@ -335,7 +323,7 @@ function YourConnectorRow({
       ) : (
         <span
           className={cn(
-            'shrink-0 text-xs',
+            'shrink-0 text-sm',
             row.group === 'attention' ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground',
           )}
         >
@@ -351,19 +339,19 @@ function YourConnectorRow({
 function DiscoverCard({ row, busy, onAction }: { row: ConnectionRow; busy: boolean; onAction: (row: ConnectionRow) => void }) {
   const description = connectorDescription(row)
   return (
-    <li data-connector={row.key} className="flex items-start gap-3 rounded-xl border p-4">
+    <li data-connector={row.key} className="flex items-center gap-4 rounded-[20px] bg-[var(--st-card)] p-4 shadow-[var(--st-lift)]">
       <RowIcon row={row} size="md" />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-medium">{row.name}</span>
+          <span className="truncate text-[15px] font-medium">{row.name}</span>
           <KindLabel row={row} />
         </div>
-        {description && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{description}</p>}
+        {description && <p className="mt-0.5 line-clamp-2 text-[13px] leading-[18px] text-muted-foreground">{description}</p>}
       </div>
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
-        className="h-7 shrink-0 px-3 text-xs"
+        className="shrink-0 rounded-full"
         disabled={busy}
         aria-busy={busy || undefined}
         aria-label={`${actionWord(row)} ${row.name}${connectorKindLabel(row) ? ` (${connectorKindLabel(row)})` : ''}`}
@@ -378,13 +366,15 @@ function DiscoverCard({ row, busy, onAction }: { row: ConnectionRow; busy: boole
 
 function ConnectorsSkeleton() {
   return (
-    <div className="mt-8 space-y-3" aria-hidden>
-      <Skeleton className="h-3 w-28" />
-      <div className="divide-y rounded-xl border">
+    <div className="st-sec" aria-hidden>
+      <div className="st-sh">
+        <Skeleton className="h-5 w-28" />
+      </div>
+      <div className="st-rows">
         {Array.from({ length: 3 }).map((_, i) => (
-          <div key={i} className="flex items-center gap-3 px-4 py-3">
+          <div key={i} className="st-row">
             <Skeleton className="size-9 rounded-lg" />
-            <div className="flex-1">
+            <div className="st-t">
               <Skeleton className="h-4 w-28" />
               <Skeleton className="mt-1.5 h-3 w-44" />
             </div>

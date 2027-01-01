@@ -28,7 +28,7 @@ export function offerText(label: string, ev: Pick<KindEvaluation, 'streak' | 'st
   return (
     `${label}: I've drafted the last ${ev.streak} of these over ${days} days, and you approved every one as it was. ` +
     `Want me to handle these myself and tell you each time? Each one would wait ${UNDO_WINDOW_MINUTES} minutes so you can stop it, and you can take it back at any time. ` +
-    `Say yes in [Settings › Autonomy](${AUTONOMY_SETTINGS_PATH}).`
+    `Say yes in [Settings › What your agent can do](${AUTONOMY_SETTINGS_PATH}).`
   )
 }
 

@@ -62,7 +62,7 @@ export function TopBar() {
 
   // Global hotkeys
   useHotkeys([
-    { key: ',', mod: true, handler: () => settingsOverlay?.openSettings() },
+    { key: ',', mod: true, handler: () => (settingsOverlay?.isOpen ? settingsOverlay.closeSettings() : settingsOverlay?.openSettings()) },
     { key: 'n', mod: true, handler: () => { if (!isRecording) startRecording() } },
   ])
 

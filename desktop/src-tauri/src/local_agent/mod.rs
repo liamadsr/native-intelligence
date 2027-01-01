@@ -69,7 +69,7 @@
 //!   it runs background jobs unattended (after checks that it is installed
 //!   and signed in, and kept only if it answers a test message:
 //!   [`setup`]), the hourly start cap, and turning agents off. Removing
-//!   an agent in Settings › Model providers, or turning agents off on this Mac,
+//!   an agent in Settings › Models, or turning agents off on this Mac,
 //!   takes its yeses back and stops its jobs. A page can ask for any of it,
 //!   but nothing it asks runs a coding agent without one of those clicks.
 //! - **The model URL is Rust's**: built from the app's own API origin

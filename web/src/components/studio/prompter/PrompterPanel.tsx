@@ -22,7 +22,7 @@ export const TEXT_SIZES = { min: 14, max: 44, step: 2 } as const
 export function followingNote(following: Following): string | null {
   switch (following) {
     case 'on': return null
-    case 'no-local': return 'Following needs Local transcription (Settings › Audio). Scroll by hand for now.'
+    case 'no-local': return 'Following needs Local transcription (Settings › Recording). Scroll by hand for now.'
     case 'old-app': return 'Following needs a newer version of the app. Scroll by hand for now.'
     case 'browser': return 'Scroll by hand. Following works in the desktop app.'
   }

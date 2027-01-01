@@ -870,7 +870,7 @@ export function WorkspaceSwitcher({
     onSwitch: switchWorkspace,
     onOpenInNewWindow: openInNewWindow,
     onSettings: () => openSettings(),
-    onMembers: () => openSettings('workspace'),
+    onMembers: () => openSettings('people'),
     onShortcuts: () => {
       setOpen(false)
       openShortcutsSheet()

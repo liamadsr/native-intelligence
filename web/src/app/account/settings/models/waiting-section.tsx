@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Settings › Model providers › Activity: "Waiting for a computer" (phase 3). Each job
+ * Settings › Models › Activity: "Waiting for a computer" (phase 3). Each job
  * held for one of the person's computers: what it is, which computer, since
  * when and until when, and what happens then; "Run now on our models" (only
  * when something else can run it: coding, a cloud environment linked to its
@@ -55,19 +55,20 @@ export function WaitingSection({ items }: { items: AiJobWaitItem[] }) {
   }
 
   return (
-    <section data-activity-section="waiting">
-      <h3 className="mb-3 text-sm font-medium text-muted-foreground">Waiting for a computer</h3>
-      <div className="rounded-xl border border-border bg-card">
+    <section className="st-sec" data-activity-section="waiting">
+      <div className="st-sh">
+        <h2>Waiting for a computer</h2>
+      </div>
+      <div className="st-rows">
         {items.map((item, i) => {
           const st = rows[item.id]
           const then = item.then === 'fallback' ? (item.jobKey === 'computer_coding' ? 'then offers our models' : 'then runs on our models') : 'then skips this run'
           return (
-            <div key={item.id}>
-              {i > 0 && <div className="mx-5 border-t border-dashed border-border" />}
-              <div data-waiting-row={item.id} className="flex items-center justify-between gap-6 px-5 py-4">
+            <div key={item.id} className={i > 0 ? 'st-line' : undefined}>
+              <div data-waiting-row={item.id} className="flex items-center justify-between gap-6 py-3.5">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{item.label || item.jobLabel}</p>
-                  <p className="truncate text-[13px] text-muted-foreground">
+                  <p className="truncate text-base font-medium">{item.label || item.jobLabel}</p>
+                  <p className="truncate text-sm text-muted-foreground">
                     {[item.jobLabel, item.deviceName ? `on ${item.deviceName}` : null].filter(Boolean).join(' · ')}
                   </p>
                   <p className="text-xs text-muted-foreground">
@@ -86,7 +87,7 @@ export function WaitingSection({ items }: { items: AiJobWaitItem[] }) {
                         type="button"
                         onClick={() => void act(item, 'run_now')}
                         disabled={!!st?.busy}
-                        className="rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {st?.busy === 'run_now' ? 'Starting…' : 'Run now on our models'}
                       </button>
@@ -95,7 +96,7 @@ export function WaitingSection({ items }: { items: AiJobWaitItem[] }) {
                       type="button"
                       onClick={() => void act(item, 'cancel')}
                       disabled={!!st?.busy}
-                      className="rounded-lg px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+                      className="rounded-full px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {st?.busy === 'cancel' ? 'Cancelling…' : 'Cancel'}
                     </button>
