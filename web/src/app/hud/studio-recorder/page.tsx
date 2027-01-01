@@ -17,6 +17,9 @@
  * to the Studio page, timed (`studio-prompter://slide`). Resize it from its corner; the button beside Cancel folds
  * it back to the pill. The content comes from the Studio page (lib/studio/prompter/channel.ts).
  *
+ * Before a take with a countdown it shows the count (opened with the count's own id, then sent to the take's), and while
+ * several cameras record, a row of them (cameras.tsx).
+ *
  * It only talks to the desktop: `studio-recorder://status` for the time and
  * level, `studio-recorder://stopped` to go away when the take ends from the
  * Studio page, `studio-recorder://error` to say the capture stopped. Stop
@@ -32,6 +35,8 @@ import { askForContent, dropHandoff, readHandoff, sayHello, sendSlidePress, type
 import { hear, NOTHING_HEARD, type Heard, type LiveWordsEvent } from '@/lib/studio/prompter/live-words'
 import { PrompterPanel } from '@/components/studio/prompter/PrompterPanel'
 import { SlidesPresenter } from '@/components/studio/prompter/SlidesPresenter'
+import { pressCount, readControlCameras, watchCount, type ControlCamera, type ControlCount } from '@/components/studio/record/count-control'
+import { CAMERAS_SIZE, CamerasRow, COUNT_SIZE, CountFace } from './cameras'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 type Phase = 'recording' | 'confirm-cancel' | 'finishing' | 'failed'
@@ -58,6 +63,8 @@ const PANEL_DEFAULT = { width: 420, height: 480 }
 const PANEL_BOTH = { width: 440, height: 820 }
 const PANEL_KEY = 'ni:studio:prompter-panel-size'
 const panelKey = (both: boolean) => (both ? `${PANEL_KEY}-both` : PANEL_KEY)
+/** Set while the count holds the window grown (this window only). */
+const GROWN_KEY = 'ni:studio:control-grown'
 /** Which of the two panels the person folded (remembered on this computer). */
 const FOLDED_KEY = 'ni:studio:prompter-folded'
 type Folded = { slides: boolean; script: boolean }
@@ -110,6 +117,30 @@ export default function StudioRecorderControlPage() {
     setSimulate(params.get('simulate') === '1')
   }, [])
 
+  // The count this window was opened for, and the cameras of a take with several.
+  const [count, setCount] = useState<ControlCount | null>(null)
+  const [cameras, setCameras] = useState<ControlCamera[]>([])
+  const [pictures, setPictures] = useState<Record<string, string>>({})
+  useEffect(() => { if (sessionId && !simulate) return watchCount(sessionId, setCount) }, [sessionId, simulate])
+  useEffect(() => {
+    if (!sessionId || simulate || count) return
+    const several = readControlCameras()
+    if (several.length < 2) return
+    setCameras(several)
+    return studioRecorder.onPreviews((event) => { if (event.sessionId === sessionId) setPictures((p) => ({ ...p, ...event.pictures })) })
+  }, [sessionId, simulate, count])
+  const row = cameras.length > 1 ? CAMERAS_SIZE.height - PILL.height : 0
+  const counted = count?.cameras.length ?? null
+  // The window is as big as what it shows: the count, else the pill with the cameras under it (an open panel sizes itself).
+  useEffect(() => {
+    if (!sessionId || simulate || panel !== 'closed') return
+    // The count leaves the window grown: the take's page (the same window, another address) folds it back to the pill.
+    const grown = sessionStorage.getItem(GROWN_KEY) === '1'
+    const want = counted !== null ? COUNT_SIZE(counted) : row ? CAMERAS_SIZE : grown ? PILL : null
+    if (counted !== null) sessionStorage.setItem(GROWN_KEY, '1'); else sessionStorage.removeItem(GROWN_KEY)
+    if (want) void studioRecorder.controlSize(want.width, want.height).catch(() => { /* an older build keeps the pill */ })
+  }, [sessionId, simulate, panel, counted, row])
+
   const slides = content?.slides ?? null
   const hasScript = !!content && (content.lines.length > 0 || content.items.length > 0)
   const hasContent = hasScript || !!slides
@@ -134,12 +165,12 @@ export default function StudioRecorderControlPage() {
     if (simulate) { setPanel(open ? 'open' : 'closed'); return }
     try {
       if (open) size.current = readPanelSize(both)
-      await studioRecorder.controlSize(open ? size.current.width : PILL.width, open ? size.current.height : PILL.height)
+      await studioRecorder.controlSize(open ? size.current.width : row ? CAMERAS_SIZE.width : PILL.width, open ? size.current.height : row ? CAMERAS_SIZE.height : PILL.height)
       setPanel(open ? 'open' : 'closed')
     } catch {
       setPanel(open ? 'unavailable' : 'closed')
     }
-  }, [simulate, both])
+  }, [simulate, both, row])
 
   // The script or the deck arrived after the panel opened with the other: the size for both.
   const sizedFor = useRef(both)
@@ -372,12 +403,15 @@ export default function StudioRecorderControlPage() {
   const slidesSize = !both ? 'flex-1' : slidesFolded ? 'shrink-0' : scriptFolded ? 'flex-1' : 'shrink-0 basis-[44%]'
   const scriptSize = scriptFolded ? 'shrink-0' : 'flex-1'
 
+  if (count) return <><style>{PAGE_CSS}</style><CountFace count={count} press={(kind) => pressCount({ sessionId: count.sessionId, kind })} /></>
+
   return (
     <div className="contents" onPointerDownCapture={pressed}>
       <style>{PAGE_CSS}</style>
       {open && content ? (
         <div className="flex h-screen w-screen flex-col gap-1.5 p-1">
           <div className="h-12 shrink-0">{pill}</div>
+          {row ? <CamerasRow cameras={cameras} pictures={pictures} /> : null}
           <div className="relative flex min-h-0 flex-1 flex-col gap-1.5" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>
             {slides ? (
               <section aria-label="Slides panel" className={`${card} ${slidesSize}`}>
@@ -409,6 +443,11 @@ export default function StudioRecorderControlPage() {
               style={{ background: 'linear-gradient(135deg, transparent 50%, rgba(127,127,127,.45) 50%, rgba(127,127,127,.45) 60%, transparent 60%, transparent 70%, rgba(127,127,127,.45) 70%, rgba(127,127,127,.45) 80%, transparent 80%)' }}
             />
           </div>
+        </div>
+      ) : row ? (
+        <div className="flex h-screen w-screen flex-col gap-1.5 p-1">
+          <div className="h-12 shrink-0">{pill}</div>
+          <CamerasRow cameras={cameras} pictures={pictures} />
         </div>
       ) : (
         <div className="flex h-screen w-screen items-center justify-center p-1">{pill}</div>

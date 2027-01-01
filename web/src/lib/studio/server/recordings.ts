@@ -1,6 +1,6 @@
 // Recordings: a finished take's files, uploaded by the browser or the Mac app, become a video that is ready to edit.
 //
-//   POST /recordings     {screen, camera?, microphone?, systemAudio?, trace?, transcript?, punch? | beats?}
+//   POST /recordings     {screen, camera?, camera-1..3?, microphone?, systemAudio?, trace?, transcript?, punch? | beats?}
 //   GET  /recordings/:id
 //
 // A browser take arrives as tracks uploaded while it recorded (`live/<take>/<role>`, live-takes.ts), sealed here; a
@@ -26,13 +26,14 @@
 // built, the video and the assets, so a beat can later switch back to this take.
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { cameraName, EXTRA_CAMERA_ROLES, EXTRA_CAMERA_SLOTS, isExtraCamera, slotOfRole } from '../take-cameras'
 import { TraceSchema, type EditorAsset, type EditorProject, type EditorTranscript } from '../engine/contracts'
 import { getAssets, importTimedTranscript } from './assets'
 import { commitBlob, ownPendingUpload } from './blobs'
 import { isUuid, must, type StudioContext } from './context'
 import { conflictError, notFoundError, StudioError } from './errors'
 import type { ImportInput } from './job-contract'
-import { claimLiveTake, isLiveKey, retireLiveTake, stopLiveJobs, loadTake, parseLiveKey, reopenLiveTake, sealLiveTrack, sealStoppedTake, TRACK_MAX_PIECES, unclaimLiveTake, type SealedTrack, type TakeRecord } from './live-takes'
+import { claimLiveTake, isLiveKey, LIVE_ROLES, type LiveRole, retireLiveTake, stopLiveJobs, loadTake, parseLiveKey, reopenLiveTake, sealLiveTrack, sealStoppedTake, TRACK_MAX_PIECES, unclaimLiveTake, type SealedTrack, type TakeRecord } from './live-takes'
 import { getRecord, putRecord } from './records'
 import { createVideo, getVideoRow, openVideo, saveVideo } from './videos'
 import { attachTakeTrack, buildTakeProject as buildTake, firstCut, parseSyncLabel, placeTake, resyncAudio, syncedAudioSegments, syncedPresenter, syncLabel, takeTitle, traceFocus, voiceAsset, wordsOnVoiceClock, type Placement, type SyncedAsset, type TakeMedia, type TakeSlides } from '../engine/take-project'
@@ -76,6 +77,8 @@ const frameRate = z.number().finite().positive().max(240).optional()
 const fileSha256 = z.string().regex(/^[a-f0-9]{64}$/).optional()
 const MainFileSchema = z.object({ uploadKey, name: fileName, pieces, partial, frameRate, sha256: fileSha256 }).strict()
 const SyncedFileSchema = z.object({ uploadKey, name: fileName, offsetSeconds: offset, pieces, partial, frameRate, sha256: fileSha256 }).strict()
+/** Cameras B to D (take-cameras.ts): the letter each was chosen for. */
+const ExtraCameraSchema = SyncedFileSchema.extend({ slot: z.enum(EXTRA_CAMERA_SLOTS) }).strict()
 const WordSchema = z.object({ text: z.string().trim().min(1).max(500), startMs: z.number().finite().nonnegative(), endMs: z.number().finite().nonnegative() }).strict()
 const projectId = z.string().refine(isUuid, 'Not a video id')
 const takeMs = z.number().finite().nonnegative().max(24 * 3600 * 1000)
@@ -99,6 +102,9 @@ export const RecordingInputSchema = z.object({
   recorder: z.enum(['browser', 'desktop']).default('browser'),
   screen: MainFileSchema,
   camera: SyncedFileSchema.optional(),
+  'camera-1': ExtraCameraSchema.optional(),
+  'camera-2': ExtraCameraSchema.optional(),
+  'camera-3': ExtraCameraSchema.optional(),
   microphone: SyncedFileSchema.optional(),
   systemAudio: SyncedFileSchema.optional(),
   trace: TraceSchema.optional(),
@@ -126,10 +132,16 @@ export const RecordingInputSchema = z.object({
   }).strict().optional(),
 }).strict().refine((r) => !(r.punch && r.beats), 'A take goes into a punch range or into beats, not both')
   .refine((r) => !(r.projectId && (r.punch || r.beats)), 'A video id is only chosen for a new video')
+  .refine((r) => {
+    const slots = EXTRA_CAMERA_ROLES.flatMap((role) => (r[role] ? [r[role]!.slot] : []))
+    return new Set(slots).size === slots.length
+  }, 'Each camera has its own letter')
 export type RecordingInput = z.infer<typeof RecordingInputSchema>
 
-type Role = 'screen' | 'camera' | 'microphone' | 'systemAudio'
-const ROLES: Role[] = ['screen', 'camera', 'microphone', 'systemAudio']
+type Role = LiveRole
+const ROLES = LIVE_ROLES
+/** Every track but the screen. */
+const SYNCED_ROLES = LIVE_ROLES.filter((role): role is Exclude<Role, 'screen'> => role !== 'screen')
 
 
 // ---- the recording's record ------------------------------------------------------------------------------------
@@ -162,7 +174,7 @@ type RecordingRecord = {
   /** Once built: where it went and what it is made of. */
   projectId?: string
   placed?: 'new' | 'punch' | 'beats'
-  media?: { screenAssetId: string; camera?: { assetId: string; offsetSeconds: number }; microphone?: { assetId: string; offsetSeconds: number }; systemAudio?: { assetId: string; offsetSeconds: number }; transcriptId?: string }
+  media?: { screenAssetId: string; transcriptId?: string } & Partial<Record<Exclude<Role, 'screen'>, { assetId: string; offsetSeconds: number }>>
   voiceAssetId?: string
   note?: string
   error?: string
@@ -219,11 +231,18 @@ function receivedOf(asset: EditorAsset): { sha256: string; bytes: number } {
   const p = (asset.provenance ?? {}) as { rawSha256?: unknown; rawBytes?: unknown }
   return { sha256: typeof p.rawSha256 === 'string' ? p.rawSha256 : asset.sha256, bytes: typeof p.rawBytes === 'number' ? p.rawBytes : asset.bytes }
 }
-const roleWord = (role: Role) => (role === 'systemAudio' ? 'system sound' : role)
+/** A track in plain words: "the microphone", "Camera B". */
+const trackWord = (role: Role, input?: RecordingInput) => (isExtraCamera(role) ? cameraName(input?.[role]?.slot ?? slotOfRole(role)) : role === 'systemAudio' ? 'the system sound' : `the ${role}`)
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+/** An extra camera's letter on a take's media, as its recording was asked for. */
+const extraCameras = (input: RecordingInput, synced: (role: Exclude<Role, 'screen'>) => SyncedAsset | null) => EXTRA_CAMERA_ROLES.flatMap((role) => {
+  const found = synced(role)
+  return found ? [{ ...found, slot: input[role]?.slot ?? slotOfRole(role) }] : []
+})
 /** The note a recording carries for its lost tracks, in plain words. */
-function lostNote(lost: NonNullable<RecordingRecord['lost']>): string | undefined {
+function lostNote(lost: NonNullable<RecordingRecord['lost']>, input: RecordingInput): string | undefined {
   if (!lost.length) return undefined
-  return lost.map((l) => `The ${roleWord(l.role)} could not be added to this take: ${l.reason.replace(/\.$/, '')}.`).join(' ').slice(0, 600)
+  return lost.map((l) => `${sentence(trackWord(l.role, input))} could not be added to this take: ${l.reason.replace(/\.$/, '')}.`).join(' ').slice(0, 600)
 }
 
 async function loadRecord(ctx: StudioContext, id: string): Promise<RecordingRecord> {
@@ -297,7 +316,7 @@ export async function startRecording(ctx: StudioContext, body: unknown, waitMs =
     if (!file) continue
     if (isLiveKey(file.uploadKey)) {
       const track = await sealLiveTrack(ctx, file.uploadKey, options.recovered ? undefined : (file.pieces ?? 'all'), { cut: file.partial === true })
-      if (!track) throw new StudioError(`Nothing of the ${role === 'systemAudio' ? 'system sound' : role} was saved.`)
+      if (!track) throw new StudioError(`Nothing of ${trackWord(role, input)} was saved.`)
       sealed[role] = track
     } else await commitBlob(ctx, file.uploadKey)
   }
@@ -343,6 +362,7 @@ async function queueRecording(
   const asked: Record<Role, Partial<ImportInput>> = {
     screen: { conform: { fps: 60, fit: true, ...(ceiling ? { ceiling } : {}) }, sourceCursorHidden: input.sourceCursorHidden, ...(input.trace ? { trace: input.trace } : {}) },
     camera: { conform: { fps: 30 }, sourceCursorHidden: false },
+    ...(Object.fromEntries(EXTRA_CAMERA_ROLES.map((role) => [role, { conform: { fps: 30 }, sourceCursorHidden: false }])) as Record<(typeof EXTRA_CAMERA_ROLES)[number], Partial<ImportInput>>),
     microphone: { sourceCursorHidden: false },
     systemAudio: { sourceCursorHidden: false },
   }
@@ -404,16 +424,14 @@ export async function recoverTake(ctx: StudioContext, takeId: string, waitMs = 0
   const hash = (role: Role) => (sha256[role] && /^[a-f0-9]{64}$/.test(sha256[role]!) ? { sha256: sha256[role]! } : {})
   const synced = (role: Exclude<Role, 'screen'>) => {
     const track = file(role)
-    return track ? { [role]: { uploadKey: keyOf(role, track), name: track.name, offsetSeconds: Math.max(-3600, Math.min(3600, track.offsetSeconds ?? 0)), ...hash(role) } } : {}
+    return track ? { [role]: { uploadKey: keyOf(role, track), name: track.name, offsetSeconds: Math.max(-3600, Math.min(3600, track.offsetSeconds ?? 0)), ...hash(role), ...(isExtraCamera(role) ? { slot: track.slot ?? slotOfRole(role) } : {}) } } : {}
   }
   const screen = file('screen')!
   return startRecording(ctx, {
     title: `${takeTitle(at)} (recovered)`,
     recorder: take.recorder,
     screen: { uploadKey: keyOf('screen', screen), name: screen.name, ...(screen.frameRate ? { frameRate: screen.frameRate } : {}), ...hash('screen') },
-    ...synced('camera'),
-    ...synced('microphone'),
-    ...synced('systemAudio'),
+    ...Object.assign({}, ...SYNCED_ROLES.map(synced)),
     ...(screen.seconds ? { durationSeconds: screen.seconds } : {}),
     ...(projectId ? { projectId } : {}),
   }, waitMs, { recovered: true })
@@ -541,13 +559,13 @@ export async function advanceRecording(ctx: StudioContext, id: string, waitMs = 
       const asset = assetOf(role)
       return asset ? { asset, offsetSeconds: claimed.input[role]!.offsetSeconds } : null
     }
-    const media: TakeMedia = { screen, camera: synced('camera'), microphone: synced('microphone'), systemAudio: synced('systemAudio') }
-    const lost = (['camera', 'microphone', 'systemAudio'] as const).filter((role) => claimed.jobs[role] && !media[role])
+    const media: TakeMedia = { screen, camera: synced('camera'), microphone: synced('microphone'), systemAudio: synced('systemAudio'), extraCameras: extraCameras(claimed.input, synced) }
+    const lost = SYNCED_ROLES.filter((role) => claimed.jobs[role] && !synced(role))
       .map((role) => ({ role, reason: refused.has(role) ? BYTES_DIFFER : String(rows.get(role)?.error || 'its import did not finish').slice(0, 300) }))
-    const note = lostNote(lost)
+    const note = lostNote(lost, claimed.input)
     const received: NonNullable<RecordingRecord['received']> = {}
     for (const role of ROLES) {
-      const asset = role === 'screen' ? screen : media[role]?.asset
+      const asset = assetOf(role)
       if (asset) received[role] = receivedOf(asset)
     }
     // Built as the person who recorded it: only while they are still a member of the workspace, not a guest.
@@ -713,6 +731,7 @@ async function buildRecording(ctx: StudioContext, record: RecordingRecord, media
   const at = new Date(record.createdAt)
   const stored = {
     screenAssetId: media.screen.id,
+    ...Object.fromEntries((media.extraCameras ?? []).map((extra) => [EXTRA_CAMERA_ROLES.find((role) => input[role]?.slot === extra.slot)!, { assetId: extra.asset.id, offsetSeconds: extra.offsetSeconds }])),
     ...(media.camera ? { camera: { assetId: media.camera.asset.id, offsetSeconds: media.camera.offsetSeconds } } : {}),
     ...(media.microphone ? { microphone: { assetId: media.microphone.asset.id, offsetSeconds: media.microphone.offsetSeconds } } : {}),
     ...(media.systemAudio ? { systemAudio: { assetId: media.systemAudio.asset.id, offsetSeconds: media.systemAudio.offsetSeconds } } : {}),
@@ -790,13 +809,13 @@ async function settleAttached(ctx: StudioContext, record: RecordingRecord): Prom
     const asset = row.status === 'completed' ? ((row.result as { asset?: EditorAsset } | null)?.asset ?? null) : null
     const same = !!asset && (!sent.sha256 || receivedOf(asset).sha256 === sent.sha256)
     const offsetSeconds = next.input[role]?.offsetSeconds ?? 0
-    const placed = same && !!next.projectId && !!next.media && (await placeAttached(ctx, next.projectId, next.media.screenAssetId, role, asset!, offsetSeconds))
+    const placed = same && !!next.projectId && !!next.media && (await placeAttached(ctx, next.projectId, next.media.screenAssetId, role, asset!, offsetSeconds, next.input))
     const { [role]: _done, ...attaching } = next.attaching ?? {}
     void _done
     const lost = (next.lost ?? []).filter((l) => l.role !== role)
     if (!placed) lost.push({ role, reason: asset && !same ? BYTES_DIFFER : asset ? 'it could not be placed into the video' : String(row.error || 'its import did not finish').slice(0, 300) })
     const media = placed ? { ...next.media!, [role]: { assetId: asset!.id, offsetSeconds } } : next.media
-    const note = lostNote(lost)
+    const note = lostNote(lost, next.input)
     const { note: _note, lost: _lost, ...rest } = next
     void _note
     void _lost
@@ -811,11 +830,13 @@ async function settleAttached(ctx: StudioContext, record: RecordingRecord): Prom
 }
 
 /** Put a track sent again into the video, under the digest guard. False when the video no longer shows the take. */
-async function placeAttached(ctx: StudioContext, videoId: string, screenAssetId: string, role: Exclude<Role, 'screen'>, asset: EditorAsset, offsetSeconds: number): Promise<boolean> {
+async function placeAttached(ctx: StudioContext, videoId: string, screenAssetId: string, role: Exclude<Role, 'screen'>, asset: EditorAsset, offsetSeconds: number, input: RecordingInput): Promise<boolean> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const opened = await openVideo(ctx, videoId).catch(() => null)
     if (!opened) return false
-    const next = attachTakeTrack(opened.project, screenAssetId, role, asset, offsetSeconds)
+    const next = isExtraCamera(role)
+      ? attachTakeTrack(opened.project, screenAssetId, 'camera', asset, offsetSeconds, input[role]?.slot ?? slotOfRole(role))
+      : attachTakeTrack(opened.project, screenAssetId, role, asset, offsetSeconds)
     if (!next) return false
     if (next === opened.project) return true
     try {
@@ -830,7 +851,7 @@ async function placeAttached(ctx: StudioContext, videoId: string, screenAssetId:
 }
 
 const AttachSchema = z.object({
-  role: z.enum(['camera', 'microphone', 'systemAudio']),
+  role: z.enum(SYNCED_ROLES),
   uploadKey: z.string().regex(/^uploads\/[0-9a-f-]{36}$/, 'Upload the file first'),
   sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 }).strict()
@@ -847,16 +868,17 @@ export async function attachTrack(ctx: StudioContext, id: string, body: unknown)
   if (record.ownerId && record.ownerId !== ctx.userId) throw notFoundError('Recording not found')
   if (record.status !== 'done') throw conflictError('The recording is not made yet. Try again in a moment.', 'NOT_DONE')
   if (record.attaching?.[input.role]) return advanceRecording(ctx, id, 0)
-  if (!record.lost?.some((l) => l.role === input.role)) throw conflictError(`The ${roleWord(input.role)} is in the video already.`, 'NOT_LOST')
+  if (!record.lost?.some((l) => l.role === input.role)) throw conflictError(`${sentence(trackWord(input.role, record.input))} is in the video already.`, 'NOT_LOST')
   // Only the person's own upload, not used yet (never another person's file in the workspace).
   if (!(await ownPendingUpload(ctx, input.uploadKey))) throw new StudioError('Upload the file first.')
   await commitBlob(ctx, input.uploadKey)
   const { queueJob, cancelJob } = await jobsModule()
-  const name = record.input[input.role]?.name ?? `${roleWord(input.role)}.${input.role === 'camera' ? 'mp4' : 'm4a'}`
+  const picture = input.role === 'camera' || isExtraCamera(input.role)
+  const name = record.input[input.role]?.name ?? `${input.role}.${picture ? 'mp4' : 'm4a'}`
   const row = await queueJob(ctx, 'import', {
     uploadKey: input.uploadKey, name, sourceCursorHidden: false,
     provenance: { recording: id, role: input.role, recorder: record.input.recorder, attached: true },
-    ...(input.role === 'camera' ? { conform: { fps: 30 } } : {}),
+    ...(picture ? { conform: { fps: 30 } } : {}),
     ...(input.sha256 ? { expectSha256: input.sha256 } : {}),
   })
   if (!(await moveRecording(ctx, record, { ...record, attaching: { ...record.attaching, [input.role]: { jobId: row.id, ...(input.sha256 ? { sha256: input.sha256 } : {}) } } }))) {
@@ -935,7 +957,7 @@ export async function switchBeatTake(ctx: StudioContext, videoId: string, beatId
   const record = await loadRecord(ctx, sessionId).catch(() => null)
   if (!record?.media) throw new StudioError("That take's recording is not in the Studio's library.")
   const stored = record.media
-  const ids = [stored.screenAssetId, stored.camera?.assetId, stored.microphone?.assetId, stored.systemAudio?.assetId].filter((value): value is string => !!value)
+  const ids = [stored.screenAssetId, ...SYNCED_ROLES.map((role) => stored[role]?.assetId)].filter((value): value is string => !!value)
   const assets = await getAssets(ctx, ids)
   const screen = assets.get(stored.screenAssetId)
   if (!screen) throw new StudioError("That take's screen recording is no longer in the media library")
@@ -943,7 +965,7 @@ export async function switchBeatTake(ctx: StudioContext, videoId: string, beatId
     const asset = entry ? assets.get(entry.assetId) : undefined
     return asset && entry ? { asset, offsetSeconds: entry.offsetSeconds } : null
   }
-  const media: TakeMedia = { screen, camera: synced(stored.camera), microphone: synced(stored.microphone), systemAudio: synced(stored.systemAudio) }
+  const media: TakeMedia = { screen, camera: synced(stored.camera), microphone: synced(stored.microphone), systemAudio: synced(stored.systemAudio), extraCameras: extraCameras(record.input, (role) => synced(stored[role])) }
   const take = buildTakeProject({ id: record.id, title: record.input.title ?? takeTitle(new Date(record.createdAt)), media, slides: await presentedSlides(ctx, record.input) })
   return placeIntoVideo(ctx, videoId, take, { kind: 'use-take', beatId }, { sessionId, at: record.createdAt, screenAssetId: screen.id })
 }

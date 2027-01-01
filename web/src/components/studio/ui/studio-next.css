@@ -550,9 +550,13 @@
 .ni-studio .rd-row{flex-wrap:wrap}.ni-studio .rd-row>.sx-main{flex:1 1 170px}
 .ni-studio .rd-detail{flex-basis:100%;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:2px 0 8px 27px}
 .ni-studio .rd-detail .st-select{width:100%}
-.ni-studio .rd-camera{display:flex;align-items:center;gap:12px;width:100%}
-.ni-studio .rd-camera-preview{width:60px;height:60px;flex:none;border-radius:50%;overflow:hidden;background:var(--sx-fill2)}
-.ni-studio .rd-camera-preview video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.ni-studio .sx-cams{list-style:none;margin:0;padding:0;display:flex;gap:8px;width:100%}
+.ni-studio .sx-cam{flex:1 1 0;min-width:0;max-width:180px;display:flex;flex-direction:column;gap:5px}
+.ni-studio .sx-campic{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:16/10;border-radius:8px;overflow:hidden;background:var(--sx-fill2);color:var(--sx-soft)}
+.ni-studio .sx-campic video{width:100%;height:100%;object-fit:cover}
+.ni-studio .sx-v>.sx-campic{width:64px;flex:none}
+.ni-studio .sx-camname{font-size:12px;line-height:16px;color:var(--sx-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ni-studio .sx-camname b{font-weight:500;color:var(--sx-ink);margin-right:3px}
+.ni-studio .rd-pics{padding:0 12px 12px 39px}
 .ni-studio .rd-lab{display:flex;align-items:center;justify-content:space-between}
 .ni-studio button.sx-shape.rd-pick{width:100%;padding:20px 16px;align-items:center}
 .ni-studio .rd-ask{display:flex;gap:6px;flex-wrap:wrap}.ni-studio .sx-note.is-ask{flex-wrap:wrap}.ni-studio .sx-note.is-ask>span{flex:1 1 220px}

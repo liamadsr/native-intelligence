@@ -79,6 +79,9 @@ pub const ERROR_EVENT: &str = "studio-recorder://error";
 pub const UPLOAD_EVENT: &str = "studio-recorder://upload";
 pub const SEGMENT_EVENT: &str = "studio-recorder://segment";
 pub const WORDS_EVENT: &str = "studio-recorder://words";
+/// Small stills of a take's cameras while several record (`{sessionId, pictures}`): for the floating control, between the
+/// app's own windows only.
+pub const PREVIEWS_EVENT: &str = "studio-recorder://previews";
 pub const LIVE_WORDS_EVENT: &str = "studio-recorder://live-words";
 /// Interim words go to the page at most this often (the latest guess wins); final words go at once.
 const LIVE_INTERIM_EVERY: Duration = Duration::from_millis(150);
@@ -315,6 +318,9 @@ fn on_event(app: &AppHandle, value: Value) {
                     "startPts": value.get("startPts"),
                 }),
             );
+        }
+        Some("previews") => {
+            let _ = app.emit(PREVIEWS_EVENT, json!({ "sessionId": value.get("sessionId"), "pictures": value.get("pictures") }));
         }
         Some("hello") => log_to_file(&format!("[studio-recorder] hello {value}")),
         _ => log_to_file(&format!("[studio-recorder] unknown event {value}")),
@@ -673,7 +679,11 @@ pub async fn studio_recorder_request_permissions(app: AppHandle, which: Vec<Stri
 #[tauri::command]
 pub async fn studio_recorder_targets(app: AppHandle) -> Result<Value, String> {
     let recorder = app.state::<StudioRecorder>();
-    recorder.call(&app, "targets", json!({}), CALL_TIMEOUT).await
+    let mut targets = recorder.call(&app, "targets", json!({}), CALL_TIMEOUT).await?;
+    // Said before a take starts: this build lists, serves and sends the extra cameras' files ([`TAKE_ROLES`]). A page
+    // never asks a build without it for more than one camera (its files could not be sent).
+    targets["extraRoles"] = json!(true);
+    Ok(targets)
 }
 
 /// Start a take and show the floating recording control for it. Answers the
@@ -736,6 +746,8 @@ pub async fn studio_recorder_start(app: AppHandle, options: StudioRecorderStartO
     started["transcription"] = json!(if stt.is_some() { "local" } else { "none" });
     // This build sends `studio-recorder://live-words` while the take records (older builds leave the field out).
     started["liveWords"] = json!(stt.is_some());
+    // This build lists, serves and sends `camera-1` to `camera-3` like any other file (older builds leave the field out).
+    started["extraRoles"] = json!(true);
     if let Some(map) = started.as_object_mut() {
         // Internal: the page never needs the raw paths of these.
         map.remove("transcriptionPcm");
@@ -1368,11 +1380,18 @@ impl Leases {
     }
 }
 
+/// Every role a take's files have, in the order they are listed: `camera` is camera A, `camera-1` to `camera-3` the
+/// extra ones, in the order the start was given them (Recorder.swift).
+const TAKE_ROLES: [&str; 7] = ["screen", "camera", "camera-1", "camera-2", "camera-3", "microphone", "system-audio"];
+
 /// A take's file for a role: the sidecar's own names (Recorder.swift); none for any other role.
 fn role_file(role: &str) -> Option<&'static str> {
     match role {
         "screen" => Some("screen.mp4"),
         "camera" => Some("camera.mp4"),
+        "camera-1" => Some("camera-1.mp4"),
+        "camera-2" => Some("camera-2.mp4"),
+        "camera-3" => Some("camera-3.mp4"),
         "microphone" => Some("microphone.m4a"),
         "system-audio" => Some("system-audio.m4a"),
         _ => None,
@@ -1659,7 +1678,7 @@ pub async fn studio_recorder_unfinished_takes(app: AppHandle, holder: Option<Str
 /// Whether a take folder holds a recording: any of its files with bytes in it. The sweep keeps by age exactly these
 /// ([`sweep`]), and [`unfinished_in`] lists every one of them.
 pub fn holds_recording(dir: &Path) -> bool {
-    ["screen", "camera", "microphone", "system-audio"].iter().filter_map(|role| role_file(role)).any(|name| std::fs::metadata(dir.join(name)).is_ok_and(|m| m.len() > 0))
+    TAKE_ROLES.iter().filter_map(|role| role_file(role)).any(|name| std::fs::metadata(dir.join(name)).is_ok_and(|m| m.len() > 0))
 }
 
 /// Whether a take folder's screen recording can make a video: its file with a whole segment indexed.
@@ -1669,7 +1688,7 @@ pub fn screen_usable(dir: &Path) -> bool {
 
 /// A take's files by size alone (`{role, bytes}`): the indexed end of each, or the file's length when it has no index.
 fn sizes_of(dir: &Path) -> Vec<Value> {
-    ["screen", "camera", "microphone", "system-audio"].iter().filter_map(|role| {
+    TAKE_ROLES.iter().filter_map(|role| {
         let (file, segments) = segments_of(dir, role).ok()?;
         let bytes = if segments.is_empty() { std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0) } else { indexed_end(&segments) };
         (bytes > 0).then(|| json!({ "role": role, "bytes": bytes }))
@@ -1702,7 +1721,7 @@ pub fn unfinished_in(base: &Path, busy: &std::collections::HashSet<String>, sign
         let take = std::fs::read_to_string(dir.join("take.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
         let state = take.as_ref().and_then(|v| v.get("state").and_then(Value::as_str)).unwrap_or("recording").to_string();
         let mut tracks = Vec::new();
-        for role in ["screen", "camera", "microphone", "system-audio"] {
+        for role in TAKE_ROLES {
             let Ok((file, segments)) = segments_of(&dir, role) else { continue };
             if !file.exists() || segments.is_empty() {
                 continue;
@@ -1865,7 +1884,7 @@ pub fn take_range(header: &str, len: u64) -> Option<(u64, u64)> {
 /// What the scheme answers a request for `path` (`/<key>/<session>/<role>`) of a take under `base` (the takes folder).
 /// Only with this run's `key` (any other, or none, is not found); never for a page that says it is someone else's (an
 /// `Origin` header that is not one of the app's own, `null` included, is refused); only GET, HEAD and a CORS
-/// preflight; only one of the four role files ([`role_file`]) of a UUID-named take folder that is truly directly under
+/// preflight; only one of the role files ([`role_file`]) of a UUID-named take folder that is truly directly under
 /// `base` (a folder or file that is a link is refused) and belongs to the account signed in now (or to nobody known
 /// yet). The page names no path: a key, a session id and a role. Bytes in ranges; a HEAD answers the length.
 #[allow(clippy::too_many_arguments)]
@@ -2029,7 +2048,7 @@ pub async fn studio_recorder_take_media(app: AppHandle, session_id: String) -> R
         .unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || {
         let mut tracks = Vec::new();
-        for role in ["screen", "camera", "microphone", "system-audio"] {
+        for role in TAKE_ROLES {
             let file = dir.join(role_file(role).unwrap_or_default());
             let Ok(meta) = std::fs::symlink_metadata(&file) else { continue };
             if !meta.file_type().is_file() || meta.len() == 0 {
@@ -2945,6 +2964,28 @@ mod tests {
         std::fs::create_dir_all(&fresh).unwrap();
         assert_eq!(sweep(base.path(), KEEP_TAKES_FOR, SystemTime::now()), 0);
         assert!(fresh.exists());
+    }
+
+    #[test]
+    fn a_takes_extra_cameras_are_files_of_it_like_any_other() {
+        let base = tempfile::tempdir().unwrap();
+        let dir = take_dir(base.path(), SESSION, Some("user-1"), None);
+        for n in 1..=3 {
+            std::fs::write(dir.join(format!("camera-{n}.mp4")), vec![1u8; 1600]).unwrap();
+            std::fs::write(dir.join(format!("camera-{n}.mp4.segments")), "init 0 600\nmedia 600 1000 2.000000\n").unwrap();
+        }
+        // Listed with the take after the app closed, so they are sent with it.
+        let rows = unfinished_in(base.path(), &std::collections::HashSet::new(), Some("user-1"));
+        let roles: Vec<&str> = rows[0]["tracks"].as_array().unwrap().iter().map(|t| t["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["screen", "camera-1", "camera-2", "camera-3"]);
+        // Only the three the Studio has a letter for, and never a path.
+        assert!(role_file("camera-4").is_none() && role_file("camera-0").is_none() && role_file("camera-../x").is_none());
+        // A folder holding nothing but one of them is still a recording: never swept unseen.
+        let alone = base.path().join("6f6f6f6f-1111-4222-8333-444444444444");
+        std::fs::create_dir_all(&alone).unwrap();
+        std::fs::write(alone.join("camera-2.mp4"), b"recorded").unwrap();
+        assert!(holds_recording(&alone));
+        assert_eq!(sizes_of(&alone), vec![json!({ "role": "camera-2", "bytes": 8 })]);
     }
 
     #[test]

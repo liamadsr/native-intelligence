@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import CoreMedia
 import CoreVideo
@@ -471,5 +472,19 @@ final class WriterTests: XCTestCase {
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    }
+
+    // MARK: the floating control's stills
+
+    func testACameraStillIsASmallJpegOfTheLatestPicture() throws {
+        let still = CameraStill()
+        XCTAssertNil(still.take(), "nothing seen yet")
+        still.offer(bgra(1920, 1080, 3))
+        let data = try XCTUnwrap(still.take().flatMap { Data(base64Encoded: $0) })
+        let image = try XCTUnwrap(NSBitmapImageRep(data: data))
+        XCTAssertEqual(image.pixelsWide, 320)
+        XCTAssertEqual(image.pixelsHigh, 180)
+        XCTAssertLessThan(data.count, 40_000)
+        XCTAssertNil(still.take(), "a camera that stopped sending has no new picture")
     }
 }

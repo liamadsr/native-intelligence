@@ -1,6 +1,7 @@
 // Small pure helpers both recorders lean on: which container a browser records into, the file name it gets, how far
 // apart the sources of one take started, and how loud the microphone is.
-import type { TakeRole } from './types'
+import { cameraName, isExtraCamera, slotOfRole, type ExtraCameraSlot } from '@/lib/studio/take-cameras'
+import type { ExtraCamera, TakeOptions, TakeRole } from './types'
 
 /** Video containers in order of preference: MP4/H.264 where the browser records it, else WebM. */
 export const VIDEO_TYPES = [
@@ -53,17 +54,25 @@ export function extensionFor(type: string): string {
   return 'webm'
 }
 
-const ROLE_NAMES: Record<TakeRole, string> = {
-  screen: 'Screen recording',
-  camera: 'Camera',
-  microphone: 'Microphone',
-  'system-audio': 'System audio',
+/** What each track is called while it is recorded and saved. */
+const TRACK_NAMES = { screen: 'Screen', camera: 'Camera', microphone: 'Microphone', 'system-audio': 'System sound' } as const
+export const trackLabel = (role: TakeRole, slot?: ExtraCameraSlot): string => (isExtraCamera(role) ? cameraName(slot ?? slotOfRole(role)) : TRACK_NAMES[role])
+
+const ROLE_NAMES = { screen: 'Screen recording', camera: 'Camera', microphone: 'Microphone', 'system-audio': 'System audio' } as const
+
+/** The extra camera recorded as `role`: the extras are numbered in the order they are recorded. */
+export const extraOf = (extras: readonly ExtraCamera[] | undefined, role: unknown): ExtraCamera | undefined => (isExtraCamera(role) ? extras?.[Number(role.slice(-1)) - 1] : undefined)
+/** What a camera's file says of its camera: the letter of an extra one, and the device's name when it is known. */
+export function cameraOf(options: Pick<TakeOptions, 'camera' | 'extraCameras'> | null | undefined, role: TakeRole): { slot?: ExtraCameraSlot; device?: string } {
+  const extra = extraOf(options?.extraCameras, role)
+  const device = role === 'camera' ? options?.camera?.name : extra?.name
+  return { ...(isExtraCamera(role) ? { slot: extra?.slot ?? slotOfRole(role) } : {}), ...(device ? { device } : {}) }
 }
 
 /** The library name of one file of a take: "Screen recording 12 Nov, 09:41.webm". */
-export function takeFileName(role: TakeRole, extension: string, at: Date): string {
+export function takeFileName(role: TakeRole, extension: string, at: Date, slot?: ExtraCameraSlot): string {
   const when = at.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-  return `${ROLE_NAMES[role]} ${when}.${extension}`.replace(/[\\/:*?"<>|]+/g, '.').slice(0, 240)
+  return `${isExtraCamera(role) ? trackLabel(role, slot) : ROLE_NAMES[role]} ${when}.${extension}`.replace(/[\\/:*?"<>|]+/g, '.').slice(0, 240)
 }
 
 /**

@@ -9,6 +9,8 @@
 import type { EditorProject } from '@/lib/studio/engine/contracts'
 import { request } from '../ui/client'
 import { STUDIO_API } from '../studio-env'
+import { EXTRA_CAMERA_ROLES, slotOfRole } from '@/lib/studio/take-cameras'
+import { trackLabel } from './media'
 import type { FinishedTake, Recorder, TakeFile, TakeRole } from './types'
 import { checkWorkspace } from './workspace-pin'
 
@@ -37,12 +39,12 @@ export type RecordingAnswer = { recording: RecordingView; project?: EditorProjec
  * One file's upload, for the "Finishing…" list. `live`: it went up while it recorded, so only its last seconds are
  * left (its fraction starts near 1). `bytes`: the file's size.
  */
-export type UploadProgress = { role: TakeRole; label: string; fraction: number; done: boolean; bytes: number; live: boolean }
+export type UploadProgress = { role: TakeRole; label: string; fraction: number; done: boolean; bytes: number; live: boolean;
+  /** A camera's device, by name. */
+  device?: string }
 
-const LABELS: Record<TakeRole, string> = { screen: 'Screen', camera: 'Camera', microphone: 'Microphone', 'system-audio': 'System sound' }
-
-/** Upload order: the voice first (small, and what the transcript needs), the screen, then the camera. */
-const ORDER: TakeRole[] = ['microphone', 'screen', 'system-audio', 'camera']
+/** Upload order: the voice first (small, and what the transcript needs), the screen, then the cameras. */
+const ORDER: TakeRole[] = ['microphone', 'screen', 'system-audio', 'camera', ...EXTRA_CAMERA_ROLES]
 
 /** The files of a take in upload order, empty ones left out. */
 export function uploadOrder(files: TakeFile[]): TakeFile[] {
@@ -68,6 +70,7 @@ export function recordingRequest(take: FinishedTake, keys: Partial<Record<TakeRo
     return f && key ? { uploadKey: key, name: f.name, offsetSeconds: Math.round(f.offsetSeconds * 1000) / 1000, ...pieces(f) } : undefined
   }
   const camera = synced('camera')
+  const extras = Object.fromEntries(EXTRA_CAMERA_ROLES.flatMap((role) => { const extra = synced(role); return extra ? [[role, { ...extra, slot: file(role)!.slot ?? slotOfRole(role) }]] : [] }))
   const microphone = synced('microphone')
   const systemAudio = synced('system-audio')
   return {
@@ -75,6 +78,7 @@ export function recordingRequest(take: FinishedTake, keys: Partial<Record<TakeRo
     recorder: take.kind,
     screen: { uploadKey: keys.screen, name: screen.name, ...pieces(screen) },
     ...(camera ? { camera } : {}),
+    ...extras,
     ...(microphone ? { microphone } : {}),
     ...(systemAudio ? { systemAudio } : {}),
     ...(take.trace ? { trace: take.trace } : {}),
@@ -94,7 +98,7 @@ export function recordingRequest(take: FinishedTake, keys: Partial<Record<TakeRo
 export async function uploadTake(recorder: Recorder, take: FinishedTake, onProgress: (files: UploadProgress[]) => void): Promise<Partial<Record<TakeRole, string>>> {
   checkWorkspace()
   const files = uploadOrder(take.files)
-  const state: UploadProgress[] = files.map((file) => ({ role: file.role, label: LABELS[file.role], fraction: 0, done: false, bytes: file.bytes, live: !!file.uploadKey }))
+  const state: UploadProgress[] = files.map((file) => ({ role: file.role, label: trackLabel(file.role, file.slot), ...(file.device ? { device: file.device } : {}), fraction: 0, done: false, bytes: file.bytes, live: !!file.uploadKey }))
   const report = () => onProgress(state.map((item) => ({ ...item })))
   report()
   const keys: Partial<Record<TakeRole, string>> = {}

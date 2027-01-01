@@ -7,11 +7,14 @@
 // Each track goes to the Studio while it records, in pieces of a few seconds (`live.ts`): a crash or a closed window
 // loses only the last seconds (the rest is offered back when the person returns), and Stop has only the last piece
 // to send. Where the Studio cannot take a recording while it is made, the take is kept here and uploaded after Stop.
+import type { CameraSlot } from '@/lib/studio/engine/storyboard'
+import { matchDevice } from './inputs'
 import { uploadFile } from '../ui/client'
 import { mediaErrorSentence, plainError } from './errors'
 import { LiveTake, fetchApi, type LiveApi, type LiveTrack } from './live'
-import { AUDIO_TYPES, VIDEO_TYPES, extensionFor, levelFrom, pickType, sourceOffsets, takeFileName, withAudio } from './media'
-import type { DeviceOption, FinishedTake, Recorder, RecorderHandlers, SharedSurface, TakeFile, TakeOptions, TakeRole } from './types'
+import { cameraName, EXTRA_CAMERA_ROLES } from '@/lib/studio/take-cameras'
+import { AUDIO_TYPES, VIDEO_TYPES, cameraOf, extensionFor, levelFrom, pickType, sourceOffsets, takeFileName, withAudio } from './media'
+import type { DeviceOption, ExtraCamera, FinishedTake, Recorder, RecorderHandlers, SharedSurface, TakeFile, TakeOptions, TakeRole } from './types'
 
 /** One running MediaRecorder. Its bytes are in the live take's track of the same role. */
 type Track = {
@@ -84,6 +87,16 @@ export async function openCameraPreview(deviceId: string | null): Promise<MediaS
   }
 }
 
+/** The same, by the name the camera was chosen under when this page knows it by another id (the Mac app's ids are its own). */
+export async function openNamedCamera(deviceId: string | null, name: string): Promise<MediaStream> {
+  if (!deviceId) return openCameraPreview(null)
+  let found = matchDevice((await listBrowserDevices()).cameras, { deviceId, name })
+  // Names show only once a camera has been allowed on this page.
+  if (!found && !(await unlockDeviceLabels(true, false))) found = matchDevice((await listBrowserDevices()).cameras, { deviceId, name })
+  if (!found) throw new Error(`${name} isn’t connected.`)
+  return openCameraPreview(found.id)
+}
+
 function cameraConstraints(deviceId: string | null): MediaTrackConstraints {
   return { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }
 }
@@ -120,6 +133,10 @@ export class BrowserRecorder implements Recorder {
   private shareListeners = new Set<(share: SharedSurface | null) => void>()
   private options: TakeOptions | null = null
   private camera: MediaStream | null = null
+  /** Cameras B to D that opened, in order: recorded as `camera-1`, `camera-2`… */
+  private extras: { camera: ExtraCamera; stream: MediaStream }[] = []
+  /** The ones that did not (said with the take). */
+  private leftOut: ExtraCamera[] = []
   private microphone: MediaStream | null = null
   private tracks: Track[] = []
   private handlers: RecorderHandlers | null = null
@@ -133,6 +150,11 @@ export class BrowserRecorder implements Recorder {
   private stopped = new Map<string, LiveTake>()
 
   constructor(private readonly api: LiveApi = fetchApi) {}
+
+  /** The cameras' own pictures, by letter, while the take has them open (the countdown shows these). */
+  cameraStreams(): { slot: CameraSlot; stream: MediaStream }[] {
+    return [...(this.camera ? [{ slot: 'A' as const, stream: this.camera }] : []), ...this.extras.map((extra) => ({ slot: extra.camera.slot, stream: extra.stream }))]
+  }
 
   /** What is being shared, if anything. */
   /**
@@ -250,6 +272,15 @@ export class BrowserRecorder implements Recorder {
       this.closeDevices()
       throw new Error(mediaErrorSentence(error, 'camera') ?? 'The camera could not start.')
     }
+    // An extra camera that is not there never costs the person the take: it is left out, and the take says so.
+    for (const camera of (options.extraCameras ?? []).slice(0, EXTRA_CAMERA_ROLES.length)) {
+      try {
+        this.extras.push({ camera, stream: await navigator.mediaDevices.getUserMedia({ video: cameraConstraints(camera.deviceId), audio: false }) })
+      } catch {
+        this.leftOut.push(camera)
+      }
+    }
+    this.options = { ...options, extraCameras: this.extras.map((extra) => extra.camera) }
   }
 
   async start(handlers: RecorderHandlers): Promise<void> {
@@ -274,10 +305,12 @@ export class BrowserRecorder implements Recorder {
         ...KEYFRAMES,
         ...(screenSound.length ? { audioBitsPerSecond: 160_000 } : {}),
       }, width, height))
-      const cameraVideo = this.camera?.getVideoTracks()[0]
-      if (cameraVideo) {
+      const cameras: [TakeRole, MediaStream | null][] = [['camera', this.camera], ...this.extras.map((extra, index): [TakeRole, MediaStream] => [EXTRA_CAMERA_ROLES[index]!, extra.stream])]
+      for (const [role, stream] of cameras) {
+        const cameraVideo = stream?.getVideoTracks()[0]
+        if (!cameraVideo) continue
         const cam = cameraVideo.getSettings()
-        this.tracks.push(this.track('camera', new MediaStream([cameraVideo]), videoType, {
+        this.tracks.push(this.track(role, new MediaStream([cameraVideo]), videoType, {
           videoBitsPerSecond: videoBitrate(cam.width ?? 1280, cam.height ?? 720, cam.frameRate ?? 30),
           ...KEYFRAMES,
         }, cam.width, cam.height))
@@ -298,6 +331,7 @@ export class BrowserRecorder implements Recorder {
       now: () => performance.now(),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       offset: (role) => offsetOf(tracks, role),
+      slot: (role) => cameraOf(options, role).slot,
       // The Studio refused the rest (no space left, the take finished elsewhere): what reached it is kept, and the take stops.
       onFailed: (message) => {
         if (!this.ending) this.handlers?.onEnded({ kind: 'error', message: `The recording stopped: ${message.replace(/\.$/, '')}. What was saved before that is kept.` })
@@ -311,7 +345,7 @@ export class BrowserRecorder implements Recorder {
     this.ticker = setInterval(() => this.tick(), 250)
     // The take is made on the Studio once the recorders say what they record into (their file names); pieces wait here meanwhile.
     const createdAt = this.createdAt
-    void started(tracks).then(() => live.open('browser', Object.fromEntries(tracks.map((track) => [track.role, takeFileName(track.role, extensionFor(track.type), createdAt)])), Object.fromEntries(tracks.map((track) => [track.role, track.frameRate]))))
+    void started(tracks).then(() => live.open('browser', Object.fromEntries(tracks.map((track) => [track.role, takeFileName(track.role, extensionFor(track.type), createdAt, cameraOf(options, track.role).slot)])), Object.fromEntries(tracks.map((track) => [track.role, track.frameRate]))))
   }
 
   /** One MediaRecorder for one source, noting when it really started. */
@@ -385,6 +419,8 @@ export class BrowserRecorder implements Recorder {
     await new Promise((resolve) => setTimeout(resolve, 0))
     const tracks = this.tracks
     const live = this.live!
+    const options = this.options
+    const leftOut = this.leftOut
     this.tracks = []
     this.live = null
     this.releaseAll()
@@ -406,7 +442,8 @@ export class BrowserRecorder implements Recorder {
       const kept = pieces.state === 'local' ? pieces.localBlob(type) : null
       files.push({
         role: track.role,
-        name: takeFileName(track.role, extensionFor(track.type), this.createdAt),
+        ...cameraOf(options, track.role),
+        name: takeFileName(track.role, extensionFor(track.type), this.createdAt, cameraOf(options, track.role).slot),
         contentType: type,
         bytes: kept?.size ?? pieces.recordedBytes,
         offsetSeconds: offsets[track.role] ?? 0,
@@ -428,6 +465,7 @@ export class BrowserRecorder implements Recorder {
       sourceCursorHidden: false,
       transcript: null,
       durationSeconds: screenFile.durationSeconds ?? 0,
+      ...(leftOut.length ? { note: leftOut.map((camera) => `${cameraName(camera.slot)} could not be opened, so it was left out.`).join(' ') } : {}),
       ...(onServer && live.id ? { liveTakeId: live.id } : {}),
     }
   }
@@ -507,6 +545,9 @@ export class BrowserRecorder implements Recorder {
 
   private closeDevices() {
     stopAll(this.camera)
+    for (const extra of this.extras) stopAll(extra.stream)
+    this.extras = []
+    this.leftOut = []
     stopAll(this.microphone)
     this.camera = null
     this.microphone = null

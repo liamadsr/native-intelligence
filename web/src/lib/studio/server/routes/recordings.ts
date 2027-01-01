@@ -16,7 +16,7 @@
 //   POST   /recordings/:id/tracks         {role, uploadKey, sha256?} a track the recording lost, sent again -> {recording}
 //   POST   /recordings/:id/words          {words} the words the Mac heard, arriving after the take -> {recording}
 //   DELETE /live-takes/:id                throw a take away
-import { bindWholeUpload, discardLiveTake, livePiece, liveTakeState, savedTakes, startLiveTake } from '../live-takes'
+import { LIVE_ROLES, bindWholeUpload, discardLiveTake, livePiece, liveTakeState, savedTakes, startLiveTake } from '../live-takes'
 import { addRecordingWords, advanceRecording, attachTrack, listRecordings, recoverTake, startRecording, switchBeatTake } from '../recordings'
 import { isUuid } from '../context'
 import { route, type StudioRoute } from '../router'
@@ -42,7 +42,7 @@ export const recordingRoutes: StudioRoute[] = [
     const asked = ((await body().catch(() => ({}))) ?? {}) as { projectId?: unknown; sha256?: unknown }
     const projectId = typeof asked.projectId === 'string' && isUuid(asked.projectId) ? asked.projectId : undefined
     const sha256 = Object.fromEntries(Object.entries(asked.sha256 && typeof asked.sha256 === 'object' ? asked.sha256 : {})
-      .filter(([role, value]) => ['screen', 'camera', 'microphone', 'systemAudio'].includes(role) && typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)))
+      .filter(([role, value]) => (LIVE_ROLES as readonly string[]).includes(role) && typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)))
     return recoverTake(ctx, params.id!, waits(url) ? 100_000 : 0, Date.now(), projectId, sha256)
   }),
   route('POST', 'live-takes/:id/whole', async ({ ctx, params, body }) => bindWholeUpload(ctx, params.id!, await body())),

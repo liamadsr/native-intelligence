@@ -11,7 +11,10 @@
 import { STUDIO_API } from '../studio-env'
 import { recordingRequest } from './finish'
 import { withWords, type DraftStore, type FilingState, type ProvisionalRecord } from './provisional'
-import type { FinishedTake, TakeRole, TakeWord, UploadPart } from './types'
+import { serverRole } from './live'
+import { trackLabel } from './media'
+import { isExtraCamera } from '@/lib/studio/take-cameras'
+import { TAKE_ROLES, type FinishedTake, type TakeRole, type TakeWord, type UploadPart } from './types'
 import type { RecordingAnswer, RecordingView } from '@/lib/studio/server/recordings'
 
 export type FilingApi = { get<T>(url: string): Promise<T>; post<T>(url: string, body?: unknown): Promise<T> }
@@ -24,10 +27,10 @@ export type FilingNative = {
 }
 export type LocalTrack = { role: TakeRole; sha256: string; bytes: number }
 
-const ROLES: TakeRole[] = ['screen', 'camera', 'microphone', 'system-audio']
-const studioRole = (role: TakeRole) => (role === 'system-audio' ? 'systemAudio' : role) as 'screen' | 'camera' | 'microphone' | 'systemAudio'
+const ROLES = TAKE_ROLES
+const studioRole = serverRole
 const fromStudio = (role: string): TakeRole | null => (role === 'systemAudio' ? 'system-audio' : ROLES.includes(role as TakeRole) ? (role as TakeRole) : null)
-const word = (role: TakeRole) => (role === 'system-audio' ? 'computer sound' : role === 'screen' ? 'screen recording' : role)
+const word = (role: TakeRole) => (role === 'system-audio' ? 'computer sound' : role === 'screen' ? 'screen recording' : isExtraCamera(role) ? trackLabel(role) : role)
 const recordingUrl = (id: string) => `${STUDIO_API}/recordings/${encodeURIComponent(id)}`
 
 /** The take's files on this computer: their hashes and sizes (null when the app cannot say). */

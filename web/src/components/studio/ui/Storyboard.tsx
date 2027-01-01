@@ -9,8 +9,9 @@ import type { EditorProject } from '@/lib/studio/engine/contracts';
 import { applyOps } from '@/lib/studio/engine/ops';
 import { beatEnd, cameraSlots, isPlaceholder, needsRecording, pictureSources, reorderBeats, sortBeats, StoryboardSchema, wordBudget, type Beat, type BeatSource, type Storyboard, type TrackInputs } from '@/lib/studio/engine/storyboard';
 import { request } from './client';
-import { rememberCameras } from './RecordDialog';
-import { listBrowserDevices, openRecorder, unlockDeviceLabels, type DesktopApp, type DeviceOption } from '../record';
+import { rememberCamera } from './RecordDialog';
+import { InputsForm, INPUTS_LINE, type InputLists as Lists } from './InputsForm';
+import { listBrowserDevices, openRecorder, unlockDeviceLabels } from '../record';
 import { nativeRecorderAvailable } from '../record/desktop';
 
 // The Storyboard track: the film's beats in order, on the timeline. Placeholders (beats still waiting for their take)
@@ -113,7 +114,7 @@ export function useBrowserChoosesScreen(): boolean {
 }
 
 /** What Inputs lists: the Record dialog's own source (record/). `apps` null: no screen app to choose (a plain browser's picker chooses at record time). */
-type InputLists = { cameras: DeviceOption[]; microphones: DeviceOption[]; apps: DesktopApp[] | null; refused?: string };
+type InputLists = Lists & { refused?: string };
 /** Ask the recorder this page records with: the Mac app's cameras, microphones and apps, else the browser's devices (`unlock`: ask for them first, so their names show). */
 async function inputLists(unlock: boolean): Promise<InputLists> {
   const opened = await openRecorder();
@@ -125,7 +126,7 @@ async function inputLists(unlock: boolean): Promise<InputLists> {
   } finally { if (opened.kind !== 'unavailable') opened.recorder.dispose(); }
 }
 
-/** Which real device feeds each track; remembered with the project. */
+/** Which real device feeds each track; remembered with the project (the Record window uses and changes the same ones). */
 export function InputsPanel({ project, change, close }: { project: EditorProject; change: (fn: (p: EditorProject) => EditorProject) => void; close: () => void }) {
   const [lists, setLists] = useState<InputLists | null>(null), [error, setError] = useState(''), alive = useRef(true);
   const load = useCallback((unlock: boolean) => { void inputLists(unlock).then(found => { if (!alive.current) return; setLists(found); setError(found.refused ?? ''); }).catch(cause => { if (alive.current) setError(String(cause instanceof Error ? cause.message : cause)); }); }, []);
@@ -134,26 +135,14 @@ export function InputsPanel({ project, change, close }: { project: EditorProject
   useEffect(() => { const media = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices; if (!media?.addEventListener) return; const changed = () => load(false); media.addEventListener('devicechange', changed); return () => media.removeEventListener('devicechange', changed); }, [load]);
   const inputs: TrackInputs = board(project).inputs ?? {};
   const set = (patch: Partial<TrackInputs>) => { change(p => setBoard(p, { ...board(p), inputs: { ...(board(p).inputs ?? {}), ...patch } }));
-    // Keep the Record dialog on the same cameras.
-    if (patch.cameras !== undefined) rememberCameras(patch.cameras.A?.deviceId ?? null, (['B', 'C', 'D'] as const).flatMap(k => patch.cameras![k] ? [patch.cameras![k]!.deviceId] : [])); };
-  const cams = (lists?.cameras ?? []).filter(c => !/Desk View/i.test(c.name)), apps = lists?.apps ? [...new Map(lists.apps.filter(a => a.windows.length).map(a => [a.bundleId, a])).values()] : null;
-  const row = (label: string, note: string, control: React.ReactNode) => <div className="sx-f"><span>{label}{note ? <small className="sx-s">{note}</small> : null}</span><span className="sx-v">{control}</span></div>;
-  const camera = (slot: typeof cameraSlots[number]) => { const value = inputs.cameras?.[slot]?.deviceId ?? '';
-    return <React.Fragment key={slot}>{row(`Camera ${slot}`, slot === 'A' ? 'the main one' : '', <StudioSelect size="normal" aria-label={`Camera ${slot}`} value={value} onChange={v => { const device = cams.find(c => c.id === v), cameras = { ...(inputs.cameras ?? {}) }; if (device) cameras[slot] = { deviceId: device.id, name: device.name }; else delete cameras[slot]; set({ cameras }); }}>
-      <option value="">Not used</option>{value && !cams.some(c => c.id === value) ? <option value={value}>{`${inputs.cameras?.[slot]?.name}, not connected`}</option> : null}
-      {cams.map(c => <option key={c.id} value={c.id} disabled={Object.entries(inputs.cameras ?? {}).some(([s, d]) => s !== slot && d?.deviceId === c.id)}>{c.name}</option>)}</StudioSelect>)}</React.Fragment>; };
-  return <Modal title="Cameras and mic" description="Which device feeds each picture. Kept with this video." close={close} className="sx-dialog"><div className="sx-form">
+    // Cameras chosen here are on in the Record window.
+    if ('cameras' in patch) rememberCamera(!patch.cameras || Object.keys(patch.cameras).length > 0); };
+  // Live pictures once the camera has been allowed (looking never asks for it).
+  const named = !!lists?.cameras.length && !lists.cameras.every(c => /^Camera \d+$/.test(c.name));
+  return <Modal title="Cameras and mic" description={`${INPUTS_LINE} Kept with this video.`} close={close} className="sx-dialog">
     {error ? <p className="sx-s is-red" role="alert">{error}</p> : null}
-    {camera('A')}
-    {row('Screen', '', apps ? <StudioSelect size="normal" aria-label="Screen" value={inputs.screen?.bundleId ?? ''} onChange={v => { const app = apps.find(a => a.bundleId === v); set({ screen: app ? { bundleId: app.bundleId, appName: app.appName } : undefined }); }}>
-      <option value="">Pick an app to record</option>{inputs.screen?.bundleId && !apps.some(a => a.bundleId === inputs.screen!.bundleId) ? <option value={inputs.screen.bundleId}>{`${inputs.screen.appName}, not open`}</option> : null}
-      {apps.map(a => <option key={a.bundleId} value={a.bundleId}>{a.appName}</option>)}</StudioSelect> : <span className="sx-s">{lists ? 'Your browser asks when you record' : 'Looking…'}</span>)}
-    {row('Microphone', '', <StudioSelect size="normal" aria-label="Microphone" value={inputs.microphone?.deviceId ?? ''} onChange={v => { const mic = lists?.microphones.find(m => m.id === v); set({ microphone: mic ? { deviceId: mic.id, name: mic.name } : undefined }); }}>
-      <option value="">The computer’s own choice</option>{inputs.microphone?.deviceId && lists && !lists.microphones.some(m => m.id === inputs.microphone!.deviceId) ? <option value={inputs.microphone.deviceId}>{`${inputs.microphone.name}, not connected`}</option> : null}
-      {(lists?.microphones ?? []).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</StudioSelect>)}
-    {(['B', 'C', 'D'] as const).map(camera)}
-    {row('Countdown', '', <div className="sx-seg" role="group" aria-label="Countdown">{[0, 3, 5].map(n => <button type="button" key={n} aria-pressed={(inputs.countdown ?? 3) === n} onClick={() => set({ countdown: n })}>{n ? `${n} s` : 'None'}</button>)}</div>)}
-    </div><div className="modal-actions"><button type="button" className="sx-b is-quiet" onClick={() => load(!apps)}><Icon name="refresh" />Look again</button><button type="button" className="sx-b is-main" data-autofocus="" onClick={close}>Done</button></div></Modal>;
+    <InputsForm inputs={inputs} set={set} lists={lists} pictures={named} />
+    <div className="modal-actions"><button type="button" className="sx-b is-quiet" onClick={() => load(!lists?.apps)}><Icon name="refresh" />Look again</button><button type="button" className="sx-b is-main" data-autofocus="" onClick={close}>Done</button></div></Modal>;
 }
 
 /** The plan before each pass of the agent; going back brings that plan and never moves recorded footage. */

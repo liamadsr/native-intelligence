@@ -1,6 +1,8 @@
 // Takes kept on this computer that are not settled: shown to the person where saved takes are listed (the Record
 // dialog), each with its size, what is wrong in plain words, Try again and Discard. The app never removes such a take
 // by its age (studio_recorder.rs sweep): it stays until it is filed (and the Studio holds every byte) or discarded.
+import { isExtraCamera } from '@/lib/studio/take-cameras'
+import { trackLabel } from './media'
 import { wordsOwed, type Settled } from './filing'
 import { CHANGED_ELSEWHERE, OWED_CHANGED, OWED_UNKNOWN, type ProvisionalRecord } from './provisional'
 
@@ -61,7 +63,7 @@ export function listedTakes(raw: unknown): ListedTake[] {
   })
 }
 
-const roleWord = (role: string) => (role === 'system-audio' ? 'computer sound' : role)
+const roleWord = (role: string) => (role === 'system-audio' ? 'computer sound' : isExtraCamera(role) ? trackLabel(role) : role)
 const andList = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0] ?? '')
 
 /**

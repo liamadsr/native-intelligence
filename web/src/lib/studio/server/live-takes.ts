@@ -34,6 +34,7 @@
 // studio_workspace_bytes already counts. Pieces live where a blob's parts do: `<workspace>/live/<take>/<role>/<n>`.
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { EXTRA_CAMERA_ROLES, EXTRA_CAMERA_SLOTS, isExtraCamera, slotOfRole, type ExtraCameraSlot } from '../take-cameras'
 import { blobObject, type BlobRead, type LivePieces } from './job-contract'
 import { ownPendingUpload, PENDING, READ_LINK_SECONDS, storageOf, workspaceByteLimit, workspaceBytes, type PendingWrite } from './blobs'
 import { isUuid, must, type StudioContext } from './context'
@@ -42,11 +43,12 @@ import { allowedType, typeForName } from './media-types'
 import { deleteRecord, getRecord, getRecords, putRecord } from './records'
 import { removeAll } from './storage'
 
-export const LIVE_ROLES = ['screen', 'camera', 'microphone', 'systemAudio'] as const
+/** `camera` is camera A; `camera-1` to `camera-3` the others, each with its letter (take-cameras.ts). */
+export const LIVE_ROLES = ['screen', 'camera', ...EXTRA_CAMERA_ROLES, 'microphone', 'systemAudio'] as const
 export type LiveRole = (typeof LIVE_ROLES)[number]
 
 /** A live track's key: `live/<take id>/<role>`. */
-export const LIVE_KEY = /^live\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(screen|camera|microphone|systemAudio)$/
+export const LIVE_KEY = /^live\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(screen|camera|camera-[1-3]|microphone|systemAudio)$/
 export const liveKey = (takeId: string, role: LiveRole) => `live/${takeId}/${role}`
 export const isLiveKey = (key: unknown): key is string => typeof key === 'string' && LIVE_KEY.test(key)
 export function parseLiveKey(key: string): { takeId: string; role: LiveRole } | null {
@@ -108,7 +110,7 @@ export type TakeRecord = {
   status: 'recording' | 'finished' | 'dropped'
   /** When it was dropped. */
   droppedAt?: string
-  tracks: Partial<Record<LiveRole, { name: string; frameRate?: number }>>
+  tracks: Partial<Record<LiveRole, { name: string; frameRate?: number; /** An extra camera's letter. */ slot?: ExtraCameraSlot }>>
   recordingId?: string
   /** The live-import jobs preparing its video tracks while it records (one per track), when a live worker was there. */
   liveJobs?: Partial<Record<'screen' | 'camera', string>>
@@ -203,6 +205,7 @@ const StartSchema = z
             name: z.string().trim().min(1).max(240).refine((name) => !/[\\/\0]/.test(name), 'A file name has no folders').refine((name) => MEDIA_NAME.test(name), 'A recording is WebM, MP4, M4A or Ogg'),
             /** The frame rate the recorder asked for or the device says it gives (getSettings().frameRate). */
             frameRate: z.number().finite().positive().max(240).optional(),
+            slot: z.enum(EXTRA_CAMERA_SLOTS).optional(),
           })
           .strict(),
       )
@@ -251,7 +254,7 @@ export async function startLiveTake(ctx: StudioContext, body: unknown, now = Dat
   const at = new Date(now).toISOString()
   const take: TakeRecord = {
     id, ownerId: who, createdAt: at, recorder: input.recorder, status: 'recording',
-    tracks: Object.fromEntries(input.tracks.map((track) => [track.role, { name: track.name, ...(track.frameRate ? { frameRate: track.frameRate } : {}) }])),
+    tracks: Object.fromEntries(input.tracks.map((track) => [track.role, { name: track.name, ...(track.frameRate ? { frameRate: track.frameRate } : {}), ...(isExtraCamera(track.role) ? { slot: track.slot ?? slotOfRole(track.role) } : {}) }])),
   }
   // The take first: a track never exists without the take it belongs to (the sweep removes pieces no take points to).
   await putRecord(ctx, TAKES, id, take)
@@ -501,6 +504,8 @@ export type SealedTrack = {
   seconds: number
   offsetSeconds: number | null
   frameRate?: number
+  /** An extra camera's letter. */
+  slot?: ExtraCameraSlot
 }
 
 const sealedView = (key: string, take: TakeRecord, track: TrackRecord): SealedTrack => ({
@@ -513,6 +518,7 @@ const sealedView = (key: string, take: TakeRecord, track: TrackRecord): SealedTr
   seconds: secondsAt(track, track.sealed!.count),
   offsetSeconds: track.offsetSeconds,
   ...(take.tracks[track.role]!.frameRate ? { frameRate: take.tracks[track.role]!.frameRate } : {}),
+  ...(take.tracks[track.role]!.slot ? { slot: take.tracks[track.role]!.slot } : {}),
 })
 
 /**

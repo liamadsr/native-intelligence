@@ -1,5 +1,6 @@
 import AppKit
 @preconcurrency import AVFoundation
+import CoreImage
 import CoreMedia
 import Foundation
 import ScreenCaptureKit
@@ -155,12 +156,33 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     }
 }
 
+/// A camera's latest picture as a small JPEG, for the floating control's row of cameras while several record. Holds at
+/// most one of the camera's own buffers, taken only when the last one has been used, so the recording is never starved.
+final class CameraStill: @unchecked Sendable {
+    private let latest = Locked<CVPixelBuffer?>(nil)
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+    func offer(_ picture: CVPixelBuffer) { latest.update { if $0 == nil { $0 = picture } } }
+    /// Base64 of a JPEG 320 wide; nil when no picture came since the last one.
+    func take() -> String? {
+        guard let picture = latest.update({ held -> CVPixelBuffer? in let p = held; held = nil; return p }) else { return nil }
+        let image = CIImage(cvPixelBuffer: picture), width: CGFloat = 320, scale = width / image.extent.width
+        let size = CGRect(x: 0, y: 0, width: width, height: (image.extent.height * scale).rounded())
+        let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale)).clampedToExtent().cropped(to: size)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        return Self.context.jpegRepresentation(of: small, colorSpace: space, options: [quality: 0.6])?.base64EncodedString()
+    }
+}
+
 /// Receives frames for one extra source from AVFoundation or ScreenCaptureKit.
 final class SourceSink: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let track: TrackWriter
     weak var session: AVCaptureSession?
+    /// Set when several cameras record.
+    var still: CameraStill?
     init(_ track: TrackWriter, session: AVCaptureSession? = nil) { self.track = track; self.session = session }
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        if let still, let picture = CMSampleBufferGetImageBuffer(sampleBuffer) { still.offer(picture) }
         track.append(sampleBuffer, hostSeconds: hostTime(CMSampleBufferGetPresentationTimeStamp(sampleBuffer), from: session?.synchronizationClock))
     }
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -242,6 +264,8 @@ final class Take: @unchecked Sendable {
     var extraStreams: [SCStream] = []
     var trace: InputTrace?
     var statusTimer: DispatchSourceTimer?
+    var stills: [(role: String, still: CameraStill)] = []
+    var stillTimer: DispatchSourceTimer?
     var exclusionTimer: DispatchSourceTimer?
     var display: SCDisplay?
     var excludedIds: Set<CGWindowID> = []
@@ -401,6 +425,7 @@ final class Recorder: @unchecked Sendable {
             // own full-range frames would be written full range).
             output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
             let sink = SourceSink(track, session: session)
+            if cameraIDs.count > 1 { let still = CameraStill(); sink.still = still; take.stills.append((role, still)) }
             output.setSampleBufferDelegate(sink, queue: DispatchQueue(label: "studio-recorder.\(role)"))
             guard session.canAddOutput(output) else { throw Fail("\(device.localizedName) could not be opened.", code: "device") }
             session.addOutput(output)
@@ -556,6 +581,18 @@ final class Recorder: @unchecked Sendable {
         }
         timer.resume()
         take.statusTimer = timer
+        if !take.stills.isEmpty {
+            let pictures = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "studio-recorder.stills", qos: .utility))
+            pictures.schedule(deadline: .now() + .milliseconds(200), repeating: .milliseconds(400))
+            pictures.setEventHandler { [weak take] in
+                guard let take else { return }
+                var out: [String: String] = [:]
+                for (role, still) in take.stills { if let picture = still.take() { out[role] = picture } }
+                if !out.isEmpty { emit(["event": "previews", "sessionId": take.options.sessionId, "pictures": out]) }
+            }
+            pictures.resume()
+            take.stillTimer = pictures
+        }
         startExclusionRefresh(take)
         log("take \(sessionId) started: \(width)x\(height)@\(options.fps) \(screen.codec), t0 \(t0)")
     }
@@ -563,6 +600,7 @@ final class Recorder: @unchecked Sendable {
     /// Stop every source (best effort); writers are left for finish().
     private func stopSources(_ take: Take) async {
         take.statusTimer?.cancel(); take.statusTimer = nil
+        take.stillTimer?.cancel(); take.stillTimer = nil
         take.exclusionTimer?.cancel(); take.exclusionTimer = nil
         take.trace?.stop()
         if let stream = take.stream { try? await stream.stopCapture() }

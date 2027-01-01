@@ -3,13 +3,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { Icon, type IconName } from './icons';
-import { clockLabel, openCameraPreview, recentRecordings, type DesktopApp, type LiveTrackStatus, type RecordingView, type DesktopDisplay, type DeviceOption, type RecorderPermissionName, type ScreenChoice, type TakePlacement } from '../record';
+import { clockLabel, recentRecordings, type DesktopApp, type LiveTrackStatus, type RecordingView, type DesktopDisplay, type DeviceOption, type RecorderPermissionName, type ScreenChoice, type TakePlacement } from '../record';
 import { importSlides, request } from './client';
 import type { EditorAsset } from '@/lib/studio/engine/contracts';
 import { libraryDeck, type PresentedDeck } from '../record/slides';
 import { localDeckRefusal, readLocalDeck } from '../record/local-deck';
 import { SlidesPresenter } from '../prompter/SlidesPresenter';
 import { Modal, StudioSelect } from './controls';
+import type { TrackInputs } from '@/lib/studio/engine/storyboard';
+import { camerasNow, COUNTDOWN_SECONDS, countdownLine, microphoneNow, missingLine, readyLine, startCameras, startWord } from '../record/inputs';
+import { MORE_CAMERAS_NEED_UPDATE } from '../record/desktop';
+import { CameraPictures } from './CameraPictures';
+import { InputsForm, INPUTS_LINE } from './InputsForm';
 import type { ManualRecording, RecordingSession, RecordingStart } from './useManualRecording';
 import { plainStep } from './record-steps';
 import { studioRecorder } from '@/lib/tauri-bridge';
@@ -45,9 +50,9 @@ function useControlPanel(desktop: boolean): boolean | null {
 }
 
 type Props = {
-  /** The open project's Storyboard inputs: the dialog shows and changes the same main camera (one source of truth). */
-  cameraInputs?: { main: string | null; extras: string[] } | null;
-  setCameraInputs?: (main: { id: string; name: string } | null, extras: { id: string; name: string }[]) => void;
+  /** The open video's "Cameras and mic": this window uses and changes the same ones. Without them, this computer's own. */
+  inputs?: TrackInputs | null;
+  setInputs?: (patch: Partial<TrackInputs>) => void;
   recording: ManualRecording;
   /** Set when recording a punch-in (or storyboard beats) for the open edit. */
   punch?: PunchTarget | null;
@@ -56,13 +61,19 @@ type Props = {
 };
 
 const prefsKey = 'ni:studio:record-prefs-v1';
-type Prefs = { microphone: boolean; microphoneId: string; camera: boolean; cameraId: string; scriptId: string; screenKey: string; systemAudio: boolean; shareSound: boolean; slides: boolean; deckId: string; /** Show the script and the points while recording (they are kept either way). */ script: boolean };
+type Prefs = { microphone: boolean; microphoneId: string; camera: boolean; cameraId: string; scriptId: string; screenKey: string; systemAudio: boolean; shareSound: boolean; slides: boolean; deckId: string; /** Cameras, microphone and count with no video open. */ inputs?: TrackInputs; /** Show the script and the points while recording (they are kept either way). */ script: boolean };
 const defaults: Prefs = { microphone: true, microphoneId: '', camera: true, cameraId: '', scriptId: '', screenKey: '', systemAudio: false, shareSound: true, slides: false, deckId: '', script: true };
 type ScriptSummary = { id: string; title: string; beats: { text: string; seconds?: number; label?: string }[]; updatedAt: string };
-/** One camera choice everywhere: the Record dialog and the Storyboard inputs keep the same main camera. */
-export function rememberCameras(mainId: string | null, extraIds: string[]) {
-  void extraIds;
-  try { const next = { ...readPrefs(), camera: !!mainId, cameraId: mainId ?? '' }; localStorage.setItem(prefsKey, JSON.stringify(next)); } catch { /* preference only */ }
+/** Cameras chosen in "Cameras and mic" are on in this window (and off when none is). */
+export function rememberCamera(camera: boolean) {
+  try { localStorage.setItem(prefsKey, JSON.stringify({ ...readPrefs(), camera })); } catch { /* preference only */ }
+}
+/** This computer's own choices: kept as the video's are, or the one camera and microphone kept before there were more
+ *  (only while they are connected: they were kept without a name to say is missing). */
+function ownInputs(prefs: Prefs, cameras: DeviceOption[], microphones: DeviceOption[]): TrackInputs {
+  if (prefs.inputs) return prefs.inputs;
+  const camera = cameras.find(c => c.id === prefs.cameraId), microphone = microphones.find(m => m.id === prefs.microphoneId);
+  return { ...(camera ? { cameras: { A: { deviceId: camera.id, name: camera.name } } } : {}), ...(microphone ? { microphone: { deviceId: microphone.id, name: microphone.name } } : {}) };
 }
 function readPrefs(): Prefs { try { return { ...defaults, ...JSON.parse(localStorage.getItem(prefsKey) ?? '{}') as Partial<Prefs> }; } catch { return defaults; } }
 const terminal = (session: RecordingSession) => ['completed', 'failed', 'cancelled', 'interrupted'].includes(session.status);
@@ -86,12 +97,13 @@ function rememberedKey(options: ScreenOption[], apps: DesktopApp[], saved: strin
 }
 
 /** One source in the list: icon, name and state, Change (its device, under it) and its switch. */
-function SourceRow({ icon, name, state, control, children, change, disabled }: { icon: IconName; name: string; state: React.ReactNode; control?: React.ReactNode; children?: React.ReactNode; change?: string; disabled?: boolean }) {
+function SourceRow({ icon, name, state, control, children, change, onChange, disabled }: { icon: IconName; name: string; state: React.ReactNode; control?: React.ReactNode; children?: React.ReactNode; change?: string; /** Change opens something else. */ onChange?: () => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   return <li className="sx-li rd-row">
     <Icon name={icon} />
     <div className="sx-main"><p className="sx-t">{name}</p><p className="sx-s">{state}</p></div>
-    {change && children ? <button type="button" className="sx-b is-sm is-quiet" aria-expanded={open} aria-label={`${change}: ${name}`} disabled={disabled} onClick={() => setOpen(!open)}>{change}</button> : null}
+    {change && onChange ? <button type="button" className="sx-b is-sm is-quiet" aria-label={`${change}: ${name}`} disabled={disabled} onClick={onChange}>{change}</button>
+      : change && children ? <button type="button" className="sx-b is-sm is-quiet" aria-expanded={open} aria-label={`${change}: ${name}`} disabled={disabled} onClick={() => setOpen(!open)}>{change}</button> : null}
     {control}
     {children && (open || !change) ? <div className="rd-detail">{children}</div> : null}
   </li>;
@@ -102,19 +114,6 @@ function RowSwitch({ checked, label, disabled, onChange }: { checked: boolean; l
 }
 function Meter({ level }: { level: number | null | undefined }) {
   return <span className="rd-meter" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={1} aria-valuenow={level ?? 0}><span style={{ width: `${Math.round(Math.max(0, Math.min(1, level ?? 0)) * 100)}%` }} /></span>;
-}
-/** The live camera bubble shown while choosing the camera (never recorded). */
-function CameraPreview({ deviceId }: { deviceId: string | null }) {
-  const video = useRef<HTMLVideoElement>(null), [failure, setFailure] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true, stream: MediaStream | null = null;
-    const element = video.current;
-    setFailure(null);
-    void openCameraPreview(deviceId).then(opened => { if (!alive) { for (const track of opened.getTracks()) track.stop(); return; } stream = opened; if (element) element.srcObject = opened; })
-      .catch(cause => { if (alive) setFailure(cause instanceof Error ? cause.message : String(cause)); });
-    return () => { alive = false; for (const track of stream?.getTracks() ?? []) track.stop(); if (element) element.srcObject = null; };
-  }, [deviceId]);
-  return failure ? <p className="sx-s" role="status">{failure}</p> : <div className="rd-camera-preview"><video ref={video} autoPlay muted playsInline aria-label="Camera preview" /></div>;
 }
 /** The teleprompter while recording: one line at a time, Next and Retake marking the take. */
 function Prompter({ lines, recording, mark }: { lines: { text: string; label?: string }[]; recording: boolean; mark: (value: { beat?: number; retake?: number }) => void }) {
@@ -130,33 +129,42 @@ function Prompter({ lines, recording, mark }: { lines: { text: string; label?: s
 }
 
 /** Each uploading file's icon. */
-const ROLE_ICONS: Record<string, IconName> = { screen: 'screen', camera: 'camera', microphone: 'mic', 'system-audio': 'audio' };
+const ROLE_ICONS: Record<string, IconName> = { screen: 'screen', camera: 'camera', 'camera-1': 'camera', 'camera-2': 'camera', 'camera-3': 'camera', microphone: 'mic', 'system-audio': 'audio' };
 /**
  * Each file of the take on its way up: name, bar, how far. Read loosely (the recorder may add fields, and may report
  * while the take still records), so an item needs only a role or a label and a fraction.
  */
-function Uploads({ items }: { items: ReadonlyArray<{ role?: string; label?: string; fraction?: number; done?: boolean }> }) {
+function Uploads({ items }: { items: ReadonlyArray<Upload> }) {
+  const several = items.some(item => item.role?.startsWith('camera-'));
   return <ul className="sx-card rd-list" aria-label="Files being saved">{items.map((item, index) => {
-    const fraction = Math.max(0, Math.min(1, Number(item.fraction) || 0)), done = !!item.done || fraction >= 1, name = FILE_WORDS[item.role ?? ''] ?? item.label ?? item.role ?? 'File', percent = Math.round(fraction * 100);
+    const fraction = Math.max(0, Math.min(1, Number(item.fraction) || 0)), done = !!item.done || fraction >= 1, name = fileWords(item, several), percent = Math.round(fraction * 100);
     return <li key={item.role ?? index} className="sx-li">
       <Icon name={ROLE_ICONS[item.role ?? ''] ?? 'file'} /><div className="sx-main"><p className="sx-t">{name}</p></div>
       {done ? null : <Bar label={`${name} saved`} percent={percent} />}<span className="sx-s">{done ? 'Saved' : `${percent}%`}</span>
     </li>;
   })}</ul>;
 }
-const FILE_WORDS: Record<string, string> = { screen: 'Your screen', camera: 'Camera', microphone: 'Microphone', 'system-audio': 'Sound' };
+const FILE_WORDS: Record<string, string> = { screen: 'Your screen', camera: 'Camera', microphone: 'Your voice', 'system-audio': 'Sound' };
+type Upload = { role?: string; label?: string; device?: string; fraction?: number; done?: boolean };
+/** "Your screen", "Camera B, Desk camera" (one camera alone is just "Camera"). */
+function fileWords(item: Upload, several: boolean): string {
+  if (several && item.role?.startsWith('camera')) return [item.role === 'camera' ? 'Camera A' : item.label, item.device].filter(Boolean).join(', ');
+  return FILE_WORDS[item.role ?? ''] ?? item.label ?? item.role ?? 'File';
+}
 
 /** The window. `close` is the window's; the rest is the recorder's. */
 export function RecordDialog({ close, ...outer }: Props & { close: () => void }) {
   // The script and checklist, shared by the setup and the take (kept on the Studio for the next take).
   const store = usePrompterContent(outer.punch?.projectId);
   const panel = useControlPanel(outer.recording.recorderState.state === 'desktop');
-  const [script, setScript] = useState(false);
+  const [script, setScript] = useState(false), [choosing, setChoosing] = useState(false);
   const props: Props & Extra = { ...outer, store, panel };
   const rec = props.recording, session = rec.active ?? rec.selected;
   const live = !!session && !terminal(session);
-  const title = live ? (session.status === 'finalizing' ? 'Saving your recording' : 'Recording') : script ? 'Your script' : 'Record';
-  return <Modal title={title} close={close} className="sx-dialog rd-dialog">{live && session ? <LiveTake session={session} close={close} {...props} /> : <Setup {...props} script={script} setScript={setScript} />}</Modal>;
+  const title = live ? (session.status === 'finalizing' ? 'Saving your recording' : 'Recording') : script ? 'Your script' : choosing ? 'Cameras and mic' : 'Record';
+  // Escape during the count is its Cancel: back to what was chosen, with nothing recorded.
+  const counting = live && session.status === 'countdown' ? session.id : null, leave = counting ? () => void rec.cancel(counting) : close;
+  return <Modal title={title} close={leave} className="sx-dialog rd-dialog">{live && session ? <LiveTake session={session} close={close} {...props} /> : <Setup {...props} script={script} setScript={setScript} choosing={choosing} setChoosing={setChoosing} />}</Modal>;
 }
 
 /**
@@ -235,7 +243,8 @@ function LiveTake({ session, close, ...props }: Props & Extra & { session: Recor
     return () => { window.removeEventListener('blur', away); document.removeEventListener('visibilitychange', hidden); };
   }, [!!presenting, recording, slide]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (recording && !keepOpen && !closedOnRecord.has(session.id)) { closedOnRecord.add(session.id); close(); } }, [recording, keepOpen, session.id, close]);
-  const uploads = rec.uploads as ReadonlyArray<{ role?: string; label?: string; fraction?: number; done?: boolean }>;
+  const uploads = rec.uploads as ReadonlyArray<Upload>;
+  const counting = session.status === 'countdown', cameras = session.cameras ?? [], streams = counting ? rec.cameraStreams?.() ?? [] : [];
   // Finishing has two parts: the last of the files go up (short when they went up while recording), then the Studio
   // makes them a video, which it finishes on its own whether or not anyone watches.
   const uploading = finishing && (session.step === 'Uploading' || session.step === 'Saving the recording' || (uploads.length > 0 && !uploadsDone(uploads)));
@@ -256,6 +265,8 @@ function LiveTake({ session, close, ...props }: Props & Extra & { session: Recor
         : recording ? <><span className="rd-big">{clockLabel(session.elapsedMs)}</span>{session.microphone ? <Meter level={session.level} /> : null}</>
         : <span className="sx-h">Getting ready</span>}
     </div>}
+    {counting && cameras.length ? <CameraPictures cameras={cameras} streamOf={slot => streams.find(s => s.slot === slot)?.stream ?? null} /> : null}
+    {counting && readyLine(cameras.length, session.microphone) ? <p className="sx-s rd-center">{readyLine(cameras.length, session.microphone)}</p> : null}
     {finishing && uploads.length ? <Uploads items={uploads} /> : null}
     {preparing ? <div className="sx-group"><p className="sx-s">{plainStep(session.step)}, {progress}%</p><Bar label="Preparing the video" percent={progress} /></div> : null}
     {saved ? <p className={cn(saved.tone === 'warn' ? 'sx-note is-warn' : 'sx-s rd-center')}>{saved.tone === 'warn' ? <Icon name="warning" /> : null}<span>{saved.text}</span></p> : null}
@@ -267,6 +278,7 @@ function LiveTake({ session, close, ...props }: Props & Extra & { session: Recor
     {inPage && following && (recording || session.status === 'countdown') ? <div className="rec-prompter rd-prompter-live"><PrompterPanel lines={prompter.lines} items={prompter.items} heard={NOTHING_HEARD} following={following} /></div> : null}
     <div className="sx-foot xd-foot"><span className="sx-push" />
       {session.status === 'preparing' || session.status === 'countdown' ? <button type="button" className="sx-b" onClick={() => void rec.cancel(session.id)}>Cancel</button> : null}
+      {counting ? <button type="button" className="sx-b is-main" data-autofocus="" onClick={() => rec.startNow(session.id)}>Start now</button> : null}
       {recording ? <><button type="button" className="sx-b" title="Stops and throws this recording away" disabled={rec.working} onClick={() => void rec.cancel(session.id)}>Cancel</button>
         <button type="button" className="sx-b is-main" data-autofocus="" disabled={rec.working} onClick={() => void rec.stop(session.id)}>Stop</button></> : null}
       {finishing ? <button type="button" className="sx-b is-main" data-autofocus="" onClick={close}>Keep working</button> : null}
@@ -438,20 +450,29 @@ export function slidesWhere(kind: string, on: boolean, chosen: boolean, inShare:
   return { text: kind === 'desktop' ? 'In the floating control, never in the picture.' : 'Shown here while you record, never in the picture.' };
 }
 
-function Setup(props: Props & Extra & { script: boolean; setScript: (on: boolean) => void }) {
+function Setup(props: Props & Extra & { script: boolean; setScript: (on: boolean) => void; choosing: boolean; setChoosing: (on: boolean) => void }) {
   const rec = props.recording, kind = rec.recorderState.state;
   const [prefs, setPrefsState] = useState<Prefs>(defaults);
-  useEffect(() => { const saved = readPrefs(), inputs = props.cameraInputs;
-    // The project's own inputs win: what the Storyboard inputs say is what this dialog shows. A take into a video that
-    // presents a deck presents the same one (its slides then follow on in the same lane).
+  useEffect(() => { const saved = readPrefs();
+    // A take into a video that presents a deck presents the same one (its slides then follow on in the same lane).
     const deck = props.punch?.deckId ? { slides: true, deckId: props.punch.deckId } : {};
-    setPrefsState({ ...(inputs ? { ...saved, camera: !!inputs.main, cameraId: inputs.main ?? '' } : saved), ...deck }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    setPrefsState({ ...saved, ...deck }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const cameras: DeviceOption[] = (kind === 'desktop' ? rec.targets?.cameras : rec.browserDevices?.cameras) ?? [];
   const microphones: DeviceOption[] = (kind === 'desktop' ? rec.targets?.microphones : rec.browserDevices?.microphones) ?? [];
   const setPrefs = (patch: Partial<Prefs>) => setPrefsState(current => { const next = { ...current, ...patch }; try { localStorage.setItem(prefsKey, JSON.stringify(next)); } catch { /* preference only */ }
-    if (props.setCameraInputs && ('camera' in patch || 'cameraId' in patch)) { const main = next.camera ? (next.cameraId || cameras.find(c => c.isDefault)?.id || '') : '';
-      props.setCameraInputs(main ? { id: main, name: cameras.find(c => c.id === main)?.name ?? main } : null, []); }
     return next; });
+  // The video's own "Cameras and mic", else this computer's.
+  const inputs: TrackInputs = props.setInputs ? props.inputs ?? {} : ownInputs(prefs, cameras, microphones);
+  const setInputs = (patch: Partial<TrackInputs>) => {
+    const on = 'cameras' in patch ? { camera: !patch.cameras || Object.keys(patch.cameras).length > 0 } : {};
+    if (props.setInputs) { props.setInputs(patch); setPrefs(on); } else setPrefs({ ...on, inputs: { ...inputs, ...patch } });
+  };
+  const noneChosen = !!inputs.cameras && !Object.keys(inputs.cameras).length, cameraOn = prefs.camera && !noneChosen;
+  const chosen = camerasNow(inputs, cameras), mic = microphoneNow(inputs, microphones);
+  // An app from before the extra cameras can't send their files: the first one records, and it is said before Start.
+  const oneOnly = kind === 'desktop' && !rec.targets?.extraCameras && chosen.ready.length > 1;
+  const now = oneOnly ? { ...chosen, ready: [{ ...chosen.ready[0]!, slot: 'A' as const }] } : chosen;
+  const missingCameras = cameraOn && !oneOnly ? missingLine(now) : null;
   const session = rec.active ?? rec.selected;
   const locked = rec.working || !!rec.active;
   // What to record (desktop): displays and windows from the native list.
@@ -465,10 +486,8 @@ function Setup(props: Props & Extra & { script: boolean; setScript: (on: boolean
   // Permissions (desktop): the screen always; Accessibility and Input Monitoring for the input trace; camera and mic when on.
   const allowed = rec.permissions;
   // Accessibility or Input Monitoring makes the trace precise (either one is enough); a take never needs them.
-  const missing = (allowed ? (['screenRecording', ...(allowed.traceFull ? [] : ['accessibility', 'inputMonitoring'] as const), ...(prefs.camera ? ['camera' as const] : []), ...(prefs.microphone ? ['microphone' as const] : [])] as RecorderPermissionName[]).filter(name => allowed[name] !== 'granted') : []);
-  const blocking = missing.includes('screenRecording') || prefs.camera && missing.includes('camera') || prefs.microphone && missing.includes('microphone');
-  const cameraId = prefs.camera ? (cameras.some(item => item.id === prefs.cameraId) ? prefs.cameraId : '') : '';
-  const microphoneId = microphones.some(item => item.id === prefs.microphoneId) ? prefs.microphoneId : '';
+  const missing = (allowed ? (['screenRecording', ...(allowed.traceFull ? [] : ['accessibility', 'inputMonitoring'] as const), ...(cameraOn ? ['camera' as const] : []), ...(prefs.microphone ? ['microphone' as const] : [])] as RecorderPermissionName[]).filter(name => allowed[name] !== 'granted') : []);
+  const blocking = missing.includes('screenRecording') || cameraOn && missing.includes('camera') || prefs.microphone && missing.includes('microphone');
   const unnamed = kind === 'browser' && [...cameras, ...microphones].some(item => /^(Camera|Microphone) \d+$/.test(item.name));
   // Slides: presented in the floating control (a desktop build that can grow it) or in this dialog (a browser take).
   const slidesOffered = kind === 'browser' || (kind === 'desktop' && props.panel !== false);
@@ -481,16 +500,15 @@ function Setup(props: Props & Extra & { script: boolean; setScript: (on: boolean
   const begin = () => {
     if (!ready || locked) return;
     const screen: ScreenChoice = kind === 'desktop' ? option!.choice : { kind: 'shared' };
-    const punch = props.punch;
-    const placement: TakePlacement = !punch ? { kind: 'new' } : punch.beatIds?.length ? { kind: 'beats', projectId: punch.projectId, beatIds: punch.beatIds, marks: [] } : { kind: 'punch', projectId: punch.projectId, fromFrame: punch.fromFrame, toFrame: punch.toFrame };
-    void props.start({ screen, cameraId: prefs.camera ? (cameraId || null) : false, microphoneId: prefs.microphone ? (microphoneId || null) : false,
-      systemAudio: kind === 'desktop' ? prefs.systemAudio : !!rec.share?.hasAudio && prefs.shareSound, countdownSeconds: 3, placement,
+    const punch = props.punch, from = cameraOn ? startCameras(now) : { cameraId: false as const, extraCameras: [] };
+    const placement: TakePlacement = !punch ? { kind: 'new' } : punch.beatIds?.length ? { kind: 'beats', projectId: punch.projectId, beatIds: punch.beatIds, marks: [], extraCameraSlots: from.extraCameras.map(c => c.slot) } : { kind: 'punch', projectId: punch.projectId, fromFrame: punch.fromFrame, toFrame: punch.toFrame };
+    void props.start({ screen, ...from, microphoneId: prefs.microphone ? mic.deviceId : false,
+      systemAudio: kind === 'desktop' ? prefs.systemAudio : !!rec.share?.hasAudio && prefs.shareSound, countdownSeconds: inputs.countdown ?? COUNTDOWN_SECONDS, placement,
       slides: slidesOn ? decks.chosen : null });
   };
-  const defaultName = (list: DeviceOption[]) => list.find(item => item.isDefault)?.name;
   // What still stands between the person and Start, said beside it.
-  const hint = kind === 'browser' ? (!rec.share ? 'Choose what to share first.' : deckWaiting ? 'Choose a slide deck first.' : 'Starts after a 3 second count.')
-    : kind === 'desktop' ? (!option ? 'Choose a window or display first.' : blocking ? 'Allow recording first.' : deckWaiting ? 'Choose a slide deck first.' : 'Starts after a 3 second count.')
+  const hint = kind === 'browser' ? (!rec.share ? 'Choose what to share first.' : deckWaiting ? 'Choose a slide deck first.' : countdownLine(inputs.countdown))
+    : kind === 'desktop' ? (!option ? 'Choose a window or display first.' : blocking ? 'Allow recording first.' : deckWaiting ? 'Choose a slide deck first.' : countdownLine(inputs.countdown))
     : kind === 'checking' ? 'Getting the recorder ready.' : 'You can’t record here.';
   const hintId = React.useId();
   const shared = rec.share, sharedName = shared ? (shared.surface === 'monitor' ? 'Your whole screen' : shared.label || 'Shared') : '';
@@ -500,7 +518,14 @@ function Setup(props: Props & Extra & { script: boolean; setScript: (on: boolean
     <PrompterSetup store={props.store} scripts={prompter.scripts} beatLines={prompter.beats ? prompter.lines : null} disabled={locked} />
     <div className="sx-foot xd-foot"><span className="sx-push" /><button type="button" className="sx-b is-main" onClick={() => props.setScript(false)}>Done</button></div>
   </div>;
-  const deviceName = (list: DeviceOption[], id: string) => list.find(item => item.id === id)?.name ?? defaultName(list) ?? 'The one your computer uses';
+  const named = !unnamed && cameras.length > 0 && (kind === 'browser' || allowed?.camera === 'granted');
+  const lookAgain = () => { if (unnamed || (kind === 'browser' && !cameras.length)) void rec.unlockDevices(true, prefs.microphone); else void rec.refreshTargets(); };
+  if (props.choosing) return <div className="xd-body">
+    <p className="sx-s">{INPUTS_LINE}{props.setInputs ? ' Kept with this video.' : ' Kept on this computer.'}</p>
+    <InputsForm inputs={inputs} set={setInputs} lists={{ cameras, microphones }} pictures={named && !locked} />
+    {rec.error ? <p className="sx-note is-warn" role="alert"><Icon name="warning" /><span>{rec.error}</span></p> : null}
+    <div className="sx-foot xd-foot"><button type="button" className="sx-b is-quiet" disabled={rec.loadingTargets} onClick={lookAgain}><Icon name="refresh" />{unnamed ? 'Show the names' : 'Look again'}</button><span className="sx-push" /><button type="button" className="sx-b is-main" data-autofocus="" onClick={() => props.setChoosing(false)}>Done</button></div>
+  </div>;
   const allow = (names: RecorderPermissionName[]) => names.some(name => allowed?.[name] === 'granted') ? <span className="sx-s">Allowed</span>
     : <button type="button" className="sx-b is-sm" disabled={rec.working} onClick={() => void rec.requestPermissions(names)}>Allow</button>;
   const trace = missing.some(name => name === 'accessibility' || name === 'inputMonitoring');
@@ -526,7 +551,7 @@ function Setup(props: Props & Extra & { script: boolean; setScript: (on: boolean
         {blocking ? <>
           <li className="sx-li"><Icon name="screen" /><div className="sx-main"><p className="sx-t">Screen recording</p></div>{allow(['screenRecording'])}</li>
           {prefs.microphone ? <li className="sx-li"><Icon name="mic" /><div className="sx-main"><p className="sx-t">Microphone</p></div>{allow(['microphone'])}</li> : null}
-          {prefs.camera ? <li className="sx-li"><Icon name="camera" /><div className="sx-main"><p className="sx-t">Camera</p></div>{allow(['camera'])}</li> : null}</> : null}
+          {cameraOn ? <li className="sx-li"><Icon name="camera" /><div className="sx-main"><p className="sx-t">Camera</p></div>{allow(['camera'])}</li> : null}</> : null}
         {trace || blocking ? <li className="sx-li"><Icon name="cursor" /><div className="sx-main"><p className="sx-t">Clicks and typing</p><p className="sx-s">Optional. Without it, zooms don’t follow your clicks.</p></div>{trace ? allow(['accessibility', 'inputMonitoring']) : <span className="sx-s">Allowed</span>}</li> : null}
       </ul>
       <button type="button" className="sx-b is-sm" onClick={() => void rec.checkPermissions()}>Check again</button>
@@ -550,26 +575,13 @@ function Setup(props: Props & Extra & { script: boolean; setScript: (on: boolean
 
       {/* The other sources, one row each. */}
       <ul className="sx-card rd-list" aria-label="Also record">
-        <SourceRow icon="mic" name="Your voice" state={prefs.microphone ? deviceName(microphones, microphoneId) : 'Off'} change={prefs.microphone ? 'Change' : undefined} disabled={locked}
-          control={<RowSwitch label="Record your voice" checked={prefs.microphone} disabled={locked} onChange={microphone => setPrefs({ microphone })} />}>
-          {prefs.microphone ? <>
-            <StudioSelect size="normal" aria-label="Microphone" value={microphoneId} disabled={locked} onChange={v => setPrefs({ microphoneId: v })}>
-              <option value="">The one your computer uses{defaultName(microphones) ? ` (${defaultName(microphones)})` : ''}</option>
-              {microphones.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </StudioSelect>
-            {unnamed ? <button type="button" className="sx-b is-sm" disabled={locked} onClick={() => void rec.unlockDevices(prefs.camera, prefs.microphone)}>Show the names</button> : null}
-          </> : null}
+        <SourceRow icon="mic" name="Your voice" state={!prefs.microphone ? 'Off' : mic.missing ? <span className="rd-warn">{mic.missing} isn’t connected. {mic.name ?? 'The one your computer uses'} records instead.</span> : mic.name ?? 'The one your computer uses'} change={prefs.microphone ? 'Change' : undefined} onChange={() => props.setChoosing(true)} disabled={locked}
+          control={<RowSwitch label="Record your voice" checked={prefs.microphone} disabled={locked} onChange={microphone => setPrefs({ microphone })} />} />
+        <SourceRow icon="camera" name="Your cameras" state={!cameraOn ? 'Off' : now.ready.length > 1 ? `${now.ready.length} cameras, all at once` : now.ready[0]?.name ?? (now.missing.length ? 'Not connected' : now.own ?? 'The one your computer uses')} change="Change" onChange={() => props.setChoosing(true)} disabled={locked}
+          control={<RowSwitch label="Record your camera" checked={cameraOn} disabled={locked} onChange={camera => { if (camera && noneChosen) setInputs({ cameras: undefined }); else setPrefs({ camera }); }} />}>
+          {null}
         </SourceRow>
-        <SourceRow icon="camera" name="You, on camera" state={prefs.camera ? 'A bubble you can move later' : 'Off'} change={prefs.camera ? 'Change' : undefined} disabled={locked}
-          control={<RowSwitch label="Record your camera" checked={prefs.camera} disabled={locked} onChange={camera => setPrefs({ camera })} />}>
-          {prefs.camera ? <div className="rd-camera">
-            <StudioSelect size="normal" aria-label="Camera" value={cameraId} disabled={locked} onChange={v => setPrefs({ cameraId: v })}>
-              <option value="">The one your computer uses{defaultName(cameras) ? ` (${defaultName(cameras)})` : ''}</option>
-              {cameras.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </StudioSelect>
-            {!locked ? <CameraPreview deviceId={cameraId || null} /> : null}
-          </div> : null}
-        </SourceRow>
+        {cameraOn && now.ready.length > 1 ? <li className="sx-li rd-pics"><CameraPictures cameras={now.ready} open={named && !locked} /></li> : null}
         {kind === 'browser'
           ? <SourceRow icon="audio" name="Sound from what you share" state={!prefs.shareSound ? 'Off' : shared ? (shared.hasAudio ? 'On' : 'This share has no sound') : 'When there is any'}
               control={<RowSwitch label="Sound from what you share" checked={prefs.shareSound} disabled={locked} onChange={shareSound => setPrefs({ shareSound })} />} />
@@ -613,10 +625,13 @@ function Setup(props: Props & Extra & { script: boolean; setScript: (on: boolean
       {props.punch ? null : <p className="sx-s">It becomes its own video when you stop.</p>}
     </> : null}
 
+    {cameraOn && oneOnly ? <p className="sx-note is-warn" role="status"><Icon name="warning" /><span>{MORE_CAMERAS_NEED_UPDATE} This one records Camera {chosen.ready[0]!.slot}.</span></p> : null}
+    {missingCameras ? <div className="sx-note is-warn is-ask" role="status"><Icon name="warning" /><span><b>{missingCameras.title}</b> {missingCameras.text}</span>
+      <div className="rd-ask"><button type="button" className="sx-b is-sm" disabled={locked || rec.loadingTargets} onClick={lookAgain}>Look again</button></div></div> : null}
     {rec.error ? <p className="sx-note is-warn" role="alert"><Icon name="warning" /><span>{rec.error}</span></p> : null}
     <div className="sx-foot xd-foot">
       <span className="sx-s rd-hint" id={hintId}>{hint}</span>
-      <button type="button" className="sx-b is-main" data-autofocus="" disabled={!ready || locked} aria-describedby={hintId} onClick={begin}><Icon name="record" />Start recording</button>
+      <button type="button" className="sx-b is-main" data-autofocus="" disabled={!ready || locked} aria-describedby={hintId} onClick={begin}><Icon name="record" />{missingCameras ? startWord(now) : 'Start recording'}</button>
     </div>
   </div>;
 }
