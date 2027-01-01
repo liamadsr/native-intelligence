@@ -19,14 +19,14 @@ import { nativeDraftStore, provisionalRecord, type Draft, type DraftBridge, type
 import { Filer, localTracks, settleRecording, type FilingApi, type Settled } from './filing'
 import { inUseReason, keptFor, listedTakes, localTakeActions, localTakeRows, takeOverFromSession, takesInFlight, type LocalTakeRow } from './local-takes'
 import { normalizeStop, takesBeingSent } from './desktop'
-import type { ExtraCamera, TakeLiveInfo, TakeWord } from './types'
+import type { Dropped, ExtraCamera, TakeLiveInfo, TakeWord } from './types'
 import { floatingCount, keepControlCameras, type ControlCamera, type CountControl } from './count-control'
 import { checkWorkspace, pinWorkspace, unpinWorkspace, WorkspaceMovedError } from './workspace-pin'
 import { request } from '../ui/client'
 
 /** One take in this page load, from Start until it is a video (or failed). Shaped like the session the editor's follow-ups read. */
 export type RecordingSession = { id: string; status: 'preparing' | 'countdown' | 'recording' | 'finalizing' | 'completed' | 'failed' | 'cancelled' | 'interrupted'; createdAt: string;
-  camera: boolean; microphone: boolean; /** The cameras it records, by letter. */ cameras?: ControlCamera[]; countdownRemaining?: number; elapsedMs: number; level?: number | null; note?: string; error?: string; step?: string;
+  camera: boolean; microphone: boolean; /** The cameras it records, by letter. */ cameras?: ControlCamera[]; countdownRemaining?: number; elapsedMs: number; level?: number | null; /** What stopped by itself while it records. */ dropped?: Dropped[]; note?: string; error?: string; step?: string;
   /** While it is prepared on the Studio (after the upload): how far along, 0 to 1. */
   progress?: number;
   punch?: { projectId: string; fromFrame: number; toFrame: number; beatIds?: string[] }; projectId?: string; screenAssetId?: string; voiceAssetId?: string; partialAssetId?: string;
@@ -458,7 +458,7 @@ export class RecordingController {
       await rec.start({ onStatus: status => { if (this.current !== id) return;
         // When the screen's first frame was taken: the recorder's own count of how long it has recorded says it best.
         if (this.zero !== null) this.zero = screenZero(this.zero, [{ now: Date.now(), elapsedMs: status.elapsedMs }]);
-        this.patch(id, { elapsedMs: status.elapsedMs, level: status.level }); if (status.tracks) this.set({ liveTracks: status.tracks }); }, onEnded: reason => this.ended(reason) });
+        this.patch(id, { elapsedMs: status.elapsedMs, level: status.level, ...(status.dropped ? { dropped: status.dropped } : {}) }); if (status.tracks) this.set({ liveTracks: status.tracks }); }, onEnded: reason => this.ended(reason) });
       this.screenStart = performance.now(); this.zero = Date.now();
       const takeLive = rec.liveInfo?.() ?? null;
       this.set({ takeLive });

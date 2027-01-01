@@ -14,7 +14,8 @@ import { mediaErrorSentence, plainError } from './errors'
 import { LiveTake, fetchApi, type LiveApi, type LiveTrack } from './live'
 import { cameraName, EXTRA_CAMERA_ROLES } from '@/lib/studio/take-cameras'
 import { AUDIO_TYPES, VIDEO_TYPES, cameraOf, extensionFor, levelFrom, pickType, sourceOffsets, takeFileName, withAudio } from './media'
-import type { DeviceOption, ExtraCamera, FinishedTake, Recorder, RecorderHandlers, SharedSurface, TakeFile, TakeOptions, TakeRole } from './types'
+import { droppedWords } from './inputs'
+import type { DeviceOption, Dropped, ExtraCamera, FinishedTake, Recorder, RecorderHandlers, SharedSurface, TakeFile, TakeOptions, TakeRole } from './types'
 
 /** One running MediaRecorder. Its bytes are in the live take's track of the same role. */
 type Track = {
@@ -397,13 +398,24 @@ export class BrowserRecorder implements Recorder {
       this.audio.analyser.getByteTimeDomainData(this.audio.samples)
       level = levelFrom(this.audio.samples)
     }
-    this.handlers?.onStatus({ elapsedMs: startedAt === null || startedAt === undefined ? 0 : performance.now() - startedAt, level, ...(this.live ? { tracks: this.live.status() } : {}) })
+    const dropped = this.dropped()
+    this.handlers?.onStatus({ ...(dropped.length ? { dropped } : {}), elapsedMs: startedAt === null || startedAt === undefined ? 0 : performance.now() - startedAt, level, ...(this.live ? { tracks: this.live.status() } : {}) })
+  }
+
+  /** The cameras and the microphone whose recorder stopped while the take goes on: the browser ends one whose device went. */
+  private dropped(): Dropped[] {
+    return this.tracks.flatMap((track) => {
+      if (track.role === 'screen' || track.stoppedAt === null) return []
+      const name = this.options ? cameraOf(this.options, track.role).device : undefined
+      return [{ role: track.role, ...(name ? { name } : {}), atMs: Math.max(0, track.stoppedAt - (track.startedAt ?? track.stoppedAt)) }]
+    })
   }
 
   async stop(): Promise<FinishedTake> {
     if (!this.tracks.length) throw new Error('Nothing is recording.')
     this.ending = true
     this.stopTicker()
+    const dropped = this.dropped()
     for (const track of this.tracks) {
       if (track.recorder.state !== 'inactive') {
         try {
@@ -465,7 +477,7 @@ export class BrowserRecorder implements Recorder {
       sourceCursorHidden: false,
       transcript: null,
       durationSeconds: screenFile.durationSeconds ?? 0,
-      ...(leftOut.length ? { note: leftOut.map((camera) => `${cameraName(camera.slot)} could not be opened, so it was left out.`).join(' ') } : {}),
+      ...(leftOut.length || dropped.length ? { note: [...leftOut.map((camera) => `${cameraName(camera.slot)} could not be opened, so it was left out.`), ...(dropped.length ? [droppedWords(dropped), 'What was recorded before that is kept.'] : [])].join(' ') } : {}),
       ...(onServer && live.id ? { liveTakeId: live.id } : {}),
     }
   }

@@ -1,7 +1,7 @@
 // What "Cameras and mic" says, against what is connected now: which cameras record (all at once), which is missing, the
 // microphone, and the count. Made-up devices.
 import { describe, expect, it } from 'vitest'
-import { camerasNow, countdownLine, matchDevice, microphoneNow, missingLine, startCameras, startWord } from '../inputs'
+import { camerasNow, countdownLine, droppedLine, matchDevice, microphoneNow, missingLine, startCameras, startWord } from '../inputs'
 
 const CAMS = [{ id: 'mac-1', name: 'Front camera', isDefault: true }, { id: 'mac-2', name: 'Desk camera', isDefault: false }, { id: 'mac-3', name: 'Overhead', isDefault: false }]
 const saved = { cameras: { A: { deviceId: 'mac-1', name: 'Front camera' }, B: { deviceId: 'web-9', name: 'Desk camera' }, D: { deviceId: 'x', name: 'Phone' } } }
@@ -51,5 +51,15 @@ describe('the microphone and the count', () => {
   })
   it('says how long the count is', () => {
     expect([undefined, 5, 0].map(countdownLine)).toEqual(['Starts after a 3 second count.', 'Starts after a 5 second count.', 'Starts right away.'])
+  })
+})
+
+describe('something drops out while it records', () => {
+  it('says what and when, and that the rest goes on', () => {
+    expect(droppedLine(undefined)).toBeNull()
+    expect(droppedLine([])).toBeNull()
+    expect(droppedLine([{ role: 'camera-1', name: 'Desk camera', atMs: 51_400 }])).toBe('Desk camera dropped out at 0:51. Everything else is still recording.')
+    expect(droppedLine([{ role: 'microphone', atMs: 65_000 }])).toBe('Your voice stopped at 1:05. Everything else is still recording.')
+    expect(droppedLine([{ role: 'camera', atMs: 3_000 }, { role: 'microphone', atMs: 9_000 }])).toBe('Camera A dropped out at 0:03. Your voice stopped at 0:09. Everything else is still recording.')
   })
 })

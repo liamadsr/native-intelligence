@@ -2,7 +2,9 @@
 // right now: which cameras record, which is missing, the microphone, and how long the count is. The Mac app and a browser
 // have different ids for the same device, so one is found by its id, else by its name.
 import { cameraSlots, type CameraSlot, type TrackInputs } from '@/lib/studio/engine/storyboard'
-import type { DeviceOption, ExtraCamera } from './types'
+import { cameraName, isExtraCamera, slotOfRole } from '@/lib/studio/take-cameras'
+import { clockLabel } from './media'
+import type { DeviceOption, Dropped, ExtraCamera } from './types'
 
 type Saved = { deviceId: string; name: string }
 export type ChosenCamera = { slot: CameraSlot; deviceId: string; name: string }
@@ -89,3 +91,11 @@ export function readyLine(cameras: number, microphone: boolean): string | null {
   const c = cameras === 1 ? 'Your camera' : `${cameras} cameras`
   return microphone ? `${c} and your mic are ready.` : `${c} ${cameras === 1 ? 'is' : 'are'} ready.`
 }
+
+/** What stopped by itself while it recorded, and when: "Desk camera dropped out at 0:51." One sentence each. */
+export const droppedWords = (dropped: readonly Dropped[]): string => dropped
+  .map((d) => d.role === 'microphone' ? `Your voice stopped at ${clockLabel(d.atMs)}.` : `${d.name || (isExtraCamera(d.role) ? cameraName(slotOfRole(d.role)) : 'Camera A')} dropped out at ${clockLabel(d.atMs)}.`)
+  .join(' ')
+
+/** The same while the take goes on, for the bar above the video; null when everything still records. */
+export const droppedLine = (dropped: readonly Dropped[] | undefined): string | null => dropped?.length ? `${droppedWords(dropped)} Everything else is still recording.` : null

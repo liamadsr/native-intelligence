@@ -94,6 +94,34 @@ describe('the browser’s recorder', () => {
     expect(take.files.filter((f) => f.slot).map((f) => [f.role, f.slot])).toEqual([['camera-1', 'D']])
     expect(take.note).toBe('Camera B could not be opened, so it was left out.')
   })
+
+  it('a camera or the microphone that drops out mid-take is said at once, and the rest goes on recording', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    browser()
+    const made: { stop(): void; state: string }[] = []
+    const Plain = globalThis.MediaRecorder as unknown as new (...args: unknown[]) => { stop(): void; state: string }
+    vi.stubGlobal('MediaRecorder', Object.assign(class extends Plain { constructor(...args: unknown[]) { super(...args); made.push(this) } }, { isTypeSupported: () => true }))
+    const recorder = new BrowserRecorder(offline)
+    await recorder.chooseShare(false)
+    await recorder.prepare(OPTIONS)
+    const said: unknown[] = []
+    const onEnded = vi.fn()
+    await recorder.start({ onStatus: (status) => { said.push(status.dropped?.map((d) => [d.role, d.name])) }, onEnded })
+    vi.advanceTimersByTime(250)
+    expect(said.at(-1)).toBeUndefined()
+    // The browser ends a recorder by itself when its device goes: screen, camera A, B, D, microphone in that order.
+    made[2]!.stop()
+    vi.advanceTimersByTime(250)
+    expect(said.at(-1)).toEqual([['camera-1', 'Desk camera']])
+    made[4]!.stop()
+    vi.advanceTimersByTime(250)
+    expect(said.at(-1)).toEqual([['camera-1', 'Desk camera'], ['microphone', undefined]])
+    expect(onEnded).not.toHaveBeenCalled()
+    expect(made[0]!.state).toBe('recording')
+    const take = await recorder.stop()
+    expect(take.files).toHaveLength(5)
+    expect(take.note).toBe('Desk camera dropped out at 0:00. Your voice stopped at 0:00. What was recorded before that is kept.')
+  })
 })
 
 /** A made-up Mac app; `extraRoles`: one that knows the extra cameras' files. */

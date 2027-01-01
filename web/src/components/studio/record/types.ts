@@ -91,7 +91,12 @@ export type LiveStatus = {
   level: number | null
   /** Each track's upload while it records (browser takes; absent for the Mac app's recorder). */
   tracks?: LiveTrackStatus[]
+  /** The cameras and the microphone that stopped by themselves mid-take (unplugged, out of reach): the rest goes on. */
+  dropped?: Dropped[]
 }
+
+/** A device that dropped out: what it recorded, its name when known, and when in the take. */
+export type Dropped = { role: TakeRole; name?: string; atMs: number }
 
 /**
  * One track of a take being uploaded while it records (`live.ts`):
