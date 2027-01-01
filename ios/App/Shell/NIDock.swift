@@ -18,6 +18,7 @@ struct NIDock: View {
         VStack(spacing: 10) {
             iOSTeamCallBar()
             if recording.hasActiveSession { RecordingBar() }
+            BrowserBar()
             if let ask {
                 if call.isOn, ask.talk {
                     AgentCallBar(ask: ask, typing: $typing)

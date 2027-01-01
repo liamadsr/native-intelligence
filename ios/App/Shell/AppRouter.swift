@@ -28,6 +28,7 @@ enum AppRoute: Hashable {
     case reviews(ReviewsRoute)
     case settings(SettingsRoute)
     case team(TeamChatRoute)
+    case browser
 }
 
 /// Where the person is: one of the bar's places, the pages over it, and what is up over everything.
@@ -72,6 +73,7 @@ final class AppRouter: ObservableObject {
     func forget(signedOut: Bool) {
         Toasts.shared.clear()
         AgentCall.shared.forget()
+        BrowserWatch.shared.forget(signedOut: signedOut)
         ChatTray.shared.forget()
         AskAnywhere.shared.answer = nil
         AskDrafts.shared.offered = nil

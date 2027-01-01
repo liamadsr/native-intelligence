@@ -35,6 +35,8 @@ a new feature there before building it: the links and the rule are in "One desig
 - `Scripts/test-connectors.sh` runs the rules of connected apps (`Core/Models/Connectors/`: what a server's
   tool may do, worked out as `web/src/lib/mcp-client` does it, and the list of apps to add).
 - `Scripts/test-chats.sh` runs the days and the search of the Chats page (`App/Home/ChatRules.swift`).
+- `Scripts/test-browser.sh` runs the rules of the agent's browser on the phone (`Core/Models/Browser/`: which
+  address its picture may come from, when the small window comes and goes, the keys it is sent).
 - To look at a screen without signing in, launch a DEBUG build over made-up data with
   `-previewApp YES -previewPage <screen>`, the screen's name in the design file (`PhMail`, `PhTalkMail`).
   The answers and pages are in `App/Debug/Preview*.swift`. `-previewBar agent|lists` picks the bottom bar.

@@ -106,6 +106,7 @@ extension iOSEveChatViewModel {
         if page == "PhChatPlan" { lines = [(.user, [.text("Plan Valentine’s week for me")]), (.assistant, [.text(PreviewServer.plan)])] }
         if page == "PhChatFail" { lines = [(.user, [.text("What did we sell on Saturday?")])] }
         if page == "PhChatAsk" { lines = [(.user, [.text("Put the spring flowers on the website")])] }
+        if ["PhBrowSmall", "PhBrowAway"].contains(page) { lines = [(.user, [.text("What does Hollis Farm charge for 400 stems?")]), (.assistant, [.text("I’m on their website now. You can watch.")])] }
         setPreview(lines)
         setPreview(state: page)
         if page == "PhAfter", let last = messages.last {

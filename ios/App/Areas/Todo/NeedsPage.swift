@@ -199,10 +199,14 @@ struct NeedsPage: View {
                     }
                     HStack(spacing: 8) {
                         Button(spends ? "Not this one" : "No") { Task { await answer(.dismiss, done: "It won’t happen") } }.buttonStyle(.niCard(.second))
+                        if let site = item.site {
+                            Button("Sign in") { Task { await BrowserWatch.shared.signIn(.init(card: item.id, site: site)) } }.buttonStyle(.niCard(.primary))
+                        } else {
                         Button(spends ? TodoRules.spendingVerb(facts.texts(item), tool: facts.tool) : "Yes") {
                             if spends { paying = true } else { Task { await answer(.accept, done: "Done. It ran once.") } }
                         }
                         .buttonStyle(.niCard(.primary))
+                        }
                     }
                     .disabled(busy)
                     .padding(.top, 14)

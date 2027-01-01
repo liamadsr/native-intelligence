@@ -22,6 +22,8 @@ struct NeedItem: Identifiable, Equatable, Codable {
     let to: String?
     /// The email it answers: the mailbox's own id for the thread.
     var threadID: String?
+    /// Where the agent's browser needs the person to sign in.
+    var site: String?
 
     /// The website's row of a draft that waits on its own.
     var draftRow: String? { source == .draft ? draftID : nil }
@@ -32,7 +34,7 @@ struct NeedItem: Identifiable, Equatable, Codable {
         case "draft_email": draftID == nil ? "Ready to write" : "Ready to send"
         case "question", "needs_input": "Your choice"
         case "needs_review": "Ready to look at"
-        case "approval": "Needs your yes"
+        case "approval": site == nil ? "Needs your yes" : "Needs you to sign in"
         default: "Suggested"
         }
     }
@@ -145,8 +147,10 @@ final class NeedsYou: ObservableObject {
             let emailToAddress: String?
             let emailSubject: String?
             let draftId: String?
+            struct SignIn: Decodable { let site: String? }
+            let browserSignIn: SignIn?
 
-            enum CodingKeys: String, CodingKey { case displayText, description, emailToName, emailToAddress, emailSubject, draftId }
+            enum CodingKeys: String, CodingKey { case displayText, description, emailToName, emailToAddress, emailSubject, draftId, browserSignIn }
             /// The payload differs by kind: a field that isn't words is left out rather than losing the card.
             init(from decoder: Decoder) throws {
                 let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -157,6 +161,7 @@ final class NeedsYou: ObservableObject {
                 emailToAddress = words(.emailToAddress)
                 emailSubject = words(.emailSubject)
                 draftId = words(.draftId)
+                browserSignIn = (try? c.decodeIfPresent(SignIn.self, forKey: .browserSignIn)) ?? nil
             }
         }
     }
@@ -229,7 +234,7 @@ final class NeedsYou: ObservableObject {
             var found = (held.items + (held.asks ?? [])).filter { $0.workspaceId.lowercased() == here }.map { card in
                 NeedItem(id: card.id, source: .card, kind: card.kind, title: card.title ?? card.payload?.displayText ?? "Something to look at",
                          detail: card.why ?? card.payload?.description, at: AppAPI.date(card.createdAt), actionID: nil,
-                         draftID: card.payload?.draftId, to: card.payload?.emailToName ?? card.payload?.emailToAddress)
+                         draftID: card.payload?.draftId, to: card.payload?.emailToName ?? card.payload?.emailToAddress, site: card.payload?.browserSignIn?.site)
             }
             let mine = jobs.items.filter { $0.workspaceId.lowercased() == here }
             found += mine.filter { ["needs_input", "needs_review"].contains($0.status) }.map {

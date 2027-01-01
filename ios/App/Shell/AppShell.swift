@@ -28,6 +28,7 @@ struct AppShell: View {
             }
         }
         .toastHost(above: (router.path.isEmpty ? 142 : 76) + (toasts.overButtons > 0 ? 66 : 0))
+        .overlay(alignment: .bottom) { BrowserWindow() }
         .overlay { if first.stage == .meet { MeetPage().transition(.opacity) } }
         .animation(.easeOut(duration: 0.25), value: first.stage == .meet)
         .sheet(isPresented: $newPassword) { NewPassword() }
@@ -89,6 +90,7 @@ struct AppShell: View {
             #if DEBUG
             if PreviewServer.on { await TeamChatStore.shared.refresh() }
             #endif
+            Task { await BrowserWatch.shared.keep() }
             // The Action Button on a cold launch: the request was parked, because nothing was listening yet.
             if PendingCaptureStart.consume() { router.cover = .recording }
             await NeedsYou.shared.keepFresh()
@@ -123,6 +125,7 @@ struct AppPages: View {
         case .reviews(let route): ReviewsPages(route: route)
         case .settings(let route): SettingsPages(route: route)
         case .team(let route): TeamPages(route: route)
+        case .browser: BrowserPage()
         }
     }
 }

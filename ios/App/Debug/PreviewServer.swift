@@ -34,7 +34,7 @@ enum PreviewServer {
 
     static let answers: [Answer] = home + todo + incoming + made + captures + mail + calendar + leads + people + deals + drive + grow + agents + reviews + settings
     static let pages: [String: [AppRoute]] = [homePages, todoPages, madePages, capturesPages, mailPages, calendarPages, leadsPages, peoplePages, dealsPages,
-                                              drivePages, growPages, agentsPages, reviewsPages, settingsPages].reduce(into: [:]) { $0.merge($1) { a, _ in a } }
+                                              drivePages, growPages, agentsPages, reviewsPages, settingsPages, browserPages].reduce(into: [:]) { $0.merge($1) { a, _ in a } }
 
     /// The more exact path wins; a query is matched when the answer names one.
     static func data(_ method: String, _ path: String) throws -> Data {
@@ -88,6 +88,7 @@ struct AppPreview: View {
             if page == "PhRecord" { AppRouter.shared.cover = .recording }
             ChatSessionStore.shared.general.showPreview(page)
             AgentCall.shared.showPreview(page)
+            BrowserWatch.shared.showPreview(page)
             if page == "PhAsked" { AskAnywhere.shared.answer = .init(words: "What’s new in my mail?", context: nil) }
             guard let path = PreviewServer.pages[page], !path.isEmpty else { return }
             var quick = Transaction()
