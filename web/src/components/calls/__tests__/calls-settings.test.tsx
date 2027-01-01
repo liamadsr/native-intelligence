@@ -4,6 +4,7 @@ import { act } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 const said = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/lib/toast', () => ({ toast: said }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 import { STEPS_DONE, callsPage, mount, polyfill, stubServer, type Asked } from './harness'
 import { CallsSettings } from '../calls-settings'
 import { centsOf, pricesLine, tripLine } from '../calls-facts'

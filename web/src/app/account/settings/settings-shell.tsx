@@ -1,126 +1,41 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+/**
+ * Settings, by itself in the window (the master design file, "Settings by
+ * itself"): its own plain panel at the left with seven groups, one of them on
+ * screen at a time. The app's own columns stay hidden. Over the app while it is open (../(dashboard)/settings-overlay.tsx),
+ * or as a page of its own (./layout.tsx). Under 1000px the panel shows icons
+ * only; under 700px the groups are a list, as on the iPhone.
+ */
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Bug, ChevronLeft, CreditCard, Mic, Link2, Building2, User, UserCircle, Tag, Mail, Phone, Terminal, Cpu, MessageSquare, MessageSquareText, Server, AudioWaveform, Sparkles, Lightbulb, SpellCheck, Keyboard, SlidersHorizontal, TextQuote, Upload, Headphones, BrainCircuit, UserRoundPlus } from 'lucide-react'
-import { cn } from '@/lib/utils'
-import { navRowClass, navSectionLabelClass } from '@/lib/nav-styles'
-import { useIsDesktop } from '@/components/desktop-titlebar'
+import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { useMeetingAgentOn } from '@/hooks/use-meeting-agent-on'
-import { MACOS_TRAFFIC_LIGHT_WIDTH } from '@/lib/platform'
+import { mediaMatches, subscribeMedia } from '@/lib/media-query'
+import { useAssistantName } from '@/lib/voice/assistant-name-store'
 import { AppToaster } from '@/components/toast/app-toaster'
 import { onOpenAppPage } from '@/lib/navigation-events'
-import type { SettingsPath } from '../(dashboard)/settings-overlay'
+import { findSettings, placeOf, settingsAreas, settingsSubPath, shownAreas, type SettingsArea, type SettingsHit } from './settings-areas'
+import { SettingsShellContext, type SettingsShellValue } from './settings-context'
 
-const SIDEBAR_MIN = 180
-const SIDEBAR_MAX = 320
-const SIDEBAR_DEFAULT = 190
-const SIDEBAR_COOKIE = 'sidebar_width'
+export { useSettingsClose, useSettingsNavigate } from './settings-context'
 
-function useSidebarCookieWidth() {
-  const [width, setWidth] = useState(SIDEBAR_DEFAULT)
-  useEffect(() => {
-    const match = document.cookie.match(
-      new RegExp(`(?:^|; )${SIDEBAR_COOKIE}=([^;]*)`),
-    )
-    if (match) {
-      const v = parseInt(match[1], 10)
-      if (v === 0) {
-        setWidth(SIDEBAR_DEFAULT)
-      } else if (v >= SIDEBAR_MIN && v <= SIDEBAR_MAX) {
-        setWidth(v)
-      }
-    }
-  }, [])
-  return width
-}
+/** Under this the panel is icons only, and the search field is in the middle. */
+const ICONS_QUERY = '(max-width: 999px)'
+const subscribeIcons = (onChange: () => void) => subscribeMedia(ICONS_QUERY, onChange)
+const isIcons = () => mediaMatches(ICONS_QUERY)
+/** Under this the groups are a list, with no panel (the iPhone's). */
+const NARROW_QUERY = '(max-width: 699px)'
+const subscribeNarrow = (onChange: () => void) => subscribeMedia(NARROW_QUERY, onChange)
+const isNarrow = () => mediaMatches(NARROW_QUERY)
+const serverNo = () => false
 
-/**
- * A menu link's address: only a page the dashboard's settings overlay has.
- * A type error on a new item here means its page is missing from
- * `settingsPages` in ../(dashboard)/settings-overlay.tsx: add it there.
- */
-type SettingsHref = '/account/settings' | `/account/settings/${Exclude<SettingsPath, ''>}`
-
-interface NavItem {
-  href: SettingsHref
-  label: string
-  icon: typeof Mic
-  /** Only in the desktop app (a desktop-only feature). */
-  desktopOnly?: boolean
-}
-
-export interface NavSection {
-  title: string
-  items: NavItem[]
-}
-
-/** The settings menu. Exported for the overlay's test, which opens every item. */
-export const navSections: NavSection[] = [
-  {
-    title: 'Account',
-    items: [
-      { href: '/account/settings/profile', label: 'Profile', icon: UserCircle },
-      { href: '/account/settings', label: 'Preferences', icon: User },
-      // Availability moved out to its own page under Calendar (Liam, 11-11);
-      // /account/settings/availability redirects to it.
-      { href: '/account/settings/feedback', label: 'Feedback', icon: MessageSquare },
-    ],
-  },
-  {
-    title: 'Features',
-    items: [
-      // Integrations and outbound MCP servers, one list (Claude's Connectors).
-      { href: '/account/settings/connectors', label: 'Connectors', icon: Link2 },
-      // Tasks from a CSV, Linear issues, a Notion export (docs/plans/imports.md).
-      { href: '/account/settings/import', label: 'Import', icon: Upload },
-      // Native Intelligence as an MCP server, for Claude Code / Cursor.
-      { href: '/account/settings/mcp', label: 'NI MCP', icon: Terminal },
-      { href: '/account/settings/environments', label: 'Environments', icon: Server },
-      // Where AI work can run, and the model each job runs on (docs/plans/models-and-jobs.md §5).
-      { href: '/account/settings/models', label: 'Model providers', icon: BrainCircuit },
-      { href: '/account/settings/autonomy', label: 'Autonomy', icon: Sparkles },
-      { href: '/account/settings/memory', label: 'Memory', icon: Lightbulb },
-      { href: '/account/settings/vocabulary', label: 'Vocabulary', icon: SpellCheck },
-      { href: '/account/settings/snippets', label: 'Snippets', icon: TextQuote },
-      { href: '/account/settings/labels', label: 'Labels', icon: Tag },
-      { href: '/account/settings/custom-fields', label: 'Custom fields', icon: SlidersHorizontal },
-      { href: '/account/settings/email-crm', label: 'Email & CRM', icon: Mail },
-      { href: '/account/settings/leads', label: 'Leads', icon: UserRoundPlus },
-      { href: '/account/settings/calls', label: 'Calls', icon: Phone },
-    ],
-  },
-  {
-    title: 'Device',
-    items: [
-      { href: '/account/settings/recording', label: 'Audio', icon: Mic },
-      { href: '/account/settings/voice', label: 'Voice', icon: AudioWaveform },
-      { href: '/account/settings/dictation', label: 'Dictation', icon: Keyboard },
-      { href: '/account/settings/devices', label: 'Devices', icon: Cpu },
-      { href: '/account/settings/phone', label: 'Phone', icon: MessageSquareText },
-    ],
-  },
-  {
-    title: 'Administration',
-    items: [
-      { href: '/account/settings/workspace', label: 'Workspace', icon: Building2 },
-      { href: '/account/settings/billing', label: 'Billing', icon: CreditCard },
-    ],
-  },
-]
-
-/** The nav with the meeting assistant's page in Features, when it is on. Pure. */
-export function withMeetingsItem(sections: NavSection[], on: boolean, icon: NavSection['items'][number]['icon']): NavSection[] {
-  if (!on) return sections
-  return sections.map((s) => {
-    if (s.title !== 'Features') return s
-    const at = s.items.findIndex((i) => i.href === '/account/settings/autonomy')
-    const items = [...s.items]
-    items.splice(at < 0 ? items.length : at + 1, 0, { href: '/account/settings/meetings', label: 'Meetings', icon })
-    return { ...s, items }
-  })
-}
+/** How long a setting opened from the search stays lit. */
+const LIT_MS = 2000
+/** How long to wait for its page to load. */
+const LIGHT_WAIT_MS = 5000
 
 function useIsLocalhost() {
   const [local, setLocal] = useState(false)
@@ -131,36 +46,17 @@ function useIsLocalhost() {
   return local
 }
 
-/** Context for settings views to detect overlay mode and navigate within the overlay */
-const SettingsShellContext = createContext<{
-  isOverlay: boolean
-  closeOverlay: () => void
-  onNavigate: ((href: string) => void) | null
-} | null>(null)
-
-/** Hook for settings views that need to navigate to deep sub-pages.
- *  In overlay mode, navigates within the overlay (no route change).
- *  In standalone mode, uses router.push as normal. */
-export function useSettingsNavigate() {
-  const ctx = useContext(SettingsShellContext)
-  const router = useRouter()
-
-  return useCallback((href: string) => {
-    if (ctx?.isOverlay && ctx.onNavigate) {
-      ctx.onNavigate(href)
-    } else {
-      router.push(href)
-    }
-  }, [ctx, router])
+/** A group's icon: in its section's color, or the agent's orb. */
+export function AreaIcon({ area, size }: { area: SettingsArea; size: number }) {
+  if (area.id === 'agent') return <AgentOrb state="resting" size={size} />
+  return <area.icon aria-hidden data-nav-icon="" data-fill={area.fill} style={{ width: size, height: size }} />
 }
 
-/** Close the settings overlay from within a settings view. No-op in standalone
- *  (full-page) mode, where there's no overlay to close. */
-export function useSettingsClose() {
-  const ctx = useContext(SettingsShellContext)
-  return useCallback(() => {
-    ctx?.closeOverlay()
-  }, [ctx])
+/** The row a setting's name is in, on the page in `root`. */
+function findSettingRow(root: HTMLElement, name: string): HTMLElement | null {
+  const want = name.toLowerCase()
+  const named = [...root.querySelectorAll<HTMLElement>('.st-body :is(.st-l, label, h2, h3, p)')].find((el) => el.textContent?.trim().toLowerCase() === want)
+  return named?.closest<HTMLElement>('.st-row, .st-sec') ?? named ?? null
 }
 
 export function SettingsShell({
@@ -170,162 +66,353 @@ export function SettingsShell({
   onNavigate,
   onClose,
 }: {
-  children: React.ReactNode
-  /** When true, rendered inside a Dialog overlay — no title bar or page chrome */
+  children: ReactNode
+  /** Over the app, in a dialog. */
   isOverlay?: boolean
-  /** Active sub-path for overlay mode (e.g. "recording", "") */
+  /** The page shown, in the overlay ("recording", ""). */
   activeSubPath?: string
-  /** Navigation callback for overlay mode — replaces Link */
+  /** Goes to another page inside the overlay. */
   onNavigate?: (href: string) => void
-  /** Close callback for overlay mode */
   onClose?: () => void
 }) {
   const pathname = usePathname()
-  const isDesktop = useIsDesktop()
-  const sidebarWidth = useSidebarCookieWidth()
-  const isLocal = useIsLocalhost()
-  // On a phone (under md) the menu and the page take turns: side by side, the
-  // menu covered half the page. A page opens first; its bar leads to the menu.
-  const [menuOpen, setMenuOpen] = useState(false)
-  const meetingsOn = useMeetingAgentOn()
-  const baseSections = withMeetingsItem(navSections, meetingsOn, Headphones)
+  const router = useRouter()
+  const { name } = useAssistantName()
+  const meetings = useMeetingAgentOn()
+  const local = useIsLocalhost()
+  const narrow = useSyncExternalStore(subscribeNarrow, isNarrow, serverNo)
+  const icons = useSyncExternalStore(subscribeIcons, isIcons, serverNo)
+  const areas = useMemo(() => shownAreas(settingsAreas(name), { meetings, local }), [name, meetings, local])
 
-  const sections: NavSection[] = isLocal
-    ? [
-        ...baseSections,
-        {
-          title: 'Developer',
-          items: [
-            { href: '/account/settings/developer', label: 'Dev Tools', icon: Bug },
-          ],
-        },
-      ]
-    : baseSections
+  const subPath = isOverlay ? settingsSubPath(activeSubPath ?? '') : settingsSubPath(pathname ?? '')
+  const place = useMemo(() => placeOf(areas, subPath), [areas, subPath])
+  const [lastAreaId, setLastAreaId] = useState<string | null>(null)
+  if (place && place.area.id !== lastAreaId) setLastAreaId(place.area.id)
+  const lastArea = areas.find((a) => a.id === lastAreaId) ?? null
+  const current = place?.area ?? lastArea
 
-  // Determine active state: overlay uses activeSubPath, standalone uses pathname
-  const getIsActive = (href: string) => {
-    if (isOverlay) {
-      const itemSubPath = href.replace(/^\/account\/settings\/?/, '')
-      const active = activeSubPath || ''
-      // A page under an item (a connector's own page) keeps the item lit; Preferences ('') only matches itself.
-      return itemSubPath === active || (itemSubPath !== '' && active.startsWith(`${itemSubPath}/`))
-    }
-    return href === '/account/settings'
-      ? pathname === '/account/settings'
-      : pathname.startsWith(href)
-  }
+  // The search: what is typed in the panel's field, or the field in the middle where the panel has no room for it.
+  const [query, setQuery] = useState('')
+  const [findOpen, setFindOpen] = useState(false)
+  const finding = findOpen || query.trim() !== ''
+  const stopFinding = useCallback(() => {
+    setQuery('')
+    setFindOpen(false)
+  }, [])
+  const hits = useMemo(() => findSettings(areas, query), [areas, query])
+  const [at, setAt] = useState(0)
+  const picked = Math.max(0, Math.min(at, hits.length - 1))
+  // A phone starts at the list of groups, unless a page was asked for.
+  const [listOpen, setListOpen] = useState(subPath === '')
+  const showList = narrow && listOpen && !finding
 
-  const activeLabel = sections.flatMap((s) => s.items).find((i) => getIsActive(i.href) && i.href !== '/account/settings')?.label ?? 'Preferences'
+  const [values] = useState(() => new Map<string, unknown>())
+  const page = useRef<HTMLDivElement>(null)
+  const nav = useRef<HTMLElement>(null)
 
-  const handleNavClick = (href: string, e: React.MouseEvent) => {
-    setMenuOpen(false)
-    if (onNavigate) {
+  const go = useCallback(
+    (href: string) => {
+      stopFinding()
+      setListOpen(false)
+      if (isOverlay && onNavigate) onNavigate(href)
+      else router.push(href)
+    },
+    [isOverlay, onNavigate, router, stopFinding],
+  )
+
+  useLayoutEffect(() => {
+    if (page.current) page.current.scrollTop = 0
+  }, [subPath, finding, showList])
+
+  // Escape leaves the search first. In the capture phase on the window: the
+  // dialog around Settings hears it on the document, and would close it all.
+  useEffect(() => {
+    if (!finding) return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing) return
       e.preventDefault()
-      onNavigate(href)
+      e.stopPropagation()
+      stopFinding()
     }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [finding, stopFinding])
+
+  // The setting picked in the search: lit once its page is there.
+  const [light, setLight] = useState<{ name: string; subPath: string } | null>(null)
+  useEffect(() => {
+    if (!light || light.subPath !== subPath || finding) return
+    let row: HTMLElement | null = null
+    let off: ReturnType<typeof setTimeout> | undefined
+    const root = page.current
+    if (!root) return
+    const giveUp = setTimeout(() => setLight(null), LIGHT_WAIT_MS)
+    const look = () => {
+      row = findSettingRow(root, light.name)
+      if (!row) return
+      watch.disconnect()
+      clearTimeout(giveUp)
+      row.setAttribute('data-lit', '')
+      row.scrollIntoView?.({ block: 'center' })
+      off = setTimeout(() => setLight(null), LIT_MS)
+    }
+    const watch = new MutationObserver(look)
+    watch.observe(root, { childList: true, subtree: true })
+    look()
+    return () => {
+      watch.disconnect()
+      clearTimeout(giveUp)
+      clearTimeout(off)
+      row?.removeAttribute('data-lit')
+    }
+  }, [light, subPath, finding])
+
+  const pick = (hit: SettingsHit) => {
+    setLight(hit.light ? { name: hit.light, subPath: settingsSubPath(hit.href) } : null)
+    go(hit.href)
   }
 
-  const outerClass = isOverlay
-    ? 'relative flex h-full flex-col overflow-hidden bg-sidebar'
-    : 'relative flex h-dvh flex-col overflow-hidden bg-sidebar'
+  const onAreaKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+    const links = [...(nav.current?.querySelectorAll<HTMLElement>('a') ?? [])]
+    const at = links.indexOf(e.target as HTMLElement)
+    if (at < 0) return
+    e.preventDefault()
+    const next = (at + (e.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length
+    links[next].focus()
+    go(areas[next].href)
+  }
 
-  const shellContext = useMemo(() => ({
-    isOverlay: !!isOverlay,
-    closeOverlay: onClose || (() => {}),
-    onNavigate: onNavigate || null,
-  }), [isOverlay, onClose, onNavigate])
+  const value = useMemo<SettingsShellValue>(
+    () => ({
+      isOverlay: !!isOverlay,
+      closeOverlay: onClose ?? (() => {}),
+      onNavigate: isOverlay && onNavigate ? go : null,
+      areas,
+      place,
+      lastArea,
+      values,
+    }),
+    [isOverlay, onClose, onNavigate, go, areas, place, lastArea, values],
+  )
+
+  const field = (big: boolean) => (
+    <FindField
+      big={big}
+      query={query}
+      hits={hits}
+      picked={picked}
+      onQuery={(q) => {
+        setQuery(q)
+        setAt(0)
+      }}
+      onMove={setAt}
+      onPick={pick}
+    />
+  )
+  const findButton = (
+    <button type="button" className="st-round" aria-label="Find a setting" title="Find a setting" aria-pressed={finding} onClick={() => (finding ? stopFinding() : setFindOpen(true))}>
+      <Search aria-hidden />
+    </button>
+  )
 
   return (
-    <SettingsShellContext.Provider value={shellContext}>
-    <div className={outerClass}>
-      {/* Title bar spacer — in both modes this clears the macOS traffic lights
-          and acts as a window drag region (matching the main tab bar). */}
-      {isOverlay ? (
-        <div data-tauri-drag-region className="h-11 shrink-0" />
-      ) : (
-        <>
-          <div
-            data-tauri-drag-region
-            className="flex h-11 shrink-0 items-center bg-sidebar -mt-0.5"
-          />
-        </>
-      )}
+    <SettingsShellContext.Provider value={value}>
+      <div data-settings="" className={isOverlay ? 'st-main h-full' : 'st-main h-dvh'}>
+        {!narrow && (
+          <aside className="st-panel" data-settings-panel="">
+            {/* The window's own buttons are over this, in the desktop app. */}
+            <div className="st-panel-top" data-tauri-drag-region />
+            <p className="st-panel-title">Settings</p>
+            {icons ? findButton : field(false)}
+            <nav ref={nav} aria-label="Settings" onKeyDown={onAreaKey}>
+              <ul className="st-areas">
+                {areas.map((area) => (
+                  <li key={area.id}>
+                    <AreaLink area={area} current={!finding && area.id === current?.id} onGo={go} />
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          </aside>
+        )}
 
-      {/* A phone's bar: which page this is, and the way to the others. */}
-      <div className={cn('flex h-11 shrink-0 items-center gap-1 px-2 md:hidden', menuOpen && 'hidden')}>
-        <button type="button" onClick={() => setMenuOpen(true)} className="flex h-11 items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground">
-          <ChevronLeft className="h-4 w-4" />
-          Settings
-        </button>
-        <span className="min-w-0 truncate text-sm font-medium">{activeLabel}</span>
-      </div>
+        <div className="st-side">
+          <header className="st-head" data-tauri-drag-region>
+            {narrow && !showList && (
+              <button
+                type="button"
+                className="st-back st-to-list"
+                onClick={() => {
+                  stopFinding()
+                  setListOpen(true)
+                }}
+              >
+                <ChevronLeft aria-hidden />
+                Settings
+              </button>
+            )}
+            <div className="st-exit">
+              {narrow && findButton}
+              {isOverlay ? (
+                <button type="button" className="st-round" aria-label="Close settings" title="Close, Esc" onClick={onClose}>
+                  <X aria-hidden />
+                </button>
+              ) : (
+                <Link href="/account" className="st-round" aria-label="Close settings" title="Close">
+                  <X aria-hidden />
+                </Link>
+              )}
+            </div>
+          </header>
 
-      {/* Below title bar: nav sidebar + content */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Settings navigation sidebar */}
-        <div
-          style={{ '--settings-menu': `${isOverlay ? SIDEBAR_DEFAULT : sidebarWidth}px` } as React.CSSProperties}
-          className={cn('w-full shrink-0 flex-col bg-sidebar px-3 pb-3 md:flex md:w-[var(--settings-menu)]', menuOpen ? 'flex' : 'hidden')}
-        >
-          {isOverlay ? (
-            <button
-              onClick={onClose}
-              className="mt-3 mb-3 inline-flex self-start items-center gap-1.5 rounded-full border border-foreground/10 px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <ArrowLeft className="h-3 w-3" />
-              <span>Back to app</span>
-              <kbd className="ml-0.5 inline-flex h-[18px] items-center justify-center rounded-[4px] border bg-muted/60 px-1 text-[10px] font-medium text-muted-foreground">Esc</kbd>
-            </button>
-          ) : (
-            <Link
-              href="/account"
-              className="mb-3 inline-flex self-start items-center gap-1.5 rounded-full border border-foreground/10 px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <ArrowLeft className="h-3 w-3" />
-              <span>Back to app</span>
-            </Link>
-          )}
-          <nav className="scrollbar-hide flex flex-1 flex-col gap-5 overflow-y-auto">
-            {sections.map((section) => (
-              <div key={section.title}>
-                <div className={navSectionLabelClass}>
-                  {section.title}
-                </div>
-                <div className="flex flex-col gap-1">
-                  {section.items.filter((item) => isDesktop || !item.desktopOnly).map((item) => {
-                    const isActive = getIsActive(item.href)
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        onClick={(e) => handleNavClick(item.href, e)}
-                        className={navRowClass(isActive)}
-                      >
-                        <item.icon className="h-4 w-4 shrink-0" />
-                        <span className="min-w-0 truncate">{item.label}</span>
-                      </Link>
-                    )
-                  })}
-                </div>
+          <div ref={page} className="st-page" data-settings-scroll="">
+            {finding && (
+              <div className="st-col" data-settings-find="">
+                {(icons || narrow) && field(true)}
+                <FindHits query={query} hits={hits} picked={picked} onMove={setAt} onPick={pick} />
               </div>
-            ))}
-            <div className="flex-1" />
-          </nav>
+            )}
+            {showList && <AreaList areas={areas} onGo={go} />}
+            {/* Kept while the search is open: what was typed on the page is still there after it. */}
+            <div hidden={finding || showList}>{children}</div>
+          </div>
         </div>
 
-        {/* Content area */}
-        <div className={cn(
-          'min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg bg-background max-md:rounded-none',
-          !isOverlay && 'md:mb-2 md:mr-2',
-          menuOpen && 'max-md:hidden',
-        )}>
-          {children}
-        </div>
+        {/* Settings as a page of its own has no dashboard around it to show the pop-ups or open their pages. */}
+        {!isOverlay && <StandaloneToasts />}
       </div>
-      {/* Settings as a page of its own has no dashboard around it to show the pop-ups or open their pages. */}
-      {!isOverlay && <StandaloneToasts />}
-    </div>
     </SettingsShellContext.Provider>
+  )
+}
+
+function AreaLink({ area, current, onGo }: { area: SettingsArea; current: boolean; onGo: (href: string) => void }) {
+  return (
+    <Link
+      href={area.href}
+      data-section={area.section}
+      data-settings-area={area.id}
+      aria-current={current ? 'page' : undefined}
+      title={area.label}
+      className="st-area"
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+        e.preventDefault()
+        onGo(area.href)
+      }}
+    >
+      <AreaIcon area={area} size={20} />
+      <span>{area.label}</span>
+    </Link>
+  )
+}
+
+/** The groups as a list, on a narrow window. */
+function AreaList({ areas, onGo }: { areas: SettingsArea[]; onGo: (href: string) => void }) {
+  return (
+    <div className="st-col" data-settings-list="">
+      <h1 className="st-h1">Settings</h1>
+      <nav aria-label="Settings" className="st-rows mt-6">
+        {areas.map((area) => (
+          <button key={area.id} type="button" className="st-into" data-section={area.section} onClick={() => onGo(area.href)}>
+            <AreaIcon area={area} size={22} />
+            <span className="n">{area.label}</span>
+            <ChevronRight aria-hidden />
+          </button>
+        ))}
+      </nav>
+    </div>
+  )
+}
+
+/** Find a setting: in the panel, or `big` in the middle, where it takes the keys as it opens. */
+function FindField({
+  big,
+  query,
+  hits,
+  picked,
+  onQuery,
+  onMove,
+  onPick,
+}: {
+  big: boolean
+  query: string
+  hits: SettingsHit[]
+  picked: number
+  onQuery: (query: string) => void
+  onMove: (at: number) => void
+  onPick: (hit: SettingsHit) => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (big) input.current?.focus()
+  }, [big])
+
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || hits.length === 0) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      onMove((picked + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      onPick(hits[picked])
+    }
+  }
+
+  return (
+    <label className={big ? 'st-search is-big' : 'st-search'}>
+      <Search aria-hidden />
+      <input
+        ref={input}
+        type="text"
+        role="combobox"
+        aria-label="Find a setting"
+        aria-expanded={hits.length > 0}
+        aria-controls="st-hits"
+        aria-activedescendant={hits.length > 0 ? `st-hit-${picked}` : undefined}
+        autoComplete="off"
+        placeholder="Find a setting"
+        value={query}
+        onChange={(e) => onQuery(e.target.value)}
+        onKeyDown={onKey}
+      />
+      {query && (
+        <button
+          type="button"
+          className="st-ib"
+          aria-label="Clear"
+          onClick={() => {
+            onQuery('')
+            input.current?.focus()
+          }}
+        >
+          <X aria-hidden />
+        </button>
+      )}
+    </label>
+  )
+}
+
+function FindHits({ query, hits, picked, onMove, onPick }: { query: string; hits: SettingsHit[]; picked: number; onMove: (at: number) => void; onPick: (hit: SettingsHit) => void }) {
+  return (
+    <>
+      <div id="st-hits" role="listbox" aria-label="Settings that match" className="st-rows mt-5">
+        {hits.map((hit, i) => (
+          <button key={hit.key} id={`st-hit-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === picked} className="st-into" onMouseMove={() => onMove(i)} onClick={() => onPick(hit)}>
+            <span className="n">
+              {hit.label}
+              <small>{hit.where}</small>
+            </span>
+            <ChevronRight aria-hidden />
+          </button>
+        ))}
+      </div>
+      {query.trim() && hits.length === 0 && (
+        <p className="st-foot" role="status">
+          No setting matches “{query.trim()}”.
+        </p>
+      )}
+    </>
   )
 }
 

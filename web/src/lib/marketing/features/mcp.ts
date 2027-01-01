@@ -18,7 +18,7 @@ export const mcp: FeaturePage = {
       id: 'connect',
       nav: 'Connect',
       title: 'Connect in a minute.',
-      body: 'Open Settings › NI MCP and pick your app. Some apps install in one click, some take one command, and the rest take the server address pasted in their settings.',
+      body: 'Open Settings › Other AI apps and pick your app. Some apps install in one click, some take one command, and the rest take the server address pasted in their settings.',
       points: [
         'Cursor installs in one click',
         'Claude and ChatGPT connect with the server address',
@@ -59,7 +59,7 @@ export const mcp: FeaturePage = {
       id: 'revoke',
       nav: 'Revoke',
       title: 'Take access back any time.',
-      body: 'Settings › NI MCP lists the apps you have connected. Revoke one and it can no longer reach your workspace.',
+      body: 'Settings › Other AI apps lists the apps you have connected. Revoke one and it can no longer reach your workspace.',
     },
     {
       id: 'other-way',
@@ -71,7 +71,7 @@ export const mcp: FeaturePage = {
   faq: [
     {
       q: 'Which AI apps work?',
-      a: 'Claude, ChatGPT and Cursor, and other MCP clients that sign in with OAuth. Settings › NI MCP shows how to add each one.',
+      a: 'Claude, ChatGPT and Cursor, and other MCP clients that sign in with OAuth. Settings › Other AI apps shows how to add each one.',
     },
     {
       q: 'Can I connect an app that only reads?',
@@ -79,7 +79,7 @@ export const mcp: FeaturePage = {
     },
     {
       q: 'What happens if I stop using the app?',
-      a: 'Revoke its access in Settings › NI MCP. It can no longer reach your workspace.',
+      a: 'Revoke its access in Settings › Other AI apps. It can no longer reach your workspace.',
     },
     {
       q: 'Do I need an API key?',

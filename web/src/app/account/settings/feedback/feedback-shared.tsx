@@ -85,24 +85,24 @@ export const TYPE_META: Record<
   { label: string; short: string; icon: LucideIcon; text: string; bg: string; border: string }
 > = {
   feedback: {
-    label: 'Feedback',
-    short: 'Feedback',
+    label: 'Idea',
+    short: 'Idea',
     icon: MessageSquare,
     text: 'text-violet-600 dark:text-violet-400',
     bg: 'bg-violet-500/10',
     border: 'border-violet-500/20',
   },
   feature_request: {
-    label: 'Feature request',
-    short: 'Feature',
+    label: 'Request',
+    short: 'Request',
     icon: Lightbulb,
     text: 'text-amber-600 dark:text-amber-400',
     bg: 'bg-amber-500/10',
     border: 'border-amber-500/20',
   },
   bug: {
-    label: 'Bug',
-    short: 'Bug',
+    label: 'Problem',
+    short: 'Problem',
     icon: Bug,
     text: 'text-rose-600 dark:text-rose-400',
     bg: 'bg-rose-500/10',
@@ -112,17 +112,17 @@ export const TYPE_META: Record<
 
 /** Ordered list for the create selector. */
 export const TYPE_OPTIONS: { value: FeedbackType; label: string; description: string }[] = [
-  { value: 'feedback', label: 'Feedback', description: 'Share a thought or impression' },
-  { value: 'feature_request', label: 'Feature request', description: 'Suggest something new' },
-  { value: 'bug', label: 'Bug', description: 'Report something broken' },
+  { value: 'feedback', label: 'Idea', description: 'Share a thought or impression' },
+  { value: 'feature_request', label: 'Request', description: 'Suggest something new' },
+  { value: 'bug', label: 'Problem', description: 'Report something broken' },
 ]
 
 /** Type filter chips for the toolbar (with an "all" option). */
 export const TYPE_FILTERS: { value: FeedbackType | 'all'; label: string }[] = [
   { value: 'all', label: 'All' },
-  { value: 'feedback', label: 'Feedback' },
-  { value: 'feature_request', label: 'Features' },
-  { value: 'bug', label: 'Bugs' },
+  { value: 'feedback', label: 'Ideas' },
+  { value: 'feature_request', label: 'Requests' },
+  { value: 'bug', label: 'Problems' },
 ]
 
 /** An icon + label badge identifying the kind of post. */
@@ -159,7 +159,7 @@ const VISIBILITY_META: Record<
 > = {
   public: {
     label: 'Public',
-    description: 'Visible on the board — anyone can see and upvote it',
+    description: 'Visible on the board. Anyone can see and upvote it',
     icon: Globe,
   },
   private: {
@@ -213,7 +213,7 @@ export function VisibilityToggle({
         checked={isPublic}
         disabled={disabled}
         onCheckedChange={(checked) => onChange(checked ? 'public' : 'private')}
-        aria-label={isPublic ? 'Public — anyone can see this' : 'Private — only you can see this'}
+        aria-label={isPublic ? 'Public: anyone can see this' : 'Private: only you can see this'}
         className="data-[state=checked]:bg-emerald-500"
       />
     </div>

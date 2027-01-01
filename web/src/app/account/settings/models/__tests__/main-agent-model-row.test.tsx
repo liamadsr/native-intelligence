@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Preferences › Assistant › Model (../main-agent-model-row.tsx): the main
+ * Name and model › the model row (../main-agent-model-row.tsx): the main
  * agent's model in words, read from /api/account/ai-jobs, and a link that
  * opens Settings › Models the way other in-settings links do.
  */
@@ -11,7 +11,7 @@ import { act, createElement as h } from 'react'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const navigate = vi.fn()
-vi.mock('../../settings-shell', () => ({ useSettingsNavigate: () => navigate }))
+vi.mock('../../settings-context', async (original) => ({ ...(await original<typeof import('../../settings-context')>()), useSettingsNavigate: () => navigate }))
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => h('a', { href, ...rest }, children),
 }))

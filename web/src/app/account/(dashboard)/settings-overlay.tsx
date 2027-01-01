@@ -14,6 +14,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { SettingsShell } from '../settings/settings-shell'
+import type { SettingsAreaId } from '../settings/settings-areas'
 import { onOAuthCallback, onOpenAppPage, onSoftNavigate } from '@/lib/navigation-events'
 import { getIntegration } from '@/lib/integrations/catalog'
 import { consumeOAuthReturnClaim } from '@/lib/integrations/oauth-return-claim'
@@ -48,27 +49,6 @@ export function useOptionalSettingsOverlay() {
 
 import { lazy, Suspense } from 'react'
 
-/** Wrapper that adds the standard settings page chrome (header + centered max-width) */
-function SettingsPageWrapper({
-  title,
-  description,
-  maxWidth = 'max-w-2xl',
-  children,
-}: {
-  title: string
-  description: string
-  maxWidth?: string
-  children: React.ReactNode
-}) {
-  return (
-    <div className={`mx-auto ${maxWidth} px-8 py-8`}>
-      <h1 className="text-lg font-semibold">{title}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-      <div className="mt-8">{children}</div>
-    </div>
-  )
-}
-
 // ── Static settings views ──────────────────────────────────────────
 
 type SettingsView = React.LazyExoticComponent<React.ComponentType>
@@ -80,21 +60,21 @@ type SettingsView = React.LazyExoticComponent<React.ComponentType>
  * `__tests__/overlay-resolves-menu.test.tsx` checks the menu and the
  * settings/**\/page.tsx files against it as well.
  */
+const areaPage = (id: SettingsAreaId): SettingsView =>
+  lazy(() => import('../settings/settings-area-page').then(m => ({ default: () => <m.SettingsAreaPage id={id} /> })))
+
 const settingsPages = {
-  '': lazy(() => import('../settings/preferences-view').then(m => ({
-    default: () => (
-      <SettingsPageWrapper title="Preferences" description="Manage your account preferences and settings.">
-        <m.PreferencesView />
-      </SettingsPageWrapper>
-    ),
-  }))),
-  'profile': lazy(() => import('../settings/profile/profile-view').then(m => ({
-    default: () => (
-      <SettingsPageWrapper title="Profile" description="Manage your personal profile and workspace access.">
-        <m.ProfileView />
-      </SettingsPageWrapper>
-    ),
-  }))),
+  // The seven groups (settings-areas.ts). Settings opens at the first.
+  '': areaPage('you'),
+  'agent': areaPage('agent'),
+  'apps': areaPage('apps'),
+  'talking': areaPage('talking'),
+  'customers': areaPage('customers'),
+  'computers': areaPage('computers'),
+  'organization': areaPage('workspace'),
+  'preferences': lazy(() => import('../settings/preferences-view').then(m => ({ default: m.PreferencesView }))),
+  'name-and-model': lazy(() => import('../settings/name-and-model/name-and-model-view').then(m => ({ default: m.NameAndModelView }))),
+  'profile': lazy(() => import('../settings/profile/profile-view').then(m => ({ default: m.ProfileView }))),
   'recording': lazy(() => import('../settings/recording/recording-settings-view').then(m => ({ default: m.RecordingSettingsView }))),
   'voice': lazy(() => import('../settings/voice/voice-settings-view').then(m => ({ default: m.VoiceSettingsView }))),
   // Every AI job and the model it runs on (docs/plans/models-and-jobs.md §5); the view has its own page chrome.
@@ -103,14 +83,11 @@ const settingsPages = {
   'memory': lazy(() => import('../settings/memory/memory-settings-view').then(m => ({ default: m.MemorySettingsView }))),
   'connectors': lazy(() => import('../settings/connectors/connectors-view').then(m => ({ default: m.ConnectorsView }))),
   'connectors/slack': lazy(() => import('../settings/connectors/slack-connector-view').then(m => ({ default: m.SlackConnectorView }))),
-  'workspace': lazy(() => import('../settings/workspace/workspace-settings-view').then(m => ({ default: m.WorkspaceSettingsView }))),
-  'billing': lazy(() => import('../settings/billing/billing-view').then(m => ({
-    default: () => (
-      <SettingsPageWrapper title="Billing" description="Manage your subscription and view usage." maxWidth="max-w-4xl">
-        <m.BillingView />
-      </SettingsPageWrapper>
-    ),
-  }))),
+  // One view, a part at a time: the workspace's name and plan, its features, its people.
+  'workspace': lazy(() => import('../settings/workspace/workspace-settings-view').then(m => ({ default: () => <m.WorkspaceSettingsView part="general" /> }))),
+  'features': lazy(() => import('../settings/workspace/workspace-settings-view').then(m => ({ default: () => <m.WorkspaceSettingsView part="features" /> }))),
+  'people': lazy(() => import('../settings/workspace/workspace-settings-view').then(m => ({ default: () => <m.WorkspaceSettingsView part="people" /> }))),
+  'billing': lazy(() => import('../settings/billing/billing-view').then(m => ({ default: () => <m.BillingView /> }))),
   'feedback': lazy(() => import('../settings/feedback/feedback-settings-view').then(m => ({ default: m.FeedbackSettingsView }))),
   'labels': lazy(() => import('../settings/labels/labels-settings-view').then(m => ({ default: m.LabelsSettingsView }))),
   'custom-fields': lazy(() => import('../settings/custom-fields/custom-fields-settings-view').then(m => ({ default: m.CustomFieldsSettingsView }))),
@@ -141,15 +118,7 @@ const settingsViews: Record<string, SettingsView> = { ...settingsPages }
 // eliminate the import from production bundles entirely — the view can never be
 // loaded or rendered in prod, even via a direct openSettings('developer') call.
 if (process.env.NODE_ENV !== 'production') {
-  settingsViews['developer'] = lazy(() =>
-    import('../settings/developer/dev-settings-view').then((m) => ({
-      default: () => (
-        <SettingsPageWrapper title="Developer" description="Tools for local development and testing. Not available in production.">
-          <m.DevSettingsView />
-        </SettingsPageWrapper>
-      ),
-    })),
-  )
+  settingsViews['developer'] = lazy(() => import('../settings/developer/dev-settings-view').then((m) => ({ default: m.DevSettingsView })))
 }
 
 // ── Dynamic settings views (connector details) ─────────────────────
@@ -188,6 +157,14 @@ export function normalizeSettingsSubPath(subPath: string): string {
     .replace(/^integrations(?=\/|$)/, 'connectors')
     // Read anywhere moved into Voice (2026-10-22), like its page's redirect.
     .replace(/^read-anywhere$/, 'voice')
+}
+
+/**
+ * The same, for a link to a part of the old long Workspace page, which is a
+ * page of its own now: `workspace#features`.
+ */
+function subPathOf(path: string): string {
+  return /^workspace\/?#features$/.test(path) ? 'features' : normalizeSettingsSubPath(path)
 }
 
 /**
@@ -256,10 +233,10 @@ export function resolveView(rawSubPath: string): React.ReactNode | null {
  */
 function UnknownSettingsPage({ onOpenFullPage }: { onOpenFullPage: () => void }) {
   return (
-    <div data-settings-unknown="" className="mx-auto max-w-2xl px-8 py-8">
-      <h1 className="text-lg font-semibold">This page can&apos;t be shown here</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Pick another page in the menu, or try opening this one on its own.</p>
-      <Button variant="outline" size="sm" className="mt-4" onClick={onOpenFullPage}>
+    <div className="st-col" data-settings-unknown="">
+      <h1 className="st-h1">This page can&apos;t be shown here</h1>
+      <p className="st-intro">Pick another group at the left, or try opening this one on its own.</p>
+      <Button variant="outline" size="sm" className="ml-5 mt-5 rounded-full" onClick={onOpenFullPage}>
         Open the full page
       </Button>
     </div>
@@ -297,7 +274,7 @@ export function SettingsOverlayProvider({ children }: { children: ReactNode }) {
       setIsOpen(false)
       return
     }
-    setSubPath(normalizeSettingsSubPath(path || ''))
+    setSubPath(subPathOf(path || ''))
     setIsOpen(true)
   }, [])
 
@@ -314,7 +291,7 @@ export function SettingsOverlayProvider({ children }: { children: ReactNode }) {
         setIsOpen(false)
         return
       }
-      setSubPath(normalizeSettingsSubPath(match[1] || ''))
+      setSubPath(subPathOf(match[1] || ''))
       return
     }
     // Non-settings destinations (e.g. the Voice view's "Teach Native Intelligence" CTA →
@@ -362,7 +339,7 @@ export function SettingsOverlayProvider({ children }: { children: ReactNode }) {
       const match = path.match(/^\/account\/settings\/?(.*)$/)
       if (match) {
         if (openMovedSettingsPage(match[1] || '', 'desktop')) return
-        setSubPath(normalizeSettingsSubPath(match[1] || ''))
+        setSubPath(subPathOf(match[1] || ''))
         setIsOpen(true)
       } else {
         // A meeting or an agent opened from the menu bar: it is under the overlay.
@@ -381,7 +358,7 @@ export function SettingsOverlayProvider({ children }: { children: ReactNode }) {
           <DialogPrimitive.Content
             // Settings fill the main area: Back and Forward walk them (navigation/app-trail-world.ts), unlike other dialogs.
             data-settings-overlay=""
-            className="fixed inset-0 z-50 bg-sidebar data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:slide-out-to-bottom-2 data-[state=open]:slide-in-from-bottom-2 duration-200"
+            className="fixed inset-0 z-50 bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:slide-out-to-bottom-2 data-[state=open]:slide-in-from-bottom-2 duration-200"
             onOpenAutoFocus={(e) => e.preventDefault()}
           >
             <DialogPrimitive.Title className="sr-only">Settings</DialogPrimitive.Title>
@@ -391,22 +368,17 @@ export function SettingsOverlayProvider({ children }: { children: ReactNode }) {
               onNavigate={handleNavigate}
               onClose={closeSettings}
             >
-              {/* No visible scrollbar: WebKit swaps the overlay bar for one that
-                  takes width (the hover rule on scrollbar-color, tailwind.css),
-                  and the centred page jumped sideways each time. It still
-                  scrolls by trackpad and wheel. */}
-              <div className="scrollbar-hide h-full overflow-y-auto">
-                <Suspense fallback={<SettingsLoader />}>
-                  {resolved ?? (
-                    <UnknownSettingsPage
-                      onOpenFullPage={() => {
-                        setIsOpen(false)
-                        router.push(`/account/settings/${subPath}`)
-                      }}
-                    />
-                  )}
-                </Suspense>
-              </div>
+              {/* The shell scrolls it (settings-shell.tsx). */}
+              <Suspense fallback={<SettingsLoader />}>
+                {resolved ?? (
+                  <UnknownSettingsPage
+                    onOpenFullPage={() => {
+                      setIsOpen(false)
+                      router.push(`/account/settings/${subPath}`)
+                    }}
+                  />
+                )}
+              </Suspense>
             </SettingsShell>
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>

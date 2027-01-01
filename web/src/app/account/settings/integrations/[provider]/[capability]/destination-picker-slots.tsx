@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertTriangle, Check, Loader2 } from 'lucide-react'
+import { Check, Loader2 } from 'lucide-react'
 import { ThinkingOrb } from 'thinking-orbs'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
@@ -44,28 +44,23 @@ export function ReconnectBanner({
   connecting: boolean
 }) {
   return (
-    <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3">
-      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-      <div className="flex-1">
-        <p className="text-sm font-medium">
-          Reconnect {provider} to manage the destination
-        </p>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Native Intelligence can no longer use your stored {provider} authorization, so{' '}
-          {pickerList} can&apos;t load. Reconnect to choose where pushed actions
-          land.
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-2.5 h-7 text-xs"
-          onClick={onReconnect}
-          disabled={connecting}
-        >
-          {connecting ? <Loader2 className="mr-1.5 h-3 w-3 animate-spin" /> : null}
-          Reconnect {provider}
-        </Button>
-      </div>
+    <div className="st-note is-warn !mt-0">
+      <p className="font-medium">Reconnect {provider} to manage the destination</p>
+      <p className="mt-0.5 text-sm text-muted-foreground">
+        Native Intelligence can no longer use your stored {provider} authorization, so{' '}
+        {pickerList} can&apos;t load. Reconnect to choose where pushed actions
+        land.
+      </p>
+      <Button
+        variant="secondary"
+        size="sm"
+        className="mt-3 rounded-full"
+        onClick={onReconnect}
+        disabled={connecting}
+      >
+        {connecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+        Reconnect {provider}
+      </Button>
     </div>
   )
 }
@@ -82,9 +77,9 @@ export function PickerLoadError({
   onRetry: () => void
 }) {
   return (
-    <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-border px-4 py-2.5">
-      <p className="text-xs text-muted-foreground">{message}</p>
-      <Button variant="outline" size="sm" className="h-7 shrink-0 text-xs" onClick={onRetry}>
+    <div className="flex items-center justify-between gap-3 py-3.5">
+      <p className="text-sm text-muted-foreground">{message}</p>
+      <Button variant="secondary" size="sm" className="shrink-0 rounded-full" onClick={onRetry}>
         Retry
       </Button>
     </div>
@@ -138,7 +133,7 @@ export function SearchableOptionList({
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder={placeholder}
-          className="h-8 text-xs"
+          className="h-9 text-sm"
         />
         {loading && (
           <ThinkingOrb state="working" size={20} theme="auto" />
@@ -149,7 +144,7 @@ export function SearchableOptionList({
           <button
             key={option.id}
             onClick={() => onSelect(option.id)}
-            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent ${
+            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent ${
               option.id === selectedId ? 'bg-accent' : ''
             }`}
           >
@@ -163,7 +158,7 @@ export function SearchableOptionList({
           </button>
         ))}
         {!loading && options.length === 0 && (
-          <p className="px-2 py-1.5 text-xs text-muted-foreground/60">{emptyMessage}</p>
+          <p className="px-2 py-1.5 text-sm text-muted-foreground">{emptyMessage}</p>
         )}
       </div>
     </>

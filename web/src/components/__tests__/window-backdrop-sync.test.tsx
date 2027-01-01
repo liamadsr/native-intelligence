@@ -37,7 +37,7 @@ beforeEach(() => {
   html().removeAttribute(GLASS_WINDOW_ATTR)
   html().removeAttribute(GLASS_WINDOW_UNSUPPORTED_ATTR)
   html().classList.remove('dark')
-  html().setAttribute('data-app-bg', 'sky')
+  html().setAttribute('data-app-bg', 'none')
   window.localStorage.clear()
 })
 afterEach(async () => {
@@ -96,8 +96,8 @@ describe('WindowBackdropSync', () => {
   })
 
   it('follows a change made in another window (the HUD follows Preferences)', async () => {
-    window.localStorage.setItem(BACKGROUND_STORAGE_KEY, 'sky')
-    html().setAttribute('data-app-bg', 'sky')
+    window.localStorage.setItem(BACKGROUND_STORAGE_KEY, 'none')
+    html().setAttribute('data-app-bg', 'none')
     await mount()
     expect(invoke).not.toHaveBeenCalled()
 

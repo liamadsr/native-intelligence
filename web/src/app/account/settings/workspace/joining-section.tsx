@@ -1,10 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Copy, Loader2, RefreshCw, UserPlus } from 'lucide-react'
+import { Check, Copy, Loader2, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import type { JoinSettingsView } from '@/lib/workspace-join/view'
 
@@ -93,20 +92,18 @@ export function JoiningSection({
   const others = domains.filter((d) => d !== yourDomain)
 
   return (
-    <div className="mt-10" data-joining>
-      <div className="flex items-center gap-2 text-sm font-semibold">
-        <UserPlus className="h-4 w-4" />
-        Joining
+    <div className="st-sec" data-joining>
+      <div className="st-sh">
+        <h2>How others join</h2>
       </div>
-      <Separator className="mt-2 mb-4" />
 
-      <div className="divide-y rounded-lg border">
+      <div className="st-rows divide-y divide-[var(--st-line)]">
         {/* The shareable link */}
-        <div className="px-4 py-3">
+        <div className="py-3.5">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-sm font-medium">Invite link</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <p className="st-l">Invite link</p>
+              <p className="st-hint">
                 Anyone with the link can join as a member.
               </p>
             </div>
@@ -157,17 +154,17 @@ export function JoiningSection({
         </div>
 
         {canManage && (
-          <div className="px-4 py-3" data-by-domain>
+          <div className="py-3.5" data-by-domain>
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <p className="text-sm font-medium">
+                <p className="st-l">
                   {yourDomain ? `People with an @${yourDomain} email can join` : 'Join by email domain'}
                 </p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
+                <p className="st-hint">
                   After signing in with a verified address, they can join with one click. Nobody is added without it.
                 </p>
                 {unavailableReason && (
-                  <p className="mt-0.5 text-xs text-muted-foreground/80">Unavailable: {unavailableReason}</p>
+                  <p className="st-hint">Unavailable: {unavailableReason}</p>
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-2">
@@ -206,10 +203,10 @@ export function JoiningSection({
         )}
 
         {canManage && (
-          <div className="flex items-center justify-between gap-4 px-4 py-3">
+          <div className="flex items-center justify-between gap-4 py-3.5">
             <div className="min-w-0">
-              <p className="text-sm font-medium">Members can invite people</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <p className="st-l">Members can invite people</p>
+              <p className="st-hint">
                 Members can send invites (as members or guests) and copy the invite link.
               </p>
             </div>

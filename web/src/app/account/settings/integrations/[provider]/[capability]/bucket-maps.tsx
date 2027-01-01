@@ -38,8 +38,8 @@ import {
  * genuinely right, it should have to re-derive "what does unmapped mean here"
  * explicitly rather than inherit a default.
  *
- * They live here for file-size relief only. Each renders byte-identical DOM to
- * the inline version it replaced, including the row shape
+ * They live here for file-size relief only. Each is a block of the page's
+ * card (no box of its own), and keeps the row shape
  * (`<div><span>label</span>…</div>`) that linear-destination.test.tsx's
  * `stageRows()` parser walks.
  */
@@ -73,23 +73,23 @@ export function AsanaSectionMap({
   onSelect: (bucket: LifecycleBucket, value: string) => void
 }) {
   return (
-    <div className="mt-3 rounded-lg border border-border px-4 py-3">
-      <p className="text-sm font-medium">Section for each status</p>
-      <p className="mt-0.5 text-xs text-muted-foreground">
+    <div className="st-line py-3.5">
+      <p className="st-l">Section for each status</p>
+      <p className="st-hint">
         Optional. When an action changes status, Native Intelligence moves its
         Asana task into the matching section.
       </p>
       <div className="mt-3 space-y-2">
         {LIFECYCLE_BUCKETS.map((bucket) => (
           <div key={bucket} className="flex items-center gap-3">
-            <span className="w-24 shrink-0 text-xs text-muted-foreground">
+            <span className="w-28 shrink-0 text-[15px] text-muted-foreground">
               {BUCKET_LABELS[bucket]}
             </span>
             <Select
               value={effectiveSectionMap[bucket] ?? noSectionSentinel}
               onValueChange={(value) => onSelect(bucket, value)}
             >
-              <SelectTrigger className="h-8 flex-1 text-xs">
+              <SelectTrigger className="h-9 flex-1 text-sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -104,8 +104,8 @@ export function AsanaSectionMap({
           </div>
         ))}
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        Asana has no “canceled” state — a canceled action closes
+      <p className="mt-3 text-sm text-muted-foreground">
+        Asana has no “canceled” state: a canceled action closes
         its task, so map that bucket to a section if you need to
         tell the two apart.
       </p>
@@ -133,9 +133,9 @@ export function JiraStatusMap({
   onSelect: (bucket: LifecycleBucket, value: string) => void
 }) {
   return (
-    <div className="mt-3 rounded-lg border border-border px-4 py-3">
-      <p className="text-sm font-medium">Status for each stage</p>
-      <p className="mt-0.5 text-xs text-muted-foreground">
+    <div className="st-line py-3.5">
+      <p className="st-l">Status for each stage</p>
+      <p className="st-hint">
         Optional. When an action changes status, Native Intelligence
         transitions its Jira issue to match.
       </p>
@@ -145,14 +145,14 @@ export function JiraStatusMap({
           const automatic = automaticStatusName(bucket)
           return (
             <div key={bucket} className="flex items-center gap-3">
-              <span className="w-24 shrink-0 text-xs text-muted-foreground">
+              <span className="w-28 shrink-0 text-[15px] text-muted-foreground">
                 {BUCKET_LABELS[bucket]}
               </span>
               <Select
                 value={mapped ?? autoSentinel}
                 onValueChange={(value) => onSelect(bucket, value)}
               >
-                <SelectTrigger className="h-8 flex-1 text-xs">
+                <SelectTrigger className="h-9 flex-1 text-sm">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -169,15 +169,15 @@ export function JiraStatusMap({
               {/* What "Automatic" resolves to today — a hint,
                   never a pre-selection (see
                   automaticStatusName). */}
-              <span className="w-28 shrink-0 truncate text-xs text-muted-foreground/60">
+              <span className="w-28 shrink-0 truncate text-sm text-muted-foreground">
                 {!mapped && automatic ? `→ ${automatic}` : ''}
               </span>
             </div>
           )
         })}
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        Jira has no “canceled” category — canceled and done
+      <p className="mt-3 text-sm text-muted-foreground">
+        Jira has no “canceled” category: canceled and done
         statuses both sit in Done. Native Intelligence looks for a
         cancel-ish status name and sets a “Won&apos;t Do”
         resolution when the transition offers one; map the
@@ -199,9 +199,9 @@ export function LinearStateMap({
   stateMap: Partial<Record<LifecycleBucket, { id: string; name: string }>> | undefined
 }) {
   return (
-    <div className="mt-3 rounded-lg border border-border px-4 py-3">
-      <p className="text-sm font-medium">State for each stage</p>
-      <p className="mt-0.5 text-xs text-muted-foreground">
+    <div className="st-line py-3.5">
+      <p className="st-l">State for each stage</p>
+      <p className="st-hint">
         Set automatically from the team&apos;s workflow. When
         an action changes status, Native Intelligence moves its Linear
         issue to the matching state.
@@ -211,18 +211,18 @@ export function LinearStateMap({
           const mapped = stateMap?.[bucket] ?? null
           return (
             <div key={bucket} className="flex items-center gap-3">
-              <span className="w-24 shrink-0 text-xs text-muted-foreground">
+              <span className="w-28 shrink-0 text-[15px] text-muted-foreground">
                 {BUCKET_LABELS[bucket]}
               </span>
               {mapped ? (
-                <span className="min-w-0 flex-1 truncate text-xs">
+                <span className="min-w-0 flex-1 truncate text-[15px]">
                   {mapped.name}
                 </span>
               ) : (
-                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-amber-600 dark:text-amber-500">
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-[var(--st-warn)]">
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   <span className="truncate">
-                    This team has no matching state — Native Intelligence
+                    This team has no matching state, so Native Intelligence
                     won&apos;t move the issue for this stage.
                   </span>
                 </span>
@@ -231,7 +231,7 @@ export function LinearStateMap({
           )
         })}
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
+      <p className="mt-3 text-sm text-muted-foreground">
         Add a state of the right kind in Linear and re-select
         the team here to pick it up.
       </p>

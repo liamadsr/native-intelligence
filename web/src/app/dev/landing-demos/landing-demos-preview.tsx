@@ -9,7 +9,6 @@ import { IntegrationsDemo } from '@/components/landing/integrations-demo'
 import { IntelligenceLoopDemo } from '@/components/landing/intelligence-loop-demo'
 import { LiveAgentDemo } from '@/components/landing/live-agent-demo'
 import { AppScreen } from '@/components/demo/app-screen'
-import { MarketingSky } from '@/components/sky/marketing-sky'
 
 const DEMOS: { id: string; node: ReactNode }[] = [
   { id: 'hud-tips', node: <HudTipsDemo /> },
@@ -35,7 +34,6 @@ function Demos() {
   const only = useSearchParams().get('only')
   return (
     <>
-    <MarketingSky />
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-6 py-10">
       {DEMOS.filter((d) => !only || d.id === only).map((d) => (
         <section key={d.id} id={d.id} className="rounded-3xl border border-border bg-secondary/50 p-6 sm:p-10">

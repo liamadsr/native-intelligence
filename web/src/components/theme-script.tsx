@@ -4,7 +4,7 @@ import {
   DEFAULT_BACKGROUND_ID,
   GLASS_BACKGROUND_ID,
   WIDE_BACKGROUND_STORAGE_KEY,
-  WIDE_DEFAULT_BACKGROUND_ID,
+  backgrounds,
 } from '@/lib/app-background'
 import { APP_LAYOUT_ATTR, APP_LAYOUT_STORAGE_KEY, CHAT_HIDDEN_STORAGE_KEY, CHAT_SIZE_ATTR, DEFAULT_APP_LAYOUT } from '@/lib/app-layout'
 import { WIDE_COLUMNS_STORAGE_KEY } from '@/lib/wide-columns'
@@ -73,14 +73,13 @@ export function ThemeScript() {
           if (typeof columns[id] === 'number') document.documentElement.style.setProperty('--wide-' + id + '-set', columns[id] + 'px');
         });
       } catch (e) {}
-      var defaultBgId = isWide ? '${WIDE_DEFAULT_BACKGROUND_ID}' : '${DEFAULT_BACKGROUND_ID}';
       // Full width has the background picked for it, else the one picked before it was the default (app-background.ts).
-      var bgId = (isWide && picks.getItem('${WIDE_BACKGROUND_STORAGE_KEY}')) || picks.getItem('${BACKGROUND_STORAGE_KEY}') || defaultBgId;
-      // Glass is desktop-only (app-background.ts availableBackgrounds). The
+      var bgId = (isWide && picks.getItem('${WIDE_BACKGROUND_STORAGE_KEY}')) || picks.getItem('${BACKGROUND_STORAGE_KEY}') || '${DEFAULT_BACKGROUND_ID}';
+      // One we no longer have (the live sky) is the plain one. Glass is desktop-only (app-background.ts availableBackgrounds). The
       // page only goes see-through once the desktop confirms
-      // (window-backdrop-sync.tsx); here it just keeps the sky from starting.
-      if (bgId === '${GLASS_BACKGROUND_ID}' && !document.documentElement.hasAttribute('data-desktop')) {
-        bgId = defaultBgId;
+      // (window-backdrop-sync.tsx); here it only names the pick.
+      if (${JSON.stringify(backgrounds.map((b) => b.id))}.indexOf(bgId) < 0 || (bgId === '${GLASS_BACKGROUND_ID}' && !document.documentElement.hasAttribute('data-desktop'))) {
+        bgId = '${DEFAULT_BACKGROUND_ID}';
       }
       document.documentElement.setAttribute('data-app-bg', bgId);
       // Apply any uploaded custom background images as CSS variables BEFORE

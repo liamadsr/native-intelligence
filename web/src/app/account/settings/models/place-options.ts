@@ -1,5 +1,5 @@
 /**
- * The "Runs on" picker's options for one job of Settings › Model providers › Models, in
+ * The "Runs on" picker's options for one job of Settings › Models › Models, in
  * order: Our models, Your ChatGPT plan, then per computer "A local model on
  * <name>", "Your Claude Code on <name>", "Your Codex on <name>" and "Your GitHub
  * Copilot on <name>". Built from the job's row and the

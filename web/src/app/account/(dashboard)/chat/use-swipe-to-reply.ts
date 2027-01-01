@@ -94,9 +94,9 @@ function startSwipe(row: HTMLElement, bubble: HTMLElement): Swipe {
   arrow.setAttribute('aria-hidden', 'true')
   arrow.setAttribute('data-swipe-reply-arrow', '')
   arrow.innerHTML = ARROW_SVG
-  // The reply arrow in the sky's ink (the line the thread's hooks use), round, beside the bubble.
+  // The reply arrow in the chat's ink (the line the thread's hooks use), round, beside the bubble.
   arrow.className =
-    'pointer-events-none absolute flex h-7 w-7 items-center justify-center rounded-full bg-[hsl(var(--sky-ink)/0.1)] text-[hsl(var(--sky-ink)/0.75)]'
+    'pointer-events-none absolute flex h-7 w-7 items-center justify-center rounded-full bg-[hsl(var(--chat-ink)/0.1)] text-[hsl(var(--chat-ink)/0.75)]'
   // In the bubble's own frame (its column: chat-message.tsx), at its left edge and its middle.
   arrow.style.left = `${bubble.offsetLeft - ARROW_PX / 2}px`
   arrow.style.top = `${bubble.offsetTop + bubble.offsetHeight / 2 - ARROW_PX / 2}px`

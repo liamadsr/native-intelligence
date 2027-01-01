@@ -7,7 +7,7 @@
 /// Clicking it opens a menu of what matters now, and nothing else ([`menu_groups`]):
 /// today's remaining meetings (tomorrow's once they are over), the agents working on
 /// this Mac with their Stop, and always Open, Check for Updates, Settings and Quit.
-/// Which model an agent uses is in Settings › Model providers; the switch that turns
+/// Which model an agent uses is in Settings › Models; the switch that turns
 /// agents off is in the app's own menu (app_menu.rs), and here only when it matters.
 ///
 /// Mirrors the native app's StatusBarController + MeetingMenuBuilder.

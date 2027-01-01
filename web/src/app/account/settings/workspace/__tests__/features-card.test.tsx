@@ -153,7 +153,7 @@ describe('Features card — Evals, formerly opt-in', () => {
 
   async function render() {
     await act(async () => {
-      root.render(h(WorkspaceSettingsView))
+      root.render(h(WorkspaceSettingsView, { part: 'features' }))
     })
     // Let the two mount fetches resolve.
     await act(async () => {

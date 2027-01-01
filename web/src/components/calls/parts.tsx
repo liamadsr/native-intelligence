@@ -7,11 +7,14 @@ import { copyTextToClipboard } from '@/lib/clipboard'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { SettingsRow } from '@/app/account/settings/settings-parts'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { CallTurn } from '@/lib/customer-calls/types'
 
 /** Buttons are a finger's size on a phone. */
 export const TOUCH = 'max-md:h-11'
+/** The same, round, as Settings' buttons are. */
+export const PILL = 'rounded-full max-md:h-11'
 
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 export const plural = (kind: string) => (/(s|sh|ch|x)$/.test(kind) ? `${kind}es` : `${kind}s`)
@@ -45,13 +48,9 @@ export function Failed({ children }: { children: React.ReactNode }) {
 /** A settings row: what it is, a line about it, and its control. */
 export function Row({ title, line, children }: { title: React.ReactNode; line?: React.ReactNode; children?: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0 max-sm:flex-wrap max-sm:gap-y-2">
-      <div className="min-w-0 max-sm:flex-1 max-sm:basis-40">
-        <p className="text-sm font-medium">{title}</p>
-        {line && <p className="break-words text-sm text-muted-foreground">{line}</p>}
-      </div>
-      {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
-    </div>
+    <SettingsRow label={title} hint={line}>
+      {children}
+    </SettingsRow>
   )
 }
 

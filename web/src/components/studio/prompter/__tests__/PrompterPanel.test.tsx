@@ -104,7 +104,7 @@ describe('the script', () => {
       expect(host!.querySelector('[role="status"]')).toBeNull()
       act(() => root!.unmount()); host!.remove(); root = null
     }
-    expect(followingNote('no-local')).toContain('Local transcription (Settings › Audio)')
+    expect(followingNote('no-local')).toContain('Local transcription (Settings › Recording)')
     expect(followingNote('on')).toBeNull()
   })
 })

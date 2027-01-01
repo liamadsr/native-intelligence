@@ -441,7 +441,7 @@ export function textTurnSkipNotice(reason: HomeTurnSkip | 'busy' | 'failed' | 'u
     case 'question_pending':
       return 'You have a question from me waiting in Native Intelligence. Answer it there, then text me again.'
     case 'autonomy_off':
-      return "Native Intelligence's agent is switched off for this workspace (Settings > Autonomy), so I can't act on texts right now."
+      return "Native Intelligence's agent is switched off for this workspace (Settings > What your agent can do), so I can't act on texts right now."
     case 'usage_limited':
       return "You've reached your Native Intelligence usage limit, so I can't answer texts right now. Check Settings > Billing."
     case 'not_member':

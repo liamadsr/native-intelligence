@@ -136,13 +136,11 @@ function sources(dir: string): string[] {
 
 describe('no bare matchMedia', () => {
   // Where a call stays, and why: the helper itself; inline scripts in a string (they run before any
-  // module, so they can't import it; each guards a null itself); and the sky's check, which takes the
-  // window as an argument and guards a null and a throw.
+  // module, so they can't import it; each guards a null itself).
   const ALLOWED: Record<string, RegExp> = {
     'src/lib/media-query.ts': /./,
     'src/components/theme-script.tsx': /window\.matchMedia && window\.matchMedia\('\(prefers-color-scheme: dark\)'\) \|\| \{\}\)\.matches/,
     'src/app/hud/meeting-detected/route.ts': /window\.matchMedia && window\.matchMedia\('\(prefers-color-scheme: dark\)'\) \|\| \{\}\)\.matches/,
-    'src/lib/sky/marketing-sky.ts': /win\.matchMedia\('\(prefers-reduced-motion: reduce\)'\)\?\.matches/,
   }
 
   it('every matchMedia call outside the helper goes through it', () => {

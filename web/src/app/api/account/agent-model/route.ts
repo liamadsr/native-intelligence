@@ -9,7 +9,7 @@ import { PLAN_MAIN_MODEL, planModelLabel } from '@/lib/chatgpt/plan-models'
 
 /**
  * /api/account/agent-model — the model the person's main agent runs on
- * (src/lib/ai/agent-model.ts), the one setting behind Settings → Preferences →
+ * (src/lib/ai/agent-model.ts), the one setting behind Settings → Name and model →
  * Assistant → Model. Kept on the account, so it follows them to every device;
  * the chat reads it from there on each turn, whatever the surface.
  *

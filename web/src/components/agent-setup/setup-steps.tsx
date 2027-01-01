@@ -3,7 +3,7 @@
 /**
  * The three steps that put a free account's agent in the person's own Claude
  * Code: the Mac app, Claude Code, their yes. The setup page (connect.tsx) and
- * Settings › Model providers draw the same list.
+ * Settings › Models draw the same list.
  */
 import type { ReactNode } from 'react'
 import { agentTrouble, troubleKind, type AgentSetup } from '@/lib/agent-setup/state'

@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Settings → Autonomy (plan Part 5 row 9, follow-up §B.4 PR 5). Agents make a
+ * Settings → What the agent can do (plan Part 5 row 9, follow-up §B.4 PR 5). Agents make a
  * first pass on drafting work by default (Liam, 2026-10-17: opinionated
  * platform, no configuration fatigue), so there is no mode to choose: the page
  * is the workspace's kill switch (on = 'attempt', off = 'off'), and while it is
@@ -10,14 +10,18 @@
  * mean nothing and are not shown. Everything reads and writes
  * `/api/account/workspace/agent-autonomy` (owner/admin writes; any member reads).
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { ThinkingOrb } from 'thinking-orbs'
 import { toast } from '@/lib/toast'
 import { PauseCircle, PlayCircle } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { SettingsSelect } from '@/components/settings/settings-select'
+import { useAssistantName } from '@/lib/voice/assistant-name-store'
 import { DELEGABLE_WORK_ROLES, WORK_ROLES, WORK_ROLE_LABELS, type WorkRole } from '@/lib/work/roles'
 import type { AgentAutonomyMode, AgentAutonomyPolicy } from '@/lib/work/agent-autonomy-policy'
 import { teammateAutonomyLine } from '@/lib/work/autonomy-line'
+import { SettingsGroup, SettingsPage, SettingsRow } from '../settings-parts'
 import { EarnedAutonomySection } from './earned-autonomy-section'
 
 export const AGENT_AUTONOMY_URL = '/api/account/workspace/agent-autonomy'
@@ -74,12 +78,33 @@ const NUMBER_FIELDS: Array<{
   },
 ]
 
+const ROLE_OPTIONS: Array<{ value: WorkRole | ''; label: string }> = [
+  { value: '', label: 'No role' },
+  ...WORK_ROLES.map((role) => ({ value: role, label: WORK_ROLE_LABELS[role] })),
+]
+
+const AUTONOMY_OPTIONS: Array<{ value: AgentAutonomyMode; label: string }> = [
+  { value: 'attempt', label: 'Makes first passes' },
+  { value: 'propose', label: 'Suggests only' },
+  { value: 'off', label: 'Off' },
+]
+
 /** A role no teammate holds: the gate creates the role teammates on first need. */
 const NO_HOLDER = 'No teammate yet. One is added the first time this role’s work comes up.'
 
 function autonomyLine(t: Teammate | undefined): string {
   if (!t) return NO_HOLDER
   return teammateAutonomyLine(t)
+}
+
+/** The page's title and line, the same in every state. */
+function Page({ children }: { children: ReactNode }) {
+  const { name } = useAssistantName()
+  return (
+    <SettingsPage title={`What ${name} can do`} line="What it does by itself, and what it asks you about first.">
+      {children}
+    </SettingsPage>
+  )
 }
 
 export function AutonomySettingsView() {
@@ -181,19 +206,25 @@ export function AutonomySettingsView() {
 
   if (failed && !data) {
     return (
-      <div className="mx-auto max-w-2xl px-8 py-8 text-sm text-muted-foreground">
-        Could not load the autonomy settings.{' '}
-        <button type="button" className="underline" onClick={() => void load()}>
-          Try again
-        </button>
-      </div>
+      <Page>
+        <SettingsGroup>
+          <p className="py-4 text-[15px] text-muted-foreground">
+            Could not load these settings.{' '}
+            <button type="button" className="underline" onClick={() => void load()}>
+              Try again
+            </button>
+          </p>
+        </SettingsGroup>
+      </Page>
     )
   }
   if (!data) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <ThinkingOrb state="working" size={20} theme="auto" />
-      </div>
+      <Page>
+        <div className="flex justify-center py-16">
+          <ThinkingOrb state="working" size={20} theme="auto" />
+        </div>
+      </Page>
     )
   }
 
@@ -207,176 +238,156 @@ export function AutonomySettingsView() {
   const on = policy.mode === 'attempt'
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-8 py-8">
-        <h1 className="text-lg font-semibold">Autonomy</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          When a meeting asks for research, a document or an email, that role’s teammate makes a first pass and leaves it
-          in For you to review. A first pass is always a draft: nothing is sent, and nothing on the board
-          changes.
+    <Page>
+      {!data.can_edit && (
+        <p className="st-note mt-0!">
+          Only workspace admins can change this. What is set now is shown below.
         </p>
-        {!data.can_edit && (
-          <p className="mt-6 rounded-lg border border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
-            Only workspace admins can change this. The current configuration is shown below.
-          </p>
-        )}
+      )}
 
-        <div className="mt-8 space-y-8">
-          <section aria-label="Agents work on their own">
-            <label className="flex items-center gap-3 rounded-lg border px-4 py-3">
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">Agents work on their own</span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">
-                  {on
-                    ? 'First passes, chat helpers and loops run without anyone pressing Start.'
-                    : 'Switched off: the agent starts nothing on its own, and work comes as cards with Start.'}
-                </span>
-              </span>
-              <Switch
-                aria-label="Agents work on their own"
-                checked={on}
-                disabled={disabled}
-                onCheckedChange={(next) => void savePolicy({ mode: next ? 'attempt' : 'off' })}
-              />
-            </label>
-          </section>
-          <EarnedAutonomySection />
+      <SettingsGroup>
+        <SettingsRow
+          label="Agents work on their own"
+          labelFor="agents-work-on-their-own"
+          hint={
+            on
+              ? 'First passes, chat helpers and loops run without anyone pressing Start.'
+              : 'Switched off: the agent starts nothing on its own, and work comes as cards with Start.'
+          }
+        >
+          <Switch
+            id="agents-work-on-their-own"
+            aria-label="Agents work on their own"
+            checked={on}
+            disabled={disabled}
+            onCheckedChange={(next) => void savePolicy({ mode: next ? 'attempt' : 'off' })}
+          />
+        </SettingsRow>
+      </SettingsGroup>
+      <p className="st-foot">
+        When a meeting asks for research, a document or an email, that role’s teammate makes a first pass and leaves it
+        in For you to review. A first pass is always a draft: nothing is sent, and nothing on the board
+        changes.
+      </p>
+      <EarnedAutonomySection />
 
-          {on && (['limits', 'pausing'] as const).map((group) => (
-            <section key={group} aria-label={group === 'limits' ? 'Limits' : 'Pausing'}>
-              <h2 className="mb-3 text-sm font-medium text-muted-foreground">{group === 'limits' ? 'Limits' : 'Pausing'}</h2>
-              <div className="divide-y rounded-lg border">
-                {NUMBER_FIELDS.filter((f) => f.group === group).map((f) => (
-                  <NumberRow
-                    key={f.key}
-                    label={f.label}
-                    hint={f.hint}
-                    max={f.max}
-                    suffix={f.key === 'role_breaker_quiet_days' ? 'days' : undefined}
-                    value={policy[f.key]}
-                    disabled={disabled}
-                    onCommit={(v) => void savePolicy({ [f.key]: v })}
-                  />
-                ))}
-                {group === 'limits' && (
-                  <ConfidenceRow
-                    value={policy.attempt_min_confidence}
-                    disabled={disabled}
-                    onCommit={(v) => void savePolicy({ attempt_min_confidence: v })}
-                  />
-                )}
-              </div>
-            </section>
+      {on && (['limits', 'pausing'] as const).map((group) => (
+        <SettingsGroup key={group} title={group === 'limits' ? 'Limits' : 'Pausing'}>
+          {NUMBER_FIELDS.filter((f) => f.group === group).map((f) => (
+            <NumberRow
+              key={f.key}
+              label={f.label}
+              hint={f.hint}
+              max={f.max}
+              suffix={f.key === 'role_breaker_quiet_days' ? 'days' : undefined}
+              value={policy[f.key]}
+              disabled={disabled}
+              onCommit={(v) => void savePolicy({ [f.key]: v })}
+            />
           ))}
-
-          {on && (
-            <section aria-label="Chat delegation">
-              <h2 className="mb-3 text-sm font-medium text-muted-foreground">Chat delegation</h2>
-              <p className="mb-3 text-xs text-muted-foreground">Chat can ask these teammates to research or draft work you request. Results wait in For you and on the teammate’s page for review.</p>
-              <div className="divide-y rounded-lg border">
-                {DELEGABLE_WORK_ROLES.map((role) => (
-                  <label key={role} className="flex items-center justify-between px-4 py-3 text-sm">
-                    {WORK_ROLE_LABELS[role]}
-                    <input type="checkbox" aria-label={`Chat can delegate to ${WORK_ROLE_LABELS[role]}`}
-                      checked={policy.chat_can_delegate_to?.includes(role) ?? false} disabled={disabled}
-                      onChange={(e) => void savePolicy({ chat_can_delegate_to: e.target.checked
-                        ? [...(policy.chat_can_delegate_to ?? []), role]
-                        : (policy.chat_can_delegate_to ?? []).filter((r) => r !== role) })} />
-                  </label>
-                ))}
-                {NUMBER_FIELDS.filter((f) => f.group === 'chat').map((f) => (
-                  <NumberRow key={f.key} label={f.label} hint={f.hint} max={f.max}
-                    value={policy[f.key]} disabled={disabled} onCommit={(v) => void savePolicy({ [f.key]: v })} />
-                ))}
-              </div>
-            </section>
+          {group === 'limits' && (
+            <ConfidenceRow
+              value={policy.attempt_min_confidence}
+              disabled={disabled}
+              onCommit={(v) => void savePolicy({ attempt_min_confidence: v })}
+            />
           )}
+        </SettingsGroup>
+      ))}
 
-          <section aria-label="Roles">
-            <h2 className="mb-3 text-sm font-medium text-muted-foreground">Roles</h2>
-            <div className="divide-y rounded-lg border">
-              {data.roles.map((r) => {
-                const holder = r.default_teammate_id ? byId.get(r.default_teammate_id) : undefined
-                return (
-                  <div key={r.role} className="flex items-center gap-3 px-4 py-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm">
-                        <span className="font-medium">{WORK_ROLE_LABELS[r.role]}</span>
-                        {holder && <span className="text-muted-foreground"> · {holder.name}</span>}
-                      </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {r.attemptable ? autonomyLine(holder) : holder ? 'Suggests work only (a developer’s change needs a coding run)' : NO_HOLDER}
-                      </p>
-                    </div>
-                    {r.breaker?.paused && (
-                      <>
-                        <span
-                          className="flex shrink-0 items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400"
-                          title={`Its last ${r.breaker.window} first passes were all dismissed.`}
-                        >
-                          <PauseCircle className="h-3 w-3" />
-                          Paused
-                        </span>
-                        <button
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => void resume(r.role)}
-                          className="flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <PlayCircle className="h-3.5 w-3.5" />
-                          Resume {WORK_ROLE_LABELS[r.role]}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-            <p className="mt-2 text-xs text-muted-foreground">
-              A role’s work goes to the oldest teammate holding it. A person can still hand a card to any teammate.
-            </p>
-          </section>
+      {on && (
+        <SettingsGroup
+          title="Chat delegation"
+          line="Chat can ask these teammates to research or draft work you request. Results wait in For you and on the teammate’s page for review."
+        >
+          {DELEGABLE_WORK_ROLES.map((role) => (
+            <SettingsRow key={role} label={WORK_ROLE_LABELS[role]} labelFor={`chat-can-delegate-${role}`}>
+              <Switch
+                id={`chat-can-delegate-${role}`}
+                aria-label={`Chat can delegate to ${WORK_ROLE_LABELS[role]}`}
+                checked={policy.chat_can_delegate_to?.includes(role) ?? false}
+                disabled={disabled}
+                onCheckedChange={(next) =>
+                  void savePolicy({
+                    chat_can_delegate_to: next
+                      ? [...(policy.chat_can_delegate_to ?? []), role]
+                      : (policy.chat_can_delegate_to ?? []).filter((r) => r !== role),
+                  })
+                }
+              />
+            </SettingsRow>
+          ))}
+          {NUMBER_FIELDS.filter((f) => f.group === 'chat').map((f) => (
+            <NumberRow key={f.key} label={f.label} hint={f.hint} max={f.max}
+              value={policy[f.key]} disabled={disabled} onCommit={(v) => void savePolicy({ [f.key]: v })} />
+          ))}
+        </SettingsGroup>
+      )}
 
-          {data.teammates.length > 0 && (
-            <section aria-label="Teammates">
-              <h2 className="mb-3 text-sm font-medium text-muted-foreground">Teammates</h2>
-              <div className="divide-y rounded-lg border">
-                {data.teammates.map((t) => (
-                  <div key={t.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5">
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{t.name}</span>
-                    <select
-                      aria-label={`${t.name} role`}
-                      value={t.role ?? ''}
-                      disabled={disabled}
-                      onChange={(e) => void saveTeammate(t.id, { role: (e.target.value || null) as WorkRole | null })}
-                      className="h-8 rounded-md border border-border bg-background px-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <option value="">No role</option>
-                      {WORK_ROLES.map((role) => (
-                        <option key={role} value={role}>
-                          {WORK_ROLE_LABELS[role]}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label={`${t.name} autonomy`}
-                      value={t.autonomy ?? 'propose'}
-                      disabled={disabled}
-                      onChange={(e) => void saveTeammate(t.id, { autonomy: e.target.value as AgentAutonomyMode })}
-                      className="h-8 rounded-md border border-border bg-background px-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <option value="attempt">Makes first passes</option>
-                      <option value="propose">Suggests only</option>
-                      <option value="off">Off</option>
-                    </select>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </div>
-      </div>
-    </div>
+      <SettingsGroup title="Roles">
+        {data.roles.map((r) => {
+          const holder = r.default_teammate_id ? byId.get(r.default_teammate_id) : undefined
+          return (
+            <SettingsRow
+              key={r.role}
+              label={
+                <>
+                  {WORK_ROLE_LABELS[r.role]}
+                  {holder && <span className="font-normal text-muted-foreground"> · {holder.name}</span>}
+                </>
+              }
+              hint={r.attemptable ? autonomyLine(holder) : holder ? 'Suggests work only (a developer’s change needs a coding run)' : NO_HOLDER}
+            >
+              {r.breaker?.paused && (
+                <>
+                  <span
+                    className="flex shrink-0 items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400"
+                    title={`Its last ${r.breaker.window} first passes were all dismissed.`}
+                  >
+                    <PauseCircle className="h-3 w-3" />
+                    Paused
+                  </span>
+                  <Button size="sm" variant="outline" disabled={disabled} onClick={() => void resume(r.role)}>
+                    <PlayCircle className="h-3.5 w-3.5" />
+                    Resume {WORK_ROLE_LABELS[r.role]}
+                  </Button>
+                </>
+              )}
+            </SettingsRow>
+          )
+        })}
+      </SettingsGroup>
+      <p className="st-foot">
+        A role’s work goes to the oldest teammate holding it. A person can still hand a card to any teammate.
+      </p>
+
+      {data.teammates.length > 0 && (
+        <SettingsGroup title="Teammates">
+          {data.teammates.map((t) => (
+            <SettingsRow key={t.id} label={t.name}>
+              <SettingsSelect
+                ariaLabel={`${t.name} role`}
+                value={t.role ?? ''}
+                options={ROLE_OPTIONS}
+                disabled={disabled}
+                onChange={(role) => void saveTeammate(t.id, { role: role || null })}
+                width="w-36"
+                panelWidth="w-52"
+              />
+              <SettingsSelect
+                ariaLabel={`${t.name} autonomy`}
+                value={(t.autonomy ?? 'propose') as AgentAutonomyMode}
+                options={AUTONOMY_OPTIONS}
+                disabled={disabled}
+                onChange={(autonomy) => void saveTeammate(t.id, { autonomy })}
+                width="w-48"
+                panelWidth="w-56"
+              />
+            </SettingsRow>
+          ))}
+        </SettingsGroup>
+      )}
+    </Page>
   )
 }
 
@@ -397,6 +408,7 @@ function NumberRow({
   disabled: boolean
   onCommit: (v: number) => void
 }) {
+  const id = useId()
   const [draft, setDraft] = useState(String(value))
   useEffect(() => setDraft(String(value)), [value])
   const n = Number(draft)
@@ -410,12 +422,9 @@ function NumberRow({
     if (n !== value) onCommit(n)
   }
   return (
-    <label className="flex items-center gap-3 px-4 py-3">
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm">{label}</span>
-        <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>
-      </span>
+    <SettingsRow label={label} hint={hint} labelFor={id}>
       <input
+        id={id}
         type="number"
         inputMode="numeric"
         min={0}
@@ -428,10 +437,10 @@ function NumberRow({
         onKeyDown={(e) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
         }}
-        className="h-8 w-20 rounded-md border border-border bg-background px-2 text-right text-sm tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
+        className="h-9 w-20 rounded-full border border-border bg-background px-3 text-right text-sm tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
       />
-      {suffix && <span className="text-xs text-muted-foreground">{suffix}</span>}
-    </label>
+      {suffix && <span className="text-sm text-muted-foreground">{suffix}</span>}
+    </SettingsRow>
   )
 }
 
@@ -446,6 +455,7 @@ function ConfidenceRow({
   onCommit: (v: number | null) => void
 }) {
   const shown = value === null ? '' : String(Math.round(value * 100))
+  const id = useId()
   const [draft, setDraft] = useState(shown)
   useEffect(() => setDraft(shown), [shown])
   const n = Number(draft)
@@ -461,14 +471,13 @@ function ConfidenceRow({
     if (next !== value) onCommit(next)
   }
   return (
-    <label className="flex items-center gap-3 px-4 py-3">
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm">Confidence needed for a first pass</span>
-        <span className="mt-0.5 block text-xs text-muted-foreground">
-          Below it, the work comes as a card with Start. Empty uses the triage flow’s own bar.
-        </span>
-      </span>
+    <SettingsRow
+      label="Confidence needed for a first pass"
+      hint="Below it, the work comes as a card with Start. Empty uses the triage flow’s own bar."
+      labelFor={id}
+    >
       <input
+        id={id}
         type="number"
         inputMode="numeric"
         min={0}
@@ -483,9 +492,9 @@ function ConfidenceRow({
         onKeyDown={(e) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
         }}
-        className="h-8 w-20 rounded-md border border-border bg-background px-2 text-right text-sm tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
+        className="h-9 w-20 rounded-full border border-border bg-background px-3 text-right text-sm tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
       />
-      <span className="text-xs text-muted-foreground">%</span>
-    </label>
+      <span className="text-sm text-muted-foreground">%</span>
+    </SettingsRow>
   )
 }

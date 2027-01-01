@@ -110,7 +110,7 @@ describe('who may remove or rename an agent (the editor’s rule)', () => {
     const db = world('owner')
     const bots = await readBots(client(db), WS, ['tm-assistant'])
     expect(await removalRefusal(client(db), bots.get('tm-assistant')!, await callerOf(db))).toMatch(/built in/)
-    expect(await renameRefusal(client(db), bots.get('tm-assistant')!, await callerOf(db))).toMatch(/Settings → Preferences/)
+    expect(await renameRefusal(client(db), bots.get('tm-assistant')!, await callerOf(db))).toMatch(/Settings → Name and model/)
   })
 
   it('a loop’s agent: any member who reaches it, unless others chat with it (then owners and admins)', async () => {

@@ -65,7 +65,7 @@ describe('VoiceModeSection', () => {
     mount()
     const section = container.querySelector('[data-testid="voice-mode-section"]')!
     expect(section.textContent).toContain('Voice mode')
-    expect(section.textContent).toContain('Pause before sending')
+    expect(section.textContent).toContain('Wait before answering')
     expect(container.querySelector('[aria-label="Pause before sending"]')!.textContent).toContain('Long (1.2 s)')
     expect(container.querySelector('[aria-label="Interrupt by talking"]')).toBeNull()
     expect(section.textContent).not.toContain('Interrupt by talking')
@@ -101,6 +101,6 @@ describe('VoiceModeSection', () => {
   it('says what is missing when voice mode is not set up', () => {
     hoisted.status = { ...READY, conversation: false, tts: 'missing' }
     mount()
-    expect(container.textContent).toContain('It needs On-device transcription (Settings → Audio) and Read aloud')
+    expect(container.textContent).toContain('It needs On-device transcription (Settings → Recording) and Read aloud')
   })
 })

@@ -47,7 +47,7 @@ export function rulesLine({ settings: s, hours: h }: Pick<CallsPage, 'settings' 
 }
 
 const Always = () => <span className="text-sm text-muted-foreground">Always</span>
-const Sub = ({ children }: { children: React.ReactNode }) => <h3 className="pb-2 pt-5 text-xs font-medium text-muted-foreground">{children}</h3>
+const Sub = ({ children }: { children: React.ReactNode }) => <h3 className="st-hint border-t border-border pb-1 pt-5 font-semibold">{children}</h3>
 
 export function RulesRows({ page, store, onOpenSettings }: { page: CallsPage; store: CallsStore; onOpenSettings: (sub: string) => void }) {
   const { settings: s, hours: h, can_edit, calendar } = page
@@ -60,7 +60,7 @@ export function RulesRows({ page, store, onOpenSettings }: { page: CallsPage; st
   }
   return (
     <div>
-      <div className="divide-y divide-border">
+      <div className="st-rows">
         <Row title="Book without asking you" line="When this is off, your agent takes the details and you book">
           <Switch aria-label="Book without asking you" checked={s.self_book} onCheckedChange={(v) => change({ self_book: v })} disabled={off} />
         </Row>
@@ -122,7 +122,7 @@ export function RulesRows({ page, store, onOpenSettings }: { page: CallsPage; st
         </Row>
       </div>
       <Sub>Waits for your yes</Sub>
-      <div className="divide-y divide-border">
+      <div className="st-rows">
         <Row title="Big jobs">
           <Pick
             label="Big jobs"

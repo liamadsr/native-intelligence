@@ -6,7 +6,7 @@
  * frames 6 to 8. Paying for a first plan happens on the start page
  * (/account/start-trial); moving, stopping and staying happen here.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { PillButton } from '@/components/agent-setup/parts'
 import { MoveDialog, StopDialog } from '@/components/billing/move-dialogs'
@@ -17,9 +17,16 @@ import { usePlans } from '@/hooks/use-plans'
 import { choosePlanHref, money, paidPlans, priceLine, type Plan, type PlanInterval, type PlansData } from '@/lib/billing/plans'
 import type { BillingStatus } from '@/lib/billing/status'
 import { cn } from '@/lib/utils'
+import { SettingsGroup, SettingsPage } from '../settings-parts'
 
-const BOX = 'rounded-2xl border border-foreground/10'
-const H2 = 'text-base font-semibold leading-6'
+/** The page around every state, so nothing jumps when the plan arrives. */
+function BillingPageFrame({ children }: { children: ReactNode }) {
+  return (
+    <SettingsPage title="Billing" line="Your plan, your AI and your credits." wide>
+      {children}
+    </SettingsPage>
+  )
+}
 
 export function BillingView() {
   const params = useSearchParams()
@@ -103,12 +110,14 @@ export function BillingView() {
   if (!status) {
     if (!failed) return <BillingLoading />
     return (
-      <p role="alert" className="text-sm text-muted-foreground">
-        We couldn’t load your billing.{' '}
-        <button type="button" className="text-foreground underline underline-offset-4" onClick={() => void load()}>
-          Try again
-        </button>
-      </p>
+      <BillingPageFrame>
+        <p role="alert" className="st-note is-warn !mt-0">
+          We couldn’t load your billing.{' '}
+          <button type="button" className="text-foreground underline underline-offset-4" onClick={() => void load()}>
+            Try again
+          </button>
+        </p>
+      </BillingPageFrame>
     )
   }
 
@@ -119,21 +128,21 @@ export function BillingView() {
   const shown: PlansData | null = plans && !status.free_open && !status.free_account ? { ...plans, plans: paidPlans(plans) } : plans
 
   return (
-    <div>
+    <BillingPageFrame>
       {(upgraded || creditsAdded) && (
-        <p role="status" className={cn(BOX, 'mb-5 bg-foreground/[0.04] px-[18px] py-3 text-sm')}>
+        <p role="status" className="st-note !mt-0">
           {upgraded ? `You’re on ${status.plan.display_name}. Our agent is ready.` : 'Your credits are on their way. They show here within a minute.'}
         </p>
       )}
 
-      <section aria-label="Your plan" className={BOX}>
-        <div className="flex flex-wrap items-center justify-between gap-4 p-[18px]">
-          <div className="min-w-0 flex-1 basis-64">
-            <p className="flex flex-wrap items-center gap-2.5 text-[15px] font-semibold leading-[22px]">
+      <SettingsGroup title="Your plan">
+        <div className="st-row flex-wrap">
+          <div className="st-t basis-64">
+            <p className="st-l !flex flex-wrap items-center gap-2.5">
               {status.free_account ? 'Free' : status.plan.display_name}
               <PlanChip status={status} />
             </p>
-            <p className="mt-0.5 text-sm text-muted-foreground">{planLine(status, plans)}</p>
+            <p className="st-hint">{planLine(status, plans)}</p>
           </div>
           {pastDue ? (
             <PillButton type="button" disabled={busy !== null} onClick={() => void openPortal()}>
@@ -150,10 +159,10 @@ export function BillingView() {
           ) : null}
         </div>
         {!status.free_account && !pastDue && status.usage.percent !== null && (
-          <div className="border-t border-foreground/10 px-[18px] pb-[18px] pt-4 text-sm">
-            <div className="mb-[9px] flex flex-wrap justify-between gap-x-4">
-              <span>AI this month</span>
-              <span className="text-muted-foreground">
+          <div className="pb-5 pt-4">
+            <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-4">
+              <span className="st-l">AI this month</span>
+              <span className="st-hint !mt-0">
                 {status.usage.percent}% used{startsAgain(status)}
               </span>
             </div>
@@ -162,20 +171,19 @@ export function BillingView() {
             </div>
           </div>
         )}
-      </section>
+      </SettingsGroup>
       {error && (
-        <p role="alert" className="mt-3 text-sm text-destructive">
+        <p role="alert" className="st-foot !text-destructive">
           {error}
         </p>
       )}
 
       {(!status.free_account || status.credits.balance_usd > 0) && (
-        <section aria-label="Credits" className="mt-8">
-          <h2 className={cn(H2, 'mb-3.5')}>Credits</h2>
-          <div className={cn(BOX, 'flex flex-wrap items-center justify-between gap-x-6 gap-y-4 p-[18px]')}>
-            <div className="min-w-0 flex-1 basis-60">
+        <SettingsGroup title="Credits">
+          <div className="st-row flex-wrap">
+            <div className="st-t basis-60">
               <p className="text-[22px] font-semibold leading-7 tabular-nums">{money(Math.round(status.credits.balance_usd * 100))}</p>
-              <p className="mt-0.5 text-sm text-muted-foreground">
+              <p className="st-hint">
                 {status.free_account ? 'They wait for you, and are used again when you choose a plan.' : 'Used after your month’s AI runs out. Credits don’t expire.'}
               </p>
             </div>
@@ -189,13 +197,14 @@ export function BillingView() {
               </div>
             )}
           </div>
-        </section>
+        </SettingsGroup>
       )}
 
       {shown && (
-        <section aria-label="Plans" className="mt-8">
-          <div className="mb-3.5 flex items-baseline justify-between gap-4">
-            <h2 className={H2}>Plans</h2>
+        <SettingsGroup
+          title="Plans"
+          bare
+          action={
             <button
               type="button"
               aria-expanded={comparing}
@@ -207,7 +216,8 @@ export function BillingView() {
             >
               Compare every feature
             </button>
-          </div>
+          }
+        >
           <PlanCards
             plans={shown}
             size="settings"
@@ -225,9 +235,9 @@ export function BillingView() {
               <ComparePlans plans={shown} />
             </div>
           )}
-        </section>
+        </SettingsGroup>
       )}
-      {!plans && <p className="mt-8 text-sm text-muted-foreground">The plans aren’t showing right now. Reload the page in a minute.</p>}
+      {!plans && <p className="st-note">The plans aren’t showing right now. Reload the page in a minute.</p>}
 
       {moving && (
         <MoveDialog
@@ -241,7 +251,7 @@ export function BillingView() {
       {stopping && (
         <StopDialog current={status.plan.display_name} until={pays ? sub.current_period_end : null} toFree={status.free_open} onClose={() => setStopping(false)} onStopped={() => void changed()} />
       )}
-    </div>
+    </BillingPageFrame>
   )
 }
 
@@ -329,11 +339,14 @@ function PlanAction({ plan, plans, status, onMove, onStop }: { plan: Plan; plans
   )
 }
 
+/** The whole page while it loads: also the page's own Suspense fallback. */
 export function BillingLoading() {
   return (
-    <div aria-label="Loading" className="space-y-8">
-      <div className="h-32 animate-pulse rounded-2xl bg-muted" />
-      <div className="h-64 animate-pulse rounded-2xl bg-muted" />
-    </div>
+    <BillingPageFrame>
+      <div aria-label="Loading" className="space-y-10">
+        <div className="h-32 animate-pulse rounded-3xl bg-muted" />
+        <div className="h-64 animate-pulse rounded-3xl bg-muted" />
+      </div>
+    </BillingPageFrame>
   )
 }

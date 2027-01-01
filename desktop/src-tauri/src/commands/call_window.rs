@@ -241,7 +241,7 @@ fn create(app: &AppHandle) -> Result<(), String> {
     let parsed = format!("{origin}/hud/call").parse().map_err(|e| format!("bad call window URL: {e}"))?;
     let (x, y) = default_position(app);
 
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(parsed))
+    let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(parsed))
         .title("Call")
         .inner_size(CALL_W, CALL_H)
         .min_inner_size(CALL_MIN_W, CALL_MIN_H)
@@ -263,9 +263,13 @@ fn create(app: &AppHandle) -> Result<(), String> {
         .visible_on_all_workspaces(true)
         // The call's sound and video must go on while the person works in
         // another app with this window covered: never let the page be suspended.
-        .background_throttling(BackgroundThrottlingPolicy::Disabled)
-        .build()
-        .map_err(|e| format!("couldn't make the call window: {e}"))?;
+        .background_throttling(BackgroundThrottlingPolicy::Disabled);
+    // A panel from the start, so it floats over a full-screen app too.
+    #[cfg(target_os = "macos")]
+    let (built, as_panel) = crate::build_overlay_panel(|| builder.build());
+    #[cfg(not(target_os = "macos"))]
+    let built = builder.build();
+    let window = built.map_err(|e| format!("couldn't make the call window: {e}"))?;
     #[cfg(target_os = "macos")]
     {
         if let Ok(ns) = window.ns_window() {
@@ -274,7 +278,8 @@ fn create(app: &AppHandle) -> Result<(), String> {
         let w = window.clone();
         let _ = window.run_on_main_thread(move || {
             if let Ok(ns) = w.ns_window() {
-                if let Err(why) = crate::make_overlay_panel(ns) {
+                let configured = crate::configure_overlay_panel(ns);
+                if let Err(why) = as_panel.and(configured) {
                     log_to_file(&format!("[call-window] stays a normal window: {why}"));
                 }
             }

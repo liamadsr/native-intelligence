@@ -9,7 +9,7 @@ import { DEFAULT_APP_URL } from '@/lib/app-url'
 import { unlessShown } from '@/lib/no-ai'
 import { digitsAfterEdit, formatNanp, isCompleteNanp, nanpE164 } from '@/lib/sms/phone-format'
 import { prettyPhone, type CallsPage, type Carrier } from '@/lib/customer-calls/types'
-import { CopyButton, Failed, Num, Pick, TOUCH } from './parts'
+import { CopyButton, Failed, Num, Pick, PILL } from './parts'
 import type { CallsStore } from './use-calls-page'
 
 const CARRIER_OPTIONS: ReadonlyArray<readonly [Carrier, string]> = [
@@ -51,11 +51,11 @@ export function BusinessPhoneField({ page, store, onSaved, onCancel }: { page: C
       </label>
       <Failed>{problem}</Failed>
       <div className="flex gap-2">
-        <Button type="submit" size="sm" className={TOUCH} disabled={busy || !digits}>
+        <Button type="submit" size="sm" className={PILL} disabled={busy || !digits}>
           Save
         </Button>
         {onCancel && (
-          <Button type="button" size="sm" variant="ghost" className={TOUCH} onClick={onCancel}>
+          <Button type="button" size="sm" variant="ghost" className={PILL} onClick={onCancel}>
             Cancel
           </Button>
         )}
@@ -97,7 +97,7 @@ export function GetNumber({ page, onGot }: { page: CallsPage; onGot: () => Promi
           Area code
           <Input inputMode="numeric" value={area} maxLength={3} placeholder="929" onChange={(e) => setArea(e.target.value.replace(/\D/g, ''))} className="h-8 w-20 max-md:h-11" />
         </label>
-        <Button type="submit" size="sm" className={TOUCH} disabled={busy}>
+        <Button type="submit" size="sm" className={PILL} disabled={busy}>
           {busy ? 'Getting a number…' : 'Get this number'}
         </Button>
       </div>
@@ -151,7 +151,7 @@ export function CodeBox({ page, store }: { page: CallsPage; store: CallsStore })
   }
   const again = (label: string, secondary = false) =>
     page.can_edit && (
-      <Button type="button" size="sm" variant={secondary ? 'ghost' : 'secondary'} className={TOUCH} disabled={busy} onClick={() => void listen()}>
+      <Button type="button" size="sm" variant={secondary ? 'ghost' : 'secondary'} className={PILL} disabled={busy} onClick={() => void listen()}>
         {label}
       </Button>
     )
@@ -237,7 +237,7 @@ export function ForwardStep({ page, store }: { page: CallsPage; store: CallsStor
           number={phone}
           bottom="Your business number"
           action={
-            <Button type="button" size="sm" variant="ghost" className={`h-7 px-2 text-muted-foreground ${TOUCH}`} aria-label="Change your business number" onClick={() => setEditing(true)}>
+            <Button type="button" size="sm" variant="ghost" className={`h-7 px-2 text-muted-foreground ${PILL}`} aria-label="Change your business number" onClick={() => setEditing(true)}>
               Change
             </Button>
           }
@@ -252,10 +252,10 @@ export function ForwardStep({ page, store }: { page: CallsPage; store: CallsStor
       <ForwardSteps page={page} store={store} />
       <p className="text-sm">Then call <Num>{phone}</Num> from your own phone. When your agent answers, you’re done.</p>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" className={TOUCH} disabled={busy} onClick={() => void works()}>
+        <Button size="sm" className={PILL} disabled={busy} onClick={() => void works()}>
           I called, and it works
         </Button>
-        <Button size="sm" variant="ghost" className={TOUCH} aria-expanded={wrong} onClick={() => setWrong(!wrong)}>
+        <Button size="sm" variant="ghost" className={PILL} aria-expanded={wrong} onClick={() => setWrong(!wrong)}>
           Something’s wrong
         </Button>
       </div>
@@ -289,7 +289,7 @@ function NumberRow({ icon: Icon, title, children, end }: { icon: typeof User; ti
         <p className="text-[15px] font-medium leading-[22px]">{title}</p>
         <p className="mt-0.5 text-sm text-muted-foreground">{children}</p>
       </div>
-      {end && <div className="shrink-0 self-center max-sm:ml-[46px]">{end}</div>}
+      {end && <div className="st-c self-center max-sm:ml-[46px]">{end}</div>}
     </li>
   )
 }
@@ -303,14 +303,14 @@ export function TwoNumbers({ page, onOpenSettings, onForwarding, onlyMine = fals
       {!onlyMine && (
         <NumberRow icon={Users} title={<>Customers call {mine}</>} end={
             s.forwarding && (
-              <div className="flex items-center gap-3">
+              <>
                 <span className="text-sm text-green-700 dark:text-green-400">Forwarding</span>
                 {onForwarding && (
-                  <Button size="sm" variant="secondary" className={TOUCH} aria-label="Change forwarding" onClick={onForwarding}>
+                  <Button size="sm" variant="secondary" className={PILL} aria-label="Change forwarding" onClick={onForwarding}>
                     Change
                   </Button>
                 )}
-              </div>
+              </>
             )
           }
         >
@@ -332,7 +332,7 @@ export function TwoNumbers({ page, onOpenSettings, onForwarding, onlyMine = fals
             </>
           }
           end={
-            <Button size="sm" variant="secondary" className={TOUCH} onClick={() => onOpenSettings('phone')}>
+            <Button size="sm" variant="secondary" className={PILL} onClick={() => onOpenSettings('phone')}>
               Phone settings
             </Button>
           }
@@ -344,7 +344,7 @@ export function TwoNumbers({ page, onOpenSettings, onForwarding, onlyMine = fals
           icon={User}
           title="You call your agent on a number of its own"
           end={
-            <Button size="sm" variant="secondary" className={TOUCH} onClick={() => onOpenSettings('phone')}>
+            <Button size="sm" variant="secondary" className={PILL} onClick={() => onOpenSettings('phone')}>
               Get a number
             </Button>
           }

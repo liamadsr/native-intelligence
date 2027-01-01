@@ -1,9 +1,9 @@
 import { WorkspaceSettingsView } from './workspace-settings-view'
 
 export const metadata = {
-  title: 'Workspace – Settings',
+  title: 'General – Settings',
 }
 
-export default function WorkspaceSettingsPage() {
-  return <WorkspaceSettingsView />
+export default function Page() {
+  return <WorkspaceSettingsView part="general" />
 }

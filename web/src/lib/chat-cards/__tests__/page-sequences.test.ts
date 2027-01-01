@@ -39,7 +39,7 @@ describe('sequences: show', () => {
     const out = await pageTools(seededWorkspace({ sequences: 'off', prospecting: 'off' })).show({ kind: 'sequences', title: 'S' })
     expect(out).toMatchObject({ success: false })
     expect(out.error).toContain('Sequences is off in this workspace')
-    expect(out.error).toContain('Settings → Workspace → Features')
+    expect(out.error).toContain('Settings → Features')
   })
 })
 

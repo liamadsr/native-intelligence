@@ -40,7 +40,10 @@ const issues = [
   },
 ]
 
-const render = (data = buildRoadmap(issues)) => renderToStaticMarkup(createElement(RoadmapTimeline, { data }))
+// A fixed day: the columns' quarters follow the date.
+const TODAY = new Date('2026-12-01T12:00:00Z')
+
+const render = (data = buildRoadmap(issues, TODAY)) => renderToStaticMarkup(createElement(RoadmapTimeline, { data }))
 
 describe('RoadmapTimeline', () => {
   it('renders the three columns with their quarters', () => {
@@ -69,7 +72,7 @@ describe('RoadmapTimeline', () => {
   it('shows the Shipped section only when something shipped', () => {
     expect(render()).toContain('Shipped')
     expect(render()).toContain('Dark mode')
-    const withoutShipped = render(buildRoadmap(issues.filter((i) => i.state === 'open')))
+    const withoutShipped = render(buildRoadmap(issues.filter((i) => i.state === 'open'), TODAY))
     expect(withoutShipped).not.toContain('Shipped')
   })
 

@@ -956,7 +956,7 @@ pub fn worker_prompt(
         body: format!(
             "A Native Intelligence cloud agent or one of your loops wants to run your own {name}, on your own account and with \
              network access, in {}.\n\n{what}\n\nA yes is remembered for this folder: {name} can then work here whenever \
-             Native Intelligence asks, without asking again, until you remove {name} in Settings \u{203A} Model providers \
+             Native Intelligence asks, without asking again, until you remove {name} in Settings \u{203A} Models \
              or choose Turn Off Agents on This Mac in the Native Intelligence menu. That covers reading and, when you have shared the folder for \
              editing, changing files there. With no answer within {}, it doesn't run.",
             shown(path, SHOWN_PATH),
@@ -983,7 +983,7 @@ pub fn background_prompt(name: &str, wait: Duration) -> NativePrompt {
              you first.\n\n\
              After your yes it is checked (signed in, then one short test message), and it is set up only if it \
              answers. Turn it off by \
-             removing {name} in Settings \u{203A} Model providers, or by choosing Turn Off Agents on This Mac in the Native \
+             removing {name} in Settings \u{203A} Models, or by choosing Turn Off Agents on This Mac in the Native \
              Intelligence menu. \
              With no answer within {}, nothing changes.",
             super::human(wait)
@@ -1942,7 +1942,7 @@ mod tests {
             "A Native Intelligence cloud agent or one of your loops wants to run your own Claude Code, on your own account and \
              with network access, in /Users/x/code/site.\n\nIts task: \u{201C}Fix the login redirect\u{201D}\n\n\
              A yes is remembered for this folder: Claude Code can then work here whenever Native Intelligence asks, without \
-             asking again, until you remove Claude Code in Settings \u{203A} Model providers or choose Turn Off Agents on This \
+             asking again, until you remove Claude Code in Settings \u{203A} Models or choose Turn Off Agents on This \
              Mac in the Native Intelligence menu. That covers reading and, when you have shared the folder for editing, changing files there. With \
              no answer within 2 min, it doesn't run."
         );

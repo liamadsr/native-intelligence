@@ -57,7 +57,7 @@ export function FactsRows({ page, store }: { page: CallsPage; store: CallsStore 
   const close = () => setEditing(null)
   const dialog = { page, store, onClose: close }
   return (
-    <div className="divide-y divide-border">
+    <div className="st-rows">
       <Row title="Price" line={pricesLine(s)}>
         {edit('prices', 'Edit the price')}
       </Row>
@@ -73,7 +73,7 @@ export function FactsRows({ page, store }: { page: CallsPage; store: CallsStore 
         </Row>
       ))}
       {can_edit && s.answers.length < 30 && (
-        <div className="pt-2">
+        <div className="st-line py-3">
           <Button size="sm" variant="ghost" className={`-ml-3 ${TOUCH}`} onClick={() => setEditing('new')}>
             <Plus />
             Add something callers ask

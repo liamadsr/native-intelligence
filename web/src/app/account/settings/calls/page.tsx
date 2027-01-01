@@ -2,7 +2,7 @@
 
 import { useCallback } from 'react'
 import { CallsSettings } from '@/components/calls/calls-settings'
-import { useSettingsNavigate } from '../settings-shell'
+import { useSettingsNavigate } from '../settings-context'
 
 /** Settings › Calls (src/components/calls/calls-settings.tsx). */
 export default function CallsSettingsPage() {

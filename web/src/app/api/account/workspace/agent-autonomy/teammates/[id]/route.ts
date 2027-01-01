@@ -1,6 +1,6 @@
 /**
  * PATCH /api/account/workspace/agent-autonomy/teammates/[id] — a teammate's
- * role, autonomy and what it may change on its own, from Settings → Autonomy
+ * role, autonomy and what it may change on its own, from Settings → What your agent can do
  * (plan Part 5 row 9) and the one agent editor (bots-v4 B1, decision 12).
  *
  * Body: `{ role?: WorkRole | null, autonomy?: 'off' | 'propose' | 'attempt',

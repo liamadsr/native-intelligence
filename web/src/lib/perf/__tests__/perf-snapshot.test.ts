@@ -83,16 +83,16 @@ describe('watchPerfChurn', () => {
     const style = document.createElement('style')
     document.head.append(style)
     style.remove()
-    document.documentElement.setAttribute('data-sky-tone', 'dark')
+    document.documentElement.setAttribute('data-app-bg', 'none')
     const churn = await watching
     expect(churn.styleSheetChanges).toBe(2)
-    expect(churn.root).toEqual([['html@data-sky-tone', 1]])
+    expect(churn.root).toEqual([['html@data-app-bg', 1]])
     expect(churn.topAttributes[0]).toEqual({ label: 'style@div.row', writes: 5, subtree: 2 })
     expect(churn.topChildLists.map((c) => c.label)).toContain('section#thread')
     // Stopped: nothing more is counted.
     row.style.width = '9px'
     expect((await watchPerfChurn(document, 10)).mutations.attributes).toBe(0)
-    document.documentElement.removeAttribute('data-sky-tone')
+    document.documentElement.removeAttribute('data-app-bg')
   })
 })
 

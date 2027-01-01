@@ -19,8 +19,7 @@
  *
  * A desktop that predates the command refuses it; the attribute is then never
  * set, the page keeps its opaque surfaces, and `<html data-glass-window-unsupported>`
- * brings the Sky back in Glass's place (sky-gate.ts) and lets Preferences say
- * to update the app.
+ * lets Preferences say to update the app.
  *
  * Every dashboard window (main and workspace popouts) applies its own, from the
  * shell (components/window-backdrop-sync.tsx), and turns it back off when the

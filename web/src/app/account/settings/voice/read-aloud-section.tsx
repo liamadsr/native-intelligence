@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Settings → Voice → Read aloud: the desktop's on-device text-to-speech module
+ * Settings → Voice → Reading aloud: the desktop's on-device text-to-speech module
  * (`local-tts`, Kyutai Pocket TTS; docs/plans/local-modules.md §3.6).
  *
  * Renders only inside the desktop app on a build whose modules_list includes
@@ -14,8 +14,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Loader2, Square, Volume2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { LocalModuleLink, LocalModuleRow } from '@/components/desktop/local-module-row'
@@ -27,6 +25,7 @@ import { speechOutput } from '@/lib/speech-output'
 import { getReadAloudAuto, getReadAloudVoice, setReadAloudAuto, setReadAloudVoice } from '@/lib/read-aloud/settings'
 import { useReadAloudHeld } from '@/lib/read-aloud/mic-guard'
 import { syncReadAnywhereVoice } from '@/lib/read-aloud/read-anywhere-voice'
+import { SettingsGroup, SettingsRow } from '../settings-parts'
 
 /** The Speed choices (Liam, 2026-10-22: "really fast like 4x but all the way
  *  down to 0.75 and 0.5"). The desktop keeps the pitch at every one. */
@@ -47,29 +46,26 @@ export function ReadAloudSection() {
 
   return (
     <div data-testid="read-aloud-section">
-      <Separator className="my-6" />
-
-      <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
-        Read aloud
-      </div>
-
-      <div className="mt-3 space-y-4">
-        <LocalModuleRow
-          module={tts}
-          testId="local-module-row-local-tts"
-          title="Read aloud"
-          description="Reads Native Intelligence's chat replies aloud on this Mac. Runs on-device, free and unlimited."
-          pendingNote="Read aloud and Interactive appear once it's ready."
-          attribution={
-            <>
-              Speech by Kyutai&apos;s <LocalModuleLink href={POCKET_TTS_URL}>Pocket TTS</LocalModuleLink>, licensed{' '}
-              <LocalModuleLink href={CC_BY_4_URL}>CC BY 4.0</LocalModuleLink>
-            </>
-          }
-        />
+      <SettingsGroup title="Reading aloud">
+        {/* The row other pages share, at this page's sizes. */}
+        <div className="py-3.5 [&_label]:text-[16px] [&_label]:leading-[22px] [&_p]:text-[14px] [&_p]:leading-5">
+          <LocalModuleRow
+            module={tts}
+            testId="local-module-row-local-tts"
+            title="Read aloud"
+            description="Reads Native Intelligence's chat replies aloud on this Mac. Runs on-device, free and unlimited."
+            pendingNote="Read aloud and Interactive appear once it's ready."
+            attribution={
+              <>
+                Speech by Kyutai&apos;s <LocalModuleLink href={POCKET_TTS_URL}>Pocket TTS</LocalModuleLink>, licensed{' '}
+                <LocalModuleLink href={CC_BY_4_URL}>CC BY 4.0</LocalModuleLink>
+              </>
+            }
+          />
+        </div>
 
         {isLocalModuleUsable(tts.info) && <ReadAloudOptions />}
-      </div>
+      </SettingsGroup>
     </div>
   )
 }
@@ -198,71 +194,55 @@ function ReadAloudOptions() {
   }, [selected])
 
   return (
-    <div className="space-y-4 rounded-lg border border-border bg-muted/30 px-4 py-3">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <Label className="text-sm font-medium">Auto-read replies</Label>
-          <p className="text-xs text-muted-foreground">
-            Speak each chat reply as it arrives, sentence by sentence. Otherwise, use the speaker button on a reply.
-          </p>
-        </div>
-        <Switch aria-label="Auto-read replies" checked={auto} onCheckedChange={handleAuto} />
-      </div>
-
+    <>
       {voices && voices.length > 0 && selected && (
-        <div className="space-y-1.5">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <Label className="text-sm font-medium">Voice</Label>
-              {selected.description && <p className="text-xs text-muted-foreground">{selected.description}</p>}
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <Select value={selected.id} onValueChange={handleVoice}>
-                <SelectTrigger className="w-40" aria-label="Voice">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {voices.map((v) => (
-                    <SelectItem key={v.id} value={v.id}>
-                      {v.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-9"
-                disabled={isRecording}
-                onClick={() => {
-                  void handlePreview()
-                }}
-              >
-                {preview ? (
-                  preview.playing ? (
-                    <Square className="mr-1.5 h-3 w-3 fill-current" />
-                  ) : (
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                  )
-                ) : (
-                  <Volume2 className="mr-1.5 h-3.5 w-3.5" />
-                )}
-                {preview ? 'Stop' : 'Preview'}
-              </Button>
-            </div>
-          </div>
-          {previewError && <p className="text-[11px] text-red-700 dark:text-red-400">{previewError}</p>}
-        </div>
+        <SettingsRow
+          label="Voice"
+          hint={
+            selected.description || previewError ? (
+              <>
+                {selected.description}
+                {previewError && <span role="alert" className="block text-destructive">{previewError}</span>}
+              </>
+            ) : undefined
+          }
+        >
+          <Select value={selected.id} onValueChange={handleVoice}>
+            <SelectTrigger className="w-40" aria-label="Voice">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {voices.map((v) => (
+                <SelectItem key={v.id} value={v.id}>
+                  {v.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isRecording}
+            onClick={() => {
+              void handlePreview()
+            }}
+          >
+            {preview ? (
+              preview.playing ? (
+                <Square className="mr-1.5 h-3 w-3 fill-current" />
+              ) : (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              )
+            ) : (
+              <Volume2 className="mr-1.5 h-3.5 w-3.5" />
+            )}
+            {preview ? 'Stop' : 'Listen'}
+          </Button>
+        </SettingsRow>
       )}
 
       {speed !== null && (
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <Label className="text-sm font-medium">Speed</Label>
-            <p className="text-xs text-muted-foreground">
-              How fast replies, Read anywhere and voice mode speak, at the same pitch.
-            </p>
-          </div>
+        <SettingsRow label="Speed" hint="For replies, selected text and voice mode.">
           <Select value={String(speed)} onValueChange={handleSpeed}>
             <SelectTrigger className="w-40" aria-label="Speed">
               <SelectValue />
@@ -275,8 +255,12 @@ function ReadAloudOptions() {
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </SettingsRow>
       )}
-    </div>
+
+      <SettingsRow label="Read each reply as it comes" hint="Otherwise, press the speaker button on a reply.">
+        <Switch aria-label="Auto-read replies" checked={auto} onCheckedChange={handleAuto} />
+      </SettingsRow>
+    </>
   )
 }

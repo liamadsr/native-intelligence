@@ -2,7 +2,7 @@
  * The user's name for their assistant (Interactive mode, 2026-10-02): the
  * wake word Interactive mode listens for ("Joseph, can you look something up
  * for me?", ./wake-word) AND the name the main chat agent goes by. Each person
- * sets their own in Settings → Preferences
+ * sets their own in Settings → Name and model
  * (app/account/settings/assistant-name-section.tsx).
  *
  * READ LOCALLY: the wake word reads the device's copy (./assistant-name-store,

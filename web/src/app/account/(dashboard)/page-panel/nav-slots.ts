@@ -32,7 +32,12 @@ export function useNavSlot(section: string): HTMLElement | null {
   return useSyncExternalStore(subscribe, useCallback(() => slots.get(section) ?? null, [section]), () => null)
 }
 
-/** The left column is the wide layout's: one list of names, the open section unfolded in it. */
+/** What the lit row of a page's list says it is: the page itself in the column, where its section's row no longer does. */
+export function useLitRow(): 'page' | 'true' {
+  return useNavColumn() ? 'page' : 'true'
+}
+
+/** The left column is the wide layout's: one list of names, each open section's list under its own. */
 export function useNavColumn(): boolean {
   const wide = useAppLayout() === 'wide'
   const rail = useRailShown()

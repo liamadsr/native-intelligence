@@ -47,7 +47,7 @@ import { MessageToolbar, TOOLBAR_INSET_PX, TOOLBAR_RISE_PX } from './message-too
 import { stripSuggestionMarkers } from '@/components/suggestions/remark-suggestion-markers'
 import { isPartArriving, messageBubbles, textPartPieces } from '@/lib/chat/message-bubbles'
 import { ReplyDocument } from './reply-document'
-import { useOnSkyAttr } from '@/components/sky/on-sky'
+import { useOnBackdropAttr } from '@/lib/chat/on-backdrop'
 import { cn } from '@/lib/utils'
 
 /** A message that mentions nothing (one array, so a memoized bubble stays still). */
@@ -326,8 +326,8 @@ function ChatMessageImpl({
   replyCopy?: string | null
 }) {
   const [copied, setCopied] = useState(false)
-  // In the main chat these controls sit straight on the sky: ink by its tone.
-  const onSky = useOnSkyAttr()
+  // In the main chat these controls sit straight on the app's background: the chat's ink.
+  const onBackdrop = useOnBackdropAttr()
   const isUser = message.role === 'user'
   // A seeded turn (a "Find email" / "Learn about my company" button) auto-sends
   // a sentence the user never typed, under a skill whose chip clears at send.
@@ -854,7 +854,7 @@ function ChatMessageImpl({
         {/* "via Find email" — the one visible sign that a button, not the
             user, wrote this turn. Right-aligned with the user bubble. */}
         {skillName && (
-          <span {...onSky} className="self-end text-[11px] text-muted-foreground/70">
+          <span {...onBackdrop} className="self-end text-[11px] text-muted-foreground/70">
             via {skillName}
           </span>
         )}
@@ -862,7 +862,7 @@ function ChatMessageImpl({
         {/* A reply Stop (or Send now) ended where it was: it says so, here
             and on reload (metadata.stopped, persisted by the transport). */}
         {stopped && (
-          <span {...onSky} data-chat-reply-stopped="" className="self-start text-[11px] text-muted-foreground/70">
+          <span {...onBackdrop} data-chat-reply-stopped="" className="self-start text-[11px] text-muted-foreground/70">
             Stopped
           </span>
         )}
@@ -881,7 +881,7 @@ function ChatMessageImpl({
           // The main chat keeps Read aloud and the thumbs here, the whole
           // reply's (Liam, 10-20: "where they used to be at the bottom left");
           // its Copy is the corner toolbar's, per bubble.
-          <MessageActions {...onSky} data-message-actions="" className="opacity-0 transition-opacity group-hover/msg:opacity-100 has-[[data-read-aloud=speaking]]:opacity-100 has-[[data-read-aloud=paused]]:opacity-100 has-[[data-feedback-open]]:opacity-100">
+          <MessageActions {...onBackdrop} data-message-actions="" className="opacity-0 transition-opacity group-hover/msg:opacity-100 has-[[data-read-aloud=speaking]]:opacity-100 has-[[data-read-aloud=paused]]:opacity-100 has-[[data-feedback-open]]:opacity-100">
             {!interactions && (
               <MessageAction tooltip={copied ? 'Copied!' : 'Copy'}>
                 <Button

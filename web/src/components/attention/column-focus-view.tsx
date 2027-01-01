@@ -18,14 +18,12 @@
  * left (a narrow window), the menu goes below the card, or above it when
  * there is no room below.
  *
- * Mounted only while open. The blur over the whole page is a full-viewport
- * backdrop-filter, costly over the moving sky in WebKit (card-skin.ts), so
- * the sky is held still meanwhile (a sky-activity hold, released on close).
+ * Mounted only while open: the blur over the whole page is a full-viewport
+ * backdrop-filter, costly in WebKit (card-skin.ts).
  * Reduced motion: no lift.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { skyActivity } from '@/lib/sky/sky-activity'
 import { cn } from '@/lib/utils'
 
 /** The space kept clear at the window's edges, px. */
@@ -41,8 +39,6 @@ export const FOCUS_MENU_WIDTH_PX = 240
  * the card's round ones (Liam, 10-19).
  */
 export const FOCUS_SHADOW_ROOM_PX = 16
-/** The sky-activity hold the focus view keeps while open. */
-export const FOCUS_SKY_HOLD = 'for-you-focus'
 /** The blur everything else goes soft behind: the focus view's, and the chat's while a card waits as its Reply chip (card-reply-chip.tsx). */
 export const FOCUS_BACKDROP_CLASS =
   'bg-black/10 backdrop-blur-md motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 dark:bg-black/35'
@@ -156,12 +152,6 @@ export function ColumnFocusView({
       observer?.disconnect()
     }
   }, [measure])
-
-  // The sky holds still behind the blur while it's open.
-  useEffect(() => {
-    skyActivity.setHold(FOCUS_SKY_HOLD, true)
-    return () => skyActivity.setHold(FOCUS_SKY_HOLD, false)
-  }, [])
 
   // Focus moves in as it opens and goes back to the card in the column as it closes.
   // Once it is placed: until then it is hidden, and a hidden dialog takes no focus.

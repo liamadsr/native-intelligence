@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { WebsiteRepoView, WebsiteView } from '@/lib/website/view'
+import { SettingsGroup } from '../../../settings-parts'
 import { PickerLoadError, SearchableOptionList } from './destination-picker-slots'
 
 /**
@@ -136,7 +137,7 @@ export function WebsiteSection() {
   if (!view && !loadError) {
     return (
       <Section>
-        <div className="rounded-lg border border-border px-4 py-3">
+        <div className="py-4">
           <Skeleton className="h-4 w-40" />
           <Skeleton className="mt-2 h-3 w-64" />
         </div>
@@ -158,18 +159,18 @@ export function WebsiteSection() {
   if (repos && REPO_NAME.test(query.trim()) && !options.some((o) => o.id.toLowerCase() === needle)) options.push({ id: query.trim(), name: `Use ${query.trim()}` })
 
   const picker = (
-    <div className={site ? 'mt-3 border-t border-border pt-3' : ''}>
-      <p className="text-sm font-medium">{site ? 'Pick another repository' : 'Which repository is your website?'}</p>
+    <div className={site ? 'st-line mt-4 pt-4' : ''}>
+      <p className="st-l">{site ? 'Pick another repository' : 'Which repository is your website?'}</p>
       {!site && (
-        <p className="mt-1 text-xs text-muted-foreground">
+        <p className="mt-1 text-sm text-muted-foreground">
           Native Intelligence reads it, finds the form customers fill in, and can connect it so their requests reach you. Nothing on your site changes without your yes.
         </p>
       )}
       {site && !site.connectedByYou && (
-        <p className="mt-1 text-xs text-muted-foreground">Picking another repository makes the website yours: its changes run on your GitHub.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Picking another repository makes the website yours: its changes run on your GitHub.</p>
       )}
       {connectingRepo && busy === 'connect' ? (
-        <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+        <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-3 w-3 animate-spin" />
           Reading {connectingRepo}…
         </p>
@@ -190,7 +191,7 @@ export function WebsiteSection() {
         />
       )}
       {site && !busy && (
-        <Button variant="ghost" size="sm" className="mt-2 h-7 text-xs" onClick={() => { setPicking(false); setQuery(''); setError(null) }}>
+        <Button variant="ghost" size="sm" className="mt-2 rounded-full" onClick={() => { setPicking(false); setQuery(''); setError(null) }}>
           Cancel
         </Button>
       )}
@@ -200,9 +201,9 @@ export function WebsiteSection() {
   if (!site) {
     return (
       <Section>
-        <div className="rounded-lg border border-border px-4 py-3">
-          {view.canConnect ? picker : <p className="text-xs text-muted-foreground">An owner or admin of your workspace picks which repository is its website.</p>}
-          {error && <p role="alert" className="mt-2 text-xs text-red-500">{error}</p>}
+        <div className="py-4">
+          {view.canConnect ? picker : <p className="text-sm text-muted-foreground">An owner or admin of your workspace picks which repository is its website.</p>}
+          {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
         </div>
       </Section>
     )
@@ -216,18 +217,18 @@ export function WebsiteSection() {
 
   return (
     <Section>
-      <div className="rounded-lg border border-border px-4 py-3">
+      <div className="py-4">
         <div className="flex items-center gap-2">
           <a
             href={`https://github.com/${site.repo}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-w-0 truncate text-sm font-medium hover:underline"
+            className="min-w-0 truncate text-base font-medium hover:underline"
           >
             {site.repo}
           </a>
           {!picking && canRepoint && (
-            <Button variant="ghost" size="sm" className="ml-auto h-7 shrink-0 text-xs" onClick={() => setPicking(true)} disabled={!!busy}>
+            <Button variant="secondary" size="sm" className="ml-auto shrink-0 rounded-full" onClick={() => setPicking(true)} disabled={!!busy}>
               Change
             </Button>
           )}
@@ -243,10 +244,10 @@ export function WebsiteSection() {
                 if (e.key === 'Enter') saveAddress()
               }}
               placeholder="The address customers visit, e.g. janescleaning.com"
-              className="h-8 text-xs"
+              className="h-9 text-sm"
               aria-label="Website address"
             />
-            <Button size="sm" className="h-8 shrink-0 text-xs" onClick={saveAddress} disabled={busy === 'address' || !address.trim()}>
+            <Button size="sm" className="shrink-0 rounded-full" onClick={saveAddress} disabled={busy === 'address' || !address.trim()}>
               {busy === 'address' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
               <span className="ml-1">Save</span>
             </Button>
@@ -257,7 +258,7 @@ export function WebsiteSection() {
             )}
           </div>
         ) : (
-          <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <div className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
             <span>Live at</span>
             {site.siteUrl ? (
               <a href={site.siteUrl} target="_blank" rel="noopener noreferrer" className="text-foreground hover:underline">
@@ -278,15 +279,15 @@ export function WebsiteSection() {
           </div>
         )}
         {site.siteUrl && site.hostAddress && !editingAddress && canRepoint && (
-          <p className="mt-1 text-xs text-amber-600 dark:text-amber-500">This is your host’s own address. If customers visit a domain of your own, add it with the pencil.</p>
+          <p className="mt-1 text-sm text-amber-600 dark:text-amber-500">This is your host’s own address. If customers visit a domain of your own, add it with the pencil.</p>
         )}
 
-        {site.found && <p className="mt-2 break-words text-xs text-muted-foreground">{site.found}</p>}
+        {site.found && <p className="mt-2 break-words text-sm text-muted-foreground">{site.found}</p>}
 
         {/* Where its form stands: a change in flight, connected, or ready to connect. */}
         {change ? (
-          <div className="mt-3 rounded-md bg-muted/50 px-3 py-2 text-xs" aria-live="polite">
-            <p className={change.state === 'failed' ? 'text-red-500' : ''}>
+          <div className="mt-3 text-sm" aria-live="polite">
+            <p className={change.state === 'failed' ? 'text-destructive' : ''}>
               {change.open && <Loader2 className="mr-1.5 inline h-3 w-3 animate-spin align-[-2px]" />}
               {change.status}
             </p>
@@ -300,16 +301,16 @@ export function WebsiteSection() {
         ) : null}
         {!change?.open && (
           site.wired ? (
-            <p className="mt-3 text-xs text-green-600 dark:text-green-500">Your form sends customers’ requests to you.</p>
+            <p className="mt-3 text-sm text-green-600 dark:text-green-500">Your form sends customers’ requests to you.</p>
           ) : site.hasForm && !site.connectedByYou ? (
-            <p className="mt-3 text-xs text-muted-foreground">Whoever connected the website connects its form: its changes run on their GitHub.</p>
+            <p className="mt-3 text-sm text-muted-foreground">Whoever connected the website connects its form: its changes run on their GitHub.</p>
           ) : site.hasForm ? (
             <div className="mt-3">
-              <Button size="sm" className="h-8 text-xs" onClick={() => void wire()} disabled={!!busy || !site.siteUrl || editingAddress || picking}>
+              <Button size="sm" className="rounded-full" onClick={() => void wire()} disabled={!!busy || !site.siteUrl || editingAddress || picking}>
                 {busy === 'wire' && <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />}
                 Connect the form
               </Button>
-              <p className="mt-1.5 text-xs text-muted-foreground">
+              <p className="mt-1.5 text-sm text-muted-foreground">
                 Opens a pull request that also sends each request to Native Intelligence, keeping what the form does today. It goes live only when you say yes.
               </p>
             </div>
@@ -317,7 +318,7 @@ export function WebsiteSection() {
         )}
 
         {picking && picker}
-        {error && <p role="alert" className="mt-2 text-xs text-red-500">{error}</p>}
+        {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
       </div>
     </Section>
   )
@@ -325,10 +326,7 @@ export function WebsiteSection() {
 
 function Section({ children }: { children: ReactNode }) {
   return (
-    <div className="mt-6">
-      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Website</h3>
-      {children}
-    </div>
+    <SettingsGroup title="Website">{children}</SettingsGroup>
   )
 }
 

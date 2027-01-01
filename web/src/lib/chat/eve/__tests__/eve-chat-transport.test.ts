@@ -1740,16 +1740,6 @@ describe('EveChatTransport — per-turn ctx encoding', () => {
     expect(decode(encodeTurnContext({ body: {} }, [{ n: 1 }], 'Asia/Tokyo'))).toEqual({ systemContext: { timeZone: 'Asia/Tokyo', cards: [{ n: 1 }] } })
   })
 
-  it("carries the person's local conditions in the turn's systemContext when there is a reading", () => {
-    const decode = (ctx: string) => JSON.parse(Buffer.from(ctx, 'base64url').toString('utf8'))
-    const surroundings = { condition: 'Light rain', temperatureC: 9.4, city: 'Toronto' }
-    expect(decode(encodeTurnContext({ body: { systemContext: { liveCaptureId: 'cap' } } }, undefined, 'America/Toronto', surroundings))).toEqual({
-      systemContext: { liveCaptureId: 'cap', timeZone: 'America/Toronto', surroundings },
-    })
-    expect(decode(encodeTurnContext({ body: {} }, undefined, null, surroundings))).toEqual({ systemContext: { surroundings } })
-    expect(encodeTurnContext({ body: {} }, undefined, null, null)).toBe('')
-  })
-
   it('sends the turn without its cards rather than an oversized header', () => {
     const decode = (ctx: string) => JSON.parse(Buffer.from(ctx, 'base64url').toString('utf8'))
     const huge = [{ n: 1, id: 'c', kind: 'list', title: 'x'.repeat(20_000) }]
@@ -1785,23 +1775,23 @@ describe('EveChatTransport — per-turn ctx encoding', () => {
   it('carries the message\'s routing signals (auto model selection) beside the systemContext', () => {
     const decode = (ctx: string) => JSON.parse(Buffer.from(ctx, 'base64url').toString('utf8'))
     const route = turnRouteSignals('think hard about this', [{ fileName: 'a.pdf' }])
-    expect(decode(encodeTurnContext({ body: {} }, undefined, null, null, route))).toEqual({ route })
-    expect(decode(encodeTurnContext({ body: { systemContext: { liveCaptureId: 'cap' } } }, undefined, null, null, route))).toEqual({
+    expect(decode(encodeTurnContext({ body: {} }, undefined, null, route))).toEqual({ route })
+    expect(decode(encodeTurnContext({ body: { systemContext: { liveCaptureId: 'cap' } } }, undefined, null, route))).toEqual({
       systemContext: { liveCaptureId: 'cap' },
       route,
     })
     expect(route).toEqual({ excerpt: 'think hard about this', chars: 21, attachmentKinds: ['pdf'], codeFences: 0, listItems: 0 })
-    expect(encodeTurnContext({ body: {} }, undefined, null, null, null)).toBe('')
+    expect(encodeTurnContext({ body: {} }, undefined, null, null)).toBe('')
   })
 
   it('caps the route excerpt at 800 characters on both paths (with and without cards), so the ctx header stays small', () => {
     const decode = (ctx: string) => JSON.parse(Buffer.from(ctx, 'base64url').toString('utf8'))
     const route = turnRouteSignals('x'.repeat(20_000))
     expect(route.excerpt.length).toBe(800)
-    const plain = encodeTurnContext({ body: {} }, undefined, null, null, route)
+    const plain = encodeTurnContext({ body: {} }, undefined, null, route)
     expect(decode(plain).route.excerpt.length).toBe(800)
     expect(plain.length).toBeLessThan(1_400)
-    const withCards = encodeTurnContext({ body: {} }, [{ n: 1 }], null, null, route)
+    const withCards = encodeTurnContext({ body: {} }, [{ n: 1 }], null, route)
     expect(decode(withCards).route.excerpt.length).toBe(800)
   })
 
@@ -3004,7 +2994,7 @@ describe('EveChatTransport — prewarm (a blank chat’s session, made while its
     // chat sends the browser's zone (the clock's), card-drawing or not.
     const headers = dispatches[0].options.headers as Record<string, string>
     expect(headers['x-chat-run-token']).toEqual(tagged('mint-1'))
-    expect(headers['x-chat-run-ctx']).toBe(encodeTurnContext({ body }, undefined, browserTimeZone(), null, turnRouteSignals('hello')))
+    expect(headers['x-chat-run-ctx']).toBe(encodeTurnContext({ body }, undefined, browserTimeZone(), turnRouteSignals('hello')))
     expect(browserTimeZone()).toBeTruthy()
   })
 

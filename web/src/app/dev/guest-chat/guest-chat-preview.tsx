@@ -14,8 +14,7 @@ import type { UIMessage } from '@ai-sdk/react'
 import { ChatMessageList } from '@/app/account/(dashboard)/chat/chat-message-list'
 import { MessageInteractionsContext, type MessageInteractions } from '@/app/account/(dashboard)/chat/message-interactions'
 import { dataPartRendererFor } from '@/app/account/(dashboard)/chat/tool-renderers'
-import { OnSkyContext } from '@/components/sky/on-sky'
-import { MarketingSky } from '@/components/sky/marketing-sky'
+import { OnBackdropContext } from '@/lib/chat/on-backdrop'
 import { AttentionCard } from '@/components/attention/attention-card'
 import { GuestLine } from '@/components/guests/guest-chat-cards'
 import { CardHeaderSlotsProvider } from '@/components/chat-cards/card-header-slot'
@@ -126,10 +125,9 @@ export default function GuestChatPreview() {
   if (!ready) return null
   return (
     <>
-      <MarketingSky />
       <main className="flex min-h-dvh flex-col justify-end py-10">
         <MessageInteractionsContext.Provider value={INTERACTIONS}>
-          <OnSkyContext.Provider value>
+          <OnBackdropContext.Provider value>
             <div className="chat-reading-col flex w-full flex-col gap-4 px-5">
               <ChatMessageList messages={MAIN} latestUserMessageId="m-u1" userAvatarUrl={null} userInitials="LA" />
               {part(GUEST_ACTIVITY_PART_TYPE, { guest: { id: SAM, name: 'Sam', preset: 'household', channel: 'sms' }, summary: 'Added “Max · dentist” to the Family calendar', count: 1, last_at: minutesAgo(95) }, 'a1')}
@@ -142,7 +140,7 @@ export default function GuestChatPreview() {
               {part(GUEST_ACTIVITY_PART_TYPE, { guest: { id: SAM, name: 'Sam', preset: 'household', channel: 'sms', message_id: 'sms-in:SM1' }, summary: 'Booked Nopa, added 2 to Groceries, asked when you land', count: 3, last_at: minutesAgo(11) }, 'a2')}
               <ConversationCard />
             </div>
-          </OnSkyContext.Provider>
+          </OnBackdropContext.Provider>
         </MessageInteractionsContext.Provider>
       </main>
     </>

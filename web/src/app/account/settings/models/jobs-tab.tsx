@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * The job list of Settings › Model providers (under "Configured providers"):
+ * The job list of Settings › Models (under "Where work can run"):
  * every AI job in the catalog's groups, each a section with a card of rows
  * (./job-row.tsx: one tight row per job, its explanation behind an info
  * button). Built from GET /api/account/ai-jobs (AiJobsResponse), which the
@@ -23,14 +23,11 @@
  *    runs' older usage, `earlierCost30d`) is one line under the groups, only
  *    when there is some.
  */
-import { Fragment } from 'react'
 import type { AiJobView, AiJobsResponse } from '@/lib/ai/jobs/api-types'
 import { FixedServiceRow, JobRow } from './job-row'
 import { formatUsd } from './format'
 import { jobRowMode } from './apply-to-all'
 import { EverythingRow } from './everything-row'
-
-const DIVIDER = <div className="mx-5 border-t border-dashed border-border" />
 
 export function JobsTab({
   data,
@@ -46,14 +43,14 @@ export function JobsTab({
   const modeFor = (job: AiJobView) => jobRowMode(data, job)
 
   return (
-    <div className="space-y-8">
+    <>
       {onPlan && data.chatgptPlanModel ? (
-        <p data-models-note="plan" className="text-sm text-muted-foreground">
+        <p data-models-note="plan" className="st-note mb-5 mt-0!">
           On your ChatGPT plan, your assistant runs on the plan’s model, {data.chatgptPlanModel.label}. You can pick a model for each
           job on a Native Intelligence plan.
         </p>
       ) : !data.settingsAvailable ? (
-        <p data-models-note="unavailable" className="text-sm text-muted-foreground">
+        <p data-models-note="unavailable" className="st-note mb-5 mt-0!">
           For now only the main agent’s model can be changed here; the other jobs show what they run on.
         </p>
       ) : null}
@@ -63,30 +60,30 @@ export function JobsTab({
       {data.groups
         .filter((g) => g.jobs.length > 0 || g.services.length > 0)
         .map((group) => (
-          <section key={group.key} data-job-group={group.key}>
-            <h3 className="mb-3 text-sm font-medium text-muted-foreground">{group.label}</h3>
-            <div className="rounded-xl border border-border bg-card">
+          <section key={group.key} className="st-sec" data-job-group={group.key}>
+            <div className="st-sh">
+              <h2>{group.label}</h2>
+            </div>
+            <div className="st-rows">
               {group.jobs.map((job, i) => (
-                <Fragment key={job.key}>
-                  {i > 0 && DIVIDER}
+                <div key={job.key} className={i > 0 ? 'st-line' : undefined}>
                   <JobRow job={job} mode={modeFor(job)} onReplace={onReplace} places={data.places} onPlacesChanged={onReload} placesSavable={data.settingsAvailable} />
-                </Fragment>
+                </div>
               ))}
               {group.services.map((service, i) => (
-                <Fragment key={service.key}>
-                  {(group.jobs.length > 0 || i > 0) && DIVIDER}
+                <div key={service.key} className={group.jobs.length > 0 || i > 0 ? 'st-line' : undefined}>
                   <FixedServiceRow service={service} />
-                </Fragment>
+                </div>
               ))}
             </div>
           </section>
         ))}
 
       {data.earlierCost30d && data.earlierCost30d.costUsd > 0 && (
-        <p data-models-note="earlier-cost" className="text-xs text-muted-foreground">
+        <p data-models-note="earlier-cost" className="st-foot">
           Earlier work, before costs were split by job: {formatUsd(data.earlierCost30d.costUsd)}
         </p>
       )}
-    </div>
+    </>
   )
 }

@@ -4,20 +4,20 @@
  * Settings › Calls: the business's AI agent answers its customers' calls. The
  * setup until the business's number forwards here, the page after that.
  */
-import * as React from 'react'
-import { AlertTriangle, Clock } from 'lucide-react'
+import { SettingsGroup, SettingsPage } from '@/app/account/settings/settings-parts'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { minutesWarnAt, prettyPhone, type CallsPage } from '@/lib/customer-calls/types'
+import { AlertTriangle, Clock } from 'lucide-react'
+import * as React from 'react'
 import { EditDialog, FactsRows } from './calls-facts'
 import { ForwardStep, GetNumber, TwoNumbers } from './calls-forward'
 import { RulesRows, rulesLine } from './calls-rules'
-import { Failed, Num, Pick, Row, StepMark, TOUCH, plural } from './parts'
+import { Failed, Num, Pick, Row, StepMark, PILL, plural } from './parts'
 import { TryCall } from './try-call'
 import { useCallsPage, type CallsStore } from './use-calls-page'
 
@@ -36,26 +36,24 @@ export function CallsSettings({ onOpenSettings }: { onOpenSettings: (sub: string
   const kind = page?.hours.kind ?? 'job'
   const setUp = page && page.settings.forwarding && page.answering_number
   return (
-    <div className="mx-auto max-w-2xl space-y-6 p-6 max-sm:px-4" data-calls-settings="">
-      <div>
-        <h1 className="text-xl font-semibold">Calls</h1>
-        <p className="text-sm text-muted-foreground">Your agent answers when customers call, writes down the job and books the {kind}.</p>
-      </div>
-      {failed && (
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-sm text-muted-foreground">These settings didn’t load.</p>
-          <Button size="sm" variant="secondary" className={TOUCH} onClick={() => void reload()}>
-            Try again
-          </Button>
-        </div>
-      )}
-      {page && (
-        <>
-          {!page.can_edit && <p className="text-sm text-muted-foreground">Only workspace admins can change these.</p>}
-          {!page.ready && <p className="text-sm text-muted-foreground">Calls can’t be answered on this server yet. You can get everything ready.</p>}
-          {setUp ? <SetUpPage page={page} store={store} onOpenSettings={onOpenSettings} /> : <Setup page={page} store={store} onOpenSettings={onOpenSettings} />}
-        </>
-      )}
+    <div data-calls-settings="">
+      <SettingsPage title="Calls" line={`Your agent answers when customers call, writes down the job and books the ${kind}.`}>
+        {failed && (
+          <div className="st-note is-warn !mt-0 flex flex-wrap items-center gap-3">
+            <p>These settings didn’t load.</p>
+            <Button size="sm" variant="secondary" className={PILL} onClick={() => void reload()}>
+              Try again
+            </Button>
+          </div>
+        )}
+        {page && (
+          <>
+            {!page.can_edit && <p className="st-note !mt-0">Only workspace admins can change these.</p>}
+            {!page.ready && <p className={page.can_edit ? 'st-note !mt-0' : 'st-note !mt-3'}>Calls can’t be answered on this server yet. You can get everything ready.</p>}
+            {setUp ? <SetUpPage page={page} store={store} onOpenSettings={onOpenSettings} /> : <Setup page={page} store={store} onOpenSettings={onOpenSettings} />}
+          </>
+        )}
+      </SettingsPage>
     </div>
   )
 }
@@ -92,7 +90,7 @@ function Setup({ page, store, onOpenSettings }: Part) {
         {body}
         <Button
           size="sm"
-          className={TOUCH}
+          className={PILL}
           onClick={async () => {
             if (done[i] || (await store.change({ steps: { [which]: true } })).ok) setOpen(null)
           }}
@@ -106,97 +104,76 @@ function Setup({ page, store, onOpenSettings }: Part) {
     can_edit &&
     done[i] &&
     open !== which && (
-      <Button size="sm" variant="secondary" className={TOUCH} aria-label={label} onClick={() => setOpen(which)}>
+      <Button size="sm" variant="secondary" className={PILL} aria-label={label} onClick={() => setOpen(which)}>
         Change
       </Button>
     )
 
   return (
     <>
-      <Card data-calls-setup="">
-        <CardHeader>
-          <CardTitle className="text-lg">Let your agent answer the phone</CardTitle>
-          <CardDescription>
-            {left === 1 ? 'One step left. Customers keep calling the number they know.' : 'Five steps. Your customers keep calling the number they know, and nothing changes for them until the last one.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ol className="divide-y divide-border border-t border-border">
-            <Step
-              n={1}
-              state={state(0)}
-              title="Check what your agent tells people"
-              line={`Your prices, your ${hours.kind} fee and what you don’t take`}
-              end={change('facts', 0, 'Change what your agent tells people')}
-            >
-              {rows('facts', 0, <FactsRows page={page} store={store} />)}
-            </Step>
-            <Step n={2} state={state(1)} title="Choose what your agent can book" line={rulesLine(page)} end={change('rules', 1, 'Change what your agent can book')}>
-              {rows('rules', 1, <RulesRows page={page} store={store} onOpenSettings={onOpenSettings} />)}
-            </Step>
-            <Step
-              n={3}
-              state={state(2)}
-              title="Try a call"
-              line={done[2] ? 'Try again any time. Test calls never reach your calendar.' : 'Say what a customer would say.'}
-              end={
-                can_edit &&
-                done[2] &&
-                !trying && (
-                  <Button size="sm" variant="secondary" className={TOUCH} onClick={() => setTrying(true)}>
-                    Try again
-                  </Button>
-                )
-              }
-            >
-              {can_edit && ((now === 2 && open === null) || trying) && (
-                <div className="mt-3.5">
-                  <TryCall
-                    canTry={page.can_try}
-                    line={`Ask for a price, or try to book a ${hours.kind}. Test calls never reach your calendar.`}
-                    onDone={() => {
-                      // It stays up with how it ended, though the step is done now.
-                      setTrying(true)
-                      tried()
-                    }}
-                    extra={
-                      <Button size="sm" variant="ghost" className={TOUCH} onClick={() => (done[2] ? setTrying(false) : void store.change({ steps: { tried: true } }))}>
-                        {done[2] ? 'Close' : 'Skip this'}
-                      </Button>
-                    }
-                  />
-                </div>
-              )}
-            </Step>
-            <Step
-              n={4}
-              state={state(3)}
-              title="Get an answering number"
-              line={answering_number ? `${prettyPhone(answering_number)}, only for calls forwarded from your business` : 'A new number, only for calls forwarded from your business. Customers don’t have to know it.'}
-            >
-              {can_edit && now === 3 && open === null && <GetNumber page={page} onGot={store.reload} />}
-            </Step>
-            <Step
-              n={5}
-              state={state(4)}
-              title={now === 4 ? 'Forward your business number to it' : phone ? `Forward ${phone} to it` : 'Forward your business number to it'}
-              line={now === 4 ? 'You can switch back any time.' : 'We’ll show you how for Google Voice or your phone company. You can switch back any time.'}
-            >
-              {can_edit && now === 4 && open === null && (
-                <div className="mt-4">
-                  <ForwardStep page={page} store={store} />
-                </div>
-              )}
-            </Step>
-          </ol>
-        </CardContent>
-      </Card>
+      <SettingsGroup title="Let your agent answer the phone" line={left === 1 ? 'One step left. Customers keep calling the number they know.' : 'Five steps. Your customers keep calling the number they know, and nothing changes for them until the last one.'}>
+        <ol className="divide-border divide-y" data-calls-setup="">
+          <Step n={1} state={state(0)} title="Check what your agent tells people" line={`Your prices, your ${hours.kind} fee and what you don’t take`} end={change('facts', 0, 'Change what your agent tells people')}>
+            {rows('facts', 0, <FactsRows page={page} store={store} />)}
+          </Step>
+          <Step n={2} state={state(1)} title="Choose what your agent can book" line={rulesLine(page)} end={change('rules', 1, 'Change what your agent can book')}>
+            {rows('rules', 1, <RulesRows page={page} store={store} onOpenSettings={onOpenSettings} />)}
+          </Step>
+          <Step
+            n={3}
+            state={state(2)}
+            title="Try a call"
+            line={done[2] ? 'Try again any time. Test calls never reach your calendar.' : 'Say what a customer would say.'}
+            end={
+              can_edit &&
+              done[2] &&
+              !trying && (
+                <Button size="sm" variant="secondary" className={PILL} onClick={() => setTrying(true)}>
+                  Try again
+                </Button>
+              )
+            }
+          >
+            {can_edit && ((now === 2 && open === null) || trying) && (
+              <div className="mt-3.5">
+                <TryCall
+                  canTry={page.can_try}
+                  line={`Ask for a price, or try to book a ${hours.kind}. Test calls never reach your calendar.`}
+                  onDone={() => {
+                    // It stays up with how it ended, though the step is done now.
+                    setTrying(true)
+                    tried()
+                  }}
+                  extra={
+                    <Button size="sm" variant="ghost" className={PILL} onClick={() => (done[2] ? setTrying(false) : void store.change({ steps: { tried: true } }))}>
+                      {done[2] ? 'Close' : 'Skip this'}
+                    </Button>
+                  }
+                />
+              </div>
+            )}
+          </Step>
+          <Step n={4} state={state(3)} title="Get an answering number" line={answering_number ? `${prettyPhone(answering_number)}, only for calls forwarded from your business` : 'A new number, only for calls forwarded from your business. Customers don’t have to know it.'}>
+            {can_edit && now === 3 && open === null && <GetNumber page={page} onGot={store.reload} />}
+          </Step>
+          <Step
+            n={5}
+            state={state(4)}
+            title={now === 4 ? 'Forward your business number to it' : phone ? `Forward ${phone} to it` : 'Forward your business number to it'}
+            line={now === 4 ? 'You can switch back any time.' : 'We’ll show you how for Google Voice or your phone company. You can switch back any time.'}
+          >
+            {can_edit && now === 4 && open === null && (
+              <div className="mt-4">
+                <ForwardStep page={page} store={store} />
+              </div>
+            )}
+          </Step>
+        </ol>
+      </SettingsGroup>
       {now === 4 ? (
-        <Card>
-          <CardContent className="py-2">
-            <TwoNumbers page={page} onOpenSettings={onOpenSettings} onlyMine />
-          </CardContent>
-        </Card>
+        <SettingsGroup>
+          <TwoNumbers page={page} onOpenSettings={onOpenSettings} onlyMine />
+        </SettingsGroup>
       ) : (
         <NumbersCard page={page} store={store} onOpenSettings={onOpenSettings} />
       )}
@@ -206,14 +183,14 @@ function Setup({ page, store, onOpenSettings }: Part) {
 
 function Step({ n, state, title, line, end, children }: { n: number; state: 'done' | 'now' | 'later'; title: string; line: string; end?: React.ReactNode; children?: React.ReactNode }) {
   return (
-    <li data-step={n} data-step-state={state} aria-current={state === 'now' ? 'step' : undefined} className="py-3.5 last:pb-0">
+    <li data-step={n} data-step-state={state} aria-current={state === 'now' ? 'step' : undefined} className="py-4">
       <div className="flex gap-3.5">
         <StepMark n={n} state={state} />
         <div className="min-w-0 flex-1 pt-0.5">
-          <h2 className="text-[15px] font-medium leading-6">{title}</h2>
-          <p className="break-words text-sm text-muted-foreground">{line}</p>
+          <h3 className="st-l">{title}</h3>
+          <p className="st-hint break-words">{line}</p>
         </div>
-        {end}
+        {end && <div className="st-c">{end}</div>}
       </div>
       {children && <div className="sm:pl-[42px]">{children}</div>}
     </li>
@@ -222,15 +199,9 @@ function Step({ n, state, title, line, end, children }: { n: number; state: 'don
 
 function NumbersCard({ page, onOpenSettings, onForwarding }: Part & { onForwarding?: () => void }) {
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Two numbers, two jobs</CardTitle>
-        <CardDescription>One is for your customers. The other is only for you and your agent.</CardDescription>
-      </CardHeader>
-      <CardContent className="pb-3">
-        <TwoNumbers page={page} onOpenSettings={onOpenSettings} onForwarding={onForwarding} />
-      </CardContent>
-    </Card>
+    <SettingsGroup title="Two numbers, two jobs" line="One is for your customers. The other is only for you and your agent.">
+      <TwoNumbers page={page} onOpenSettings={onOpenSettings} onForwarding={onForwarding} />
+    </SettingsGroup>
   )
 }
 
@@ -267,102 +238,71 @@ function SetUpPage({ page, store, onOpenSettings }: Part) {
     <>
       <Alerts page={page} store={store} onForwarding={() => setForwarding(true)} onMinutes={() => setMinutes(true)} />
       {forwarding && can_edit && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Forward your business number</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
+        <SettingsGroup title="Forward your business number">
+          <div className="space-y-3 py-5">
             <ForwardStep page={page} store={store} />
-            <Button size="sm" variant="ghost" className={`-ml-3 ${TOUCH}`} onClick={() => setForwarding(false)}>
+            <Button size="sm" variant="ghost" className={`-ml-3 ${PILL}`} onClick={() => setForwarding(false)}>
               Close
             </Button>
-          </CardContent>
-        </Card>
+          </div>
+        </SettingsGroup>
       )}
 
       <StatusCard page={page} store={store} phone={phone} />
       <NumbersCard page={page} store={store} onOpenSettings={onOpenSettings} onForwarding={page.can_edit ? () => setForwarding(true) : undefined} />
       <FirstWords page={page} store={store} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">What your agent can tell people</CardTitle>
-          <CardDescription>If the answer isn’t here, your agent takes a message.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <FactsRows page={page} store={store} />
-        </CardContent>
-      </Card>
+      <SettingsGroup title="What your agent can tell people" line="If the answer isn’t here, your agent takes a message.">
+        <FactsRows page={page} store={store} />
+      </SettingsGroup>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">What your agent can book</CardTitle>
-          <CardDescription>Only {plural(hours.kind)} that fit all of this. Everything else waits for you.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <RulesRows page={page} store={store} onOpenSettings={onOpenSettings} />
-        </CardContent>
-      </Card>
+      <SettingsGroup title="What your agent can book" line={`Only ${plural(hours.kind)} that fit all of this. Everything else waits for you.`}>
+        <RulesRows page={page} store={store} onOpenSettings={onOpenSettings} />
+      </SettingsGroup>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">How you hear about it</CardTitle>
-          <CardDescription>
-            {page.phone_linked
-              ? `Only you. The texts come from your agent’s own number${page.agent_number ? `, ${prettyPhone(page.agent_number)}` : ''}.`
-              : 'Your phone isn’t linked yet, so you hear about calls here in the app.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="divide-y divide-border">
-          {!page.phone_linked && (
-            <Row title="Get these as texts" line="Link your phone, and your agent texts you.">
-              <Button size="sm" variant="secondary" className={TOUCH} onClick={() => onOpenSettings('phone')}>
-                Phone settings
-              </Button>
-            </Row>
+      <SettingsGroup title="How you hear about it" line={page.phone_linked ? `Only you. The texts come from your agent’s own number${page.agent_number ? `, ${prettyPhone(page.agent_number)}` : ''}.` : 'Your phone isn’t linked yet, so you hear about calls here in the app.'}>
+        {!page.phone_linked && (
+          <Row title="Get these as texts" line="Link your phone, and your agent texts you.">
+            <Button size="sm" variant="secondary" className={PILL} onClick={() => onOpenSettings('phone')}>
+              Phone settings
+            </Button>
+          </Row>
+        )}
+        <Row title={page.phone_linked ? 'A text for every booking' : 'Every booking'} line={page.phone_linked ? `Text back to move the ${hours.kind} or call it off` : null}>
+          <Switch aria-label="Every booking" checked={s.text_booked} onCheckedChange={(v) => change({ text_booked: v })} disabled={off} />
+        </Row>
+        <Row title={page.phone_linked ? 'A text when a caller needs you' : 'When a caller needs you'}>
+          <Switch aria-label="When a caller needs you" checked={s.text_needs} onCheckedChange={(v) => change({ text_needs: v })} disabled={off} />
+        </Row>
+        <Row title="Overnight" line="Calls are still answered. Your texts wait until morning.">
+          <Pick
+            label="Overnight"
+            value={quiet}
+            disabled={off}
+            options={quietOptions}
+            onPick={(v) => {
+              const [a, b] = v === ANY_HOUR ? [null, null] : v.split('-').map(Number)
+              change({ quiet_start: a, quiet_end: b })
+            }}
+          />
+        </Row>
+        <Row title="Sales calls" line="Your agent hangs up. They’re counted here and never texted.">
+          <span className="text-muted-foreground text-sm">{week.sales ? `${week.sales} this week` : 'None this week'}</span>
+        </Row>
+      </SettingsGroup>
+
+      <SettingsGroup title="If your agent can’t answer" line="You don’t have to do anything here.">
+        <Row title="Callers can leave a message" line={page.phone_linked && s.text_needs ? 'It goes on Leads, and you get a text' : 'It goes on Leads'}>
+          <span className="text-muted-foreground text-sm">Always</span>
+        </Row>
+        <Row title="Minutes this month" line={`${page.minutes_used} of ${s.minutes_per_month} used. At ${s.minutes_per_month}, callers leave a message.`}>
+          {can_edit && (
+            <Button size="sm" variant="secondary" className={PILL} aria-label="Change the minutes" onClick={() => setMinutes(true)}>
+              Change
+            </Button>
           )}
-          <Row title={page.phone_linked ? 'A text for every booking' : 'Every booking'} line={page.phone_linked ? `Text back to move the ${hours.kind} or call it off` : null}>
-            <Switch aria-label="Every booking" checked={s.text_booked} onCheckedChange={(v) => change({ text_booked: v })} disabled={off} />
-          </Row>
-          <Row title={page.phone_linked ? 'A text when a caller needs you' : 'When a caller needs you'}>
-            <Switch aria-label="When a caller needs you" checked={s.text_needs} onCheckedChange={(v) => change({ text_needs: v })} disabled={off} />
-          </Row>
-          <Row title="Overnight" line="Calls are still answered. Your texts wait until morning.">
-            <Pick
-              label="Overnight"
-              value={quiet}
-              disabled={off}
-              options={quietOptions}
-              onPick={(v) => {
-                const [a, b] = v === ANY_HOUR ? [null, null] : v.split('-').map(Number)
-                change({ quiet_start: a, quiet_end: b })
-              }}
-            />
-          </Row>
-          <Row title="Sales calls" line="Your agent hangs up. They’re counted here and never texted.">
-            <span className="text-sm text-muted-foreground">{week.sales ? `${week.sales} this week` : 'None this week'}</span>
-          </Row>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">If your agent can’t answer</CardTitle>
-          <CardDescription>You don’t have to do anything here.</CardDescription>
-        </CardHeader>
-        <CardContent className="divide-y divide-border">
-          <Row title="Callers can leave a message" line={page.phone_linked && s.text_needs ? 'It goes on Leads, and you get a text' : 'It goes on Leads'}>
-            <span className="text-sm text-muted-foreground">Always</span>
-          </Row>
-          <Row title="Minutes this month" line={`${page.minutes_used} of ${s.minutes_per_month} used. At ${s.minutes_per_month}, callers leave a message.`}>
-            {can_edit && (
-              <Button size="sm" variant="secondary" className={TOUCH} aria-label="Change the minutes" onClick={() => setMinutes(true)}>
-                Change
-              </Button>
-            )}
-          </Row>
-        </CardContent>
-      </Card>
+        </Row>
+      </SettingsGroup>
       {minutes && <MinutesDialog page={page} store={store} onClose={() => setMinutes(false)} />}
     </>
   )
@@ -375,49 +315,63 @@ function StatusCard({ page, store, phone }: { page: CallsPage; store: CallsStore
   // With the minutes gone callers get the message, whatever the switch says.
   const answering = s.on && page.ready && page.minutes_used < s.minutes_per_month
   return (
-    <Card data-calls-status={answering ? 'on' : 'off'}>
-      <CardContent className="pt-6">
-        <div className="flex items-center gap-4">
-          <AgentOrb state="resting" size={56} />
-          <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-semibold leading-snug">{answering ? <>Answering <Num>{phone || 'your calls'}</Num></> : 'Your agent isn’t answering'}</h2>
-            <p className="text-sm text-muted-foreground">{answering ? weekLine(page.week) : 'Callers hear a short message and can leave their name and what they need.'}</p>
-          </div>
-          <Switch aria-label="Answer calls" checked={s.on} onCheckedChange={(v) => void store.change({ on: v })} disabled={!can_edit} />
+    <SettingsGroup>
+      <div className="flex items-center gap-4 py-5" data-calls-status={answering ? 'on' : 'off'}>
+        <AgentOrb state="resting" size={56} />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-lg leading-snug font-semibold">
+            {answering ? (
+              <>
+                Answering <Num>{phone || 'your calls'}</Num>
+              </>
+            ) : (
+              'Your agent isn’t answering'
+            )}
+          </h2>
+          <p className="text-muted-foreground text-sm">{answering ? weekLine(page.week) : 'Callers hear a short message and can leave their name and what they need.'}</p>
         </div>
-        <div className="mt-5 divide-y divide-border border-t border-border">
-          <div className="py-3">
-            <Row title="When your agent answers" line="Your own phone doesn’t ring">
-              <span className="text-sm text-muted-foreground">Every call</span>
-            </Row>
+        <Switch aria-label="Answer calls" checked={s.on} onCheckedChange={(v) => void store.change({ on: v })} disabled={!can_edit} />
+      </div>
+      <Row title="When your agent answers" line="Your own phone doesn’t ring">
+        <span className="text-muted-foreground text-sm">Every call</span>
+      </Row>
+      {can_edit &&
+        (trying ? (
+          <div className="st-line py-4">
+            <TryCall
+              canTry={page.can_try}
+              secondary
+              autoStart
+              line={`Ask for a price, or try to book a ${page.hours.kind}. Test calls never reach your calendar.`}
+              onDone={tried}
+              extra={
+                <Button size="sm" variant="ghost" className={PILL} onClick={() => setTrying(false)}>
+                  Close
+                </Button>
+              }
+            />
           </div>
-          {can_edit && (
-            <div className="pt-3">
-              {trying ? (
-                <TryCall
-                  canTry={page.can_try}
-                  secondary
-                  autoStart
-                  line={`Ask for a price, or try to book a ${page.hours.kind}. Test calls never reach your calendar.`}
-                  onDone={tried}
-                  extra={
-                    <Button size="sm" variant="ghost" className={TOUCH} onClick={() => setTrying(false)}>
-                      Close
-                    </Button>
-                  }
-                />
-              ) : (
-                <Row title="Try a call" line={<>Hear what a customer hears. Talk to your agent here{phone && <>, or call <Num>{phone}</Num> from your own phone</>}. Neither one reaches your calendar.</>}>
-                  <Button size="sm" variant="secondary" className={TOUCH} onClick={() => setTrying(true)}>
-                    Talk to your agent
-                  </Button>
-                </Row>
-              )}
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+        ) : (
+          <Row
+            title="Try a call"
+            line={
+              <>
+                Hear what a customer hears. Talk to your agent here
+                {phone && (
+                  <>
+                    , or call <Num>{phone}</Num> from your own phone
+                  </>
+                )}
+                . Neither one reaches your calendar.
+              </>
+            }
+          >
+            <Button size="sm" variant="secondary" className={PILL} onClick={() => setTrying(true)}>
+              Talk to your agent
+            </Button>
+          </Row>
+        ))}
+    </SettingsGroup>
   )
 }
 
@@ -436,38 +390,30 @@ function FirstWords({ page, store }: { page: CallsPage; store: CallsStore }) {
     else setProblem(out.error)
   }
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">What your agent says first</CardTitle>
-        <CardDescription>Change the words any way you like. The part about the AI and the notes stays in.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {typed === null ? (
-          <p className="rounded-2xl bg-muted/50 px-4 py-3 text-sm leading-relaxed">{page.greeting}</p>
-        ) : (
-          <Textarea aria-label="First words" autoFocus value={typed} maxLength={240} onChange={(e) => setTyped(e.target.value)} className="min-h-20 text-sm leading-relaxed" />
-        )}
+    <SettingsGroup title="What your agent says first" line="Change the words any way you like. The part about the AI and the notes stays in.">
+      <div className="space-y-3 py-5">
+        {typed === null ? <p className="bg-muted/50 rounded-2xl px-4 py-3 text-sm leading-relaxed">{page.greeting}</p> : <Textarea aria-label="First words" autoFocus value={typed} maxLength={240} onChange={(e) => setTyped(e.target.value)} className="min-h-20 text-sm leading-relaxed" />}
         <Failed>{problem}</Failed>
         {can_edit && (
           <div className="flex flex-wrap gap-2">
             {typed === null ? (
-              <Button size="sm" variant="secondary" className={TOUCH} onClick={() => setTyped(s.first_words ?? ours)}>
+              <Button size="sm" variant="secondary" className={PILL} onClick={() => setTyped(s.first_words ?? ours)}>
                 Change the words
               </Button>
             ) : (
               <>
-                <Button size="sm" className={TOUCH} disabled={busy || !typed.trim()} onClick={() => void save(typed.trim() === ours ? null : typed.trim())}>
+                <Button size="sm" className={PILL} disabled={busy || !typed.trim()} onClick={() => void save(typed.trim() === ours ? null : typed.trim())}>
                   Save
                 </Button>
-                <Button size="sm" variant="ghost" className={TOUCH} disabled={busy} onClick={() => setTyped(null)}>
+                <Button size="sm" variant="ghost" className={PILL} disabled={busy} onClick={() => setTyped(null)}>
                   Cancel
                 </Button>
               </>
             )}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsGroup>
   )
 }
 
@@ -485,9 +431,7 @@ function MinutesDialog({ page, store, onClose }: { page: CallsPage; store: Calls
       <div className="space-y-1.5">
         <Label htmlFor={id}>Minutes</Label>
         <Input id={id} inputMode="numeric" value={typed} maxLength={4} onChange={(e) => setTyped(e.target.value)} className="w-28 max-md:h-11" />
-        <p className="text-sm text-muted-foreground">
-          {page.minutes_used} used so far this month.
-        </p>
+        <p className="text-muted-foreground text-sm">{page.minutes_used} used so far this month.</p>
       </div>
     </EditDialog>
   )
@@ -502,17 +446,17 @@ function Alerts({ page, store, onForwarding, onMinutes }: { page: CallsPage; sto
   if (!s.on) return null
 
   const alert = (Icon: typeof Clock, title: string, line: string, buttons: React.ReactNode) => (
-    <section data-calls-alert="" aria-label={title} className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-4">
+    <section data-calls-alert="" aria-label={title} className="st-note is-warn !mt-0 flex items-start gap-3">
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
       <div className="min-w-0 flex-1">
-        <h2 className="text-sm font-medium">{title}</h2>
-        <p className="mt-0.5 text-sm text-muted-foreground">{line}</p>
+        <h2 className="font-medium">{title}</h2>
+        <p className="st-hint">{line}</p>
         {can_edit && <div className="mt-3 flex flex-wrap gap-2">{buttons}</div>}
       </div>
     </section>
   )
   const add = (
-    <Button size="sm" className={TOUCH} onClick={onMinutes}>
+    <Button size="sm" className={PILL} onClick={onMinutes}>
       Add minutes
     </Button>
   )
@@ -526,8 +470,8 @@ function Alerts({ page, store, onForwarding, onMinutes }: { page: CallsPage; sto
     return (
       <section data-calls-first="" className="flex flex-col items-center gap-2 py-6 text-center">
         <AgentOrb state="resting" size={56} />
-        <h2 className="mt-2 font-heading text-2xl">Ready when the phone rings</h2>
-        <p className="text-sm text-muted-foreground">Calls to {phone} show up here.</p>
+        <h2 className="font-heading mt-2 text-2xl">Ready when the phone rings</h2>
+        <p className="text-muted-foreground text-sm">Calls to {phone} show up here.</p>
       </section>
     )
 
@@ -540,10 +484,10 @@ function Alerts({ page, store, onForwarding, onMinutes }: { page: CallsPage; sto
     `No customer has called since ${since}`,
     `If that’s unusual for you, call ${phone} from your own phone. If your agent doesn’t answer, forwarding is off.`,
     <>
-      <Button size="sm" className={TOUCH} onClick={onForwarding}>
+      <Button size="sm" className={PILL} onClick={onForwarding}>
         Fix forwarding
       </Button>
-      <Button size="sm" variant="ghost" className={TOUCH} onClick={() => void store.change({ quiet_ok_until: new Date(Date.now() + QUIET_OK_DAYS * DAY_MS).toISOString() })}>
+      <Button size="sm" variant="ghost" className={PILL} onClick={() => void store.change({ quiet_ok_until: new Date(Date.now() + QUIET_OK_DAYS * DAY_MS).toISOString() })}>
         It’s just quiet
       </Button>
     </>,

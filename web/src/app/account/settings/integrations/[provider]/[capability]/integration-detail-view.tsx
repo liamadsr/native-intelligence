@@ -2,13 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { useSettingsNavigate } from '../../../settings-shell'
+import { SettingsGroup, SettingsPage, SettingsRow } from '../../../settings-parts'
 import {
-  ArrowLeft, Loader2, Pencil, Check, Star, Trash2, Plus, ChevronDown, X, AlertTriangle,
+  Loader2, Pencil, Check, Star, Trash2, Plus, X,
 } from 'lucide-react'
 import { getIntegration } from '@/lib/integrations/catalog'
 import { getBrandIcon, getCapabilityIcon } from '@/lib/integrations/catalog-icons'
-import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useConnectProvider } from '@/lib/integrations/use-connect-provider'
@@ -282,7 +281,6 @@ export function IntegrationDetailView({
   description: string
 }) {
   const router = useRouter()
-  const settingsNavigate = useSettingsNavigate()
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [disconnecting, setDisconnecting] = useState<ConnectedAccount | null>(null)
@@ -1205,432 +1203,401 @@ export function IntegrationDetailView({
     return `${Math.floor(hours / 24)}d ago`
   }
 
+  const connectButton = (
+    <Button
+      variant={accounts.length > 0 ? 'secondary' : 'default'}
+      size="sm"
+      className="shrink-0 rounded-full"
+      onClick={handleConnect}
+      disabled={isConnecting}
+    >
+      {isConnecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+      {accounts.length > 0 ? 'Add another account' : 'Connect'}
+    </Button>
+  )
+
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-3xl px-8 py-10">
-        {/* Header */}
-        <div className="flex items-center gap-4">
-          <button
-            onClick={() => settingsNavigate('/account/settings/connectors')}
-            aria-label="Back to Connectors"
-            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white dark:bg-zinc-800">
+    <>
+      <SettingsPage
+        title={name}
+        line={description}
+        mark={
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white ring-1 ring-inset ring-border/70 dark:bg-zinc-800">
             {BrandIcon ? <BrandIcon className="h-5 w-5" /> : <Icon className={`h-5 w-5 ${iconColor}`} />}
           </div>
-          <div className="flex-1">
-            <h1 className="text-2xl font-bold">{name}</h1>
-          </div>
-          {accounts.length > 0 && (
+        }
+        action={
+          accounts.length > 0 ? (
             <Badge
               variant="outline"
-              className="h-7 border-green-500/30 bg-green-500/10 text-green-500"
+              className="h-7 border-green-500/30 bg-green-500/10 text-green-600 dark:text-green-500"
             >
               {accounts.length} connected
             </Badge>
-          )}
-        </div>
-
-        <p className="mt-3 text-muted-foreground pl-[52px]">{description}</p>
-
-        {/* Connected accounts */}
-        <div className="mt-8 pl-[52px]">
-          {isLoading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 2 }).map((_, i) => (
-                <div key={i} className="rounded-lg border border-border p-4">
-                  <div className="flex items-center gap-3">
-                    <Skeleton className="h-3 w-3 rounded-full" />
-                    <div className="flex-1">
-                      <Skeleton className="h-4 w-32" />
-                      <Skeleton className="mt-1.5 h-3 w-48" />
-                    </div>
-                    <Skeleton className="h-7 w-16" />
-                  </div>
+          ) : !isLoading ? (
+            connectButton
+          ) : undefined
+        }
+      >
+        {isLoading ? (
+          <div className="st-rows" aria-hidden>
+            {Array.from({ length: 2 }).map((_, i) => (
+              <div key={i} className="st-row">
+                <Skeleton className="h-3 w-3 rounded-full" />
+                <div className="st-t">
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="mt-1.5 h-3 w-48" />
                 </div>
-              ))}
-            </div>
-          ) : (
-            <>
-              {accounts.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">
-                    Connected Accounts
-                  </h3>
-                  {accounts.map((account) => {
-                    const isEditing = editingName === account.id
-                    const isDisconnectingThis = disconnectingId === account.id
-                    const syncTime = formatSyncTime(account.last_sync_at)
+                <Skeleton className="h-7 w-16" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <>
+            {accounts.length > 0 && (
+              <SettingsGroup title="Accounts" action={connectButton}>
+                {accounts.map((account) => {
+                  const isEditing = editingName === account.id
+                  const isDisconnectingThis = disconnectingId === account.id
+                  const syncTime = formatSyncTime(account.last_sync_at)
 
-                    return (
+                  return (
+                    <div
+                      key={account.id}
+                      className="st-line group py-3.5 first:!border-t-0"
+                    >
+                    <div className="flex min-h-10 items-center gap-4">
                       <div
-                        key={account.id}
-                        className="group rounded-lg border border-border px-4 py-3 transition-colors hover:bg-muted/30"
-                      >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className="h-3 w-3 shrink-0 rounded-full"
-                          style={{ backgroundColor: account.color }}
-                        />
-                        <div className="flex-1 min-w-0">
-                          {isEditing ? (
-                            <div className="flex items-center gap-1">
-                              <Input
-                                value={editNameValue}
-                                onChange={(e) => setEditNameValue(e.target.value)}
-                                className="h-6 px-1 py-0 text-sm"
-                                autoFocus
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') handleSaveDisplayName(account.id)
-                                  if (e.key === 'Escape') setEditingName(null)
-                                }}
-                              />
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-6 w-6 p-0"
-                                onClick={() => handleSaveDisplayName(account.id)}
-                              >
-                                <Check className="h-3 w-3" />
-                              </Button>
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-sm font-medium truncate">
-                                {account.display_name || account.account_email}
-                              </span>
-                              <button
-                                className="opacity-0 group-hover:opacity-100 transition-opacity"
-                                onClick={() => {
-                                  setEditingName(account.id)
-                                  setEditNameValue(account.display_name || '')
-                                }}
-                              >
-                                <Pencil className="h-3 w-3 text-muted-foreground" />
-                              </button>
-                            </div>
-                          )}
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <span className="text-xs text-muted-foreground truncate">
-                              {account.account_email}
-                            </span>
-                            {account.is_primary && (
-                              <>
-                                <span className="text-xs text-muted-foreground">·</span>
-                                <Badge variant="outline" className="h-4 px-1 text-[10px]">
-                                  Primary
-                                </Badge>
-                              </>
-                            )}
-                            {syncTime && (
-                              <>
-                                <span className="text-xs text-muted-foreground">·</span>
-                                <span className="text-xs text-muted-foreground">
-                                  Synced {syncTime}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          {!account.is_primary && (
+                        className="h-3 w-3 shrink-0 rounded-full"
+                        style={{ backgroundColor: account.color }}
+                      />
+                      <div className="flex-1 min-w-0">
+                        {isEditing ? (
+                          <div className="flex items-center gap-1">
+                            <Input
+                              value={editNameValue}
+                              onChange={(e) => setEditNameValue(e.target.value)}
+                              className="h-8 px-2 text-[15px]"
+                              autoFocus
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveDisplayName(account.id)
+                                if (e.key === 'Escape') setEditingName(null)
+                              }}
+                            />
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="h-7 px-2 text-xs text-muted-foreground"
-                              onClick={() => handleSetPrimary(account.id)}
-                              title="Set as primary"
+                              className="h-8 w-8 p-0"
+                              aria-label="Save the name"
+                              onClick={() => handleSaveDisplayName(account.id)}
                             >
-                              <Star className="h-3 w-3" />
+                              <Check className="h-3 w-3" />
                             </Button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-base font-medium">
+                              {account.display_name || account.account_email}
+                            </span>
+                            <button
+                              className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                              aria-label={`Rename ${account.display_name || account.account_email}`}
+                              onClick={() => {
+                                setEditingName(account.id)
+                                setEditNameValue(account.display_name || '')
+                              }}
+                            >
+                              <Pencil className="h-3 w-3 text-muted-foreground" />
+                            </button>
+                          </div>
+                        )}
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="text-sm text-muted-foreground truncate">
+                            {account.account_email}
+                          </span>
+                          {account.is_primary && (
+                            <>
+                              <span className="text-sm text-muted-foreground">·</span>
+                              <Badge variant="outline" className="h-5 px-1.5 text-[11px]">
+                                Primary
+                              </Badge>
+                            </>
                           )}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2 text-xs text-muted-foreground hover:text-red-500"
-                            onClick={() => setDisconnecting(account)}
-                            disabled={isDisconnectingThis}
-                          >
-                            {isDisconnectingThis ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <Trash2 className="h-3 w-3" />
-                            )}
-                          </Button>
+                          {syncTime && (
+                            <>
+                              <span className="text-sm text-muted-foreground">·</span>
+                              <span className="text-sm text-muted-foreground">
+                                Synced {syncTime}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
 
-                        {/* Workspace selector */}
-                        {workspaces.length > 1 && (
-                          <div className="flex items-center gap-2 pt-2.5 mt-2.5 border-t border-border/40 pl-6">
-                            <span className="text-xs text-muted-foreground shrink-0">
-                              Visible in
-                            </span>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {account.workspace_ids.map((wsId) => {
-                                const ws = workspaces.find((w) => w.id === wsId)
-                                return ws ? (
-                                  <Badge
-                                    key={wsId}
-                                    variant="secondary"
-                                    className="h-6 gap-1 pl-2 pr-1 text-xs font-normal"
-                                  >
-                                    {ws.name}
-                                    <button
-                                      onClick={() => handleToggleWorkspace(account.id, wsId, account.workspace_ids)}
-                                      className="rounded-sm p-0.5 hover:bg-muted-foreground/20 transition-colors"
-                                    >
-                                      <X className="h-3 w-3" />
-                                    </button>
-                                  </Badge>
-                                ) : null
-                              })}
-                              {account.workspace_ids.length === 0 && (
-                                <span className="text-xs text-muted-foreground/60 italic">
-                                  No workspaces
-                                </span>
-                              )}
-                              <Popover>
-                                <PopoverTrigger asChild>
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-6 px-2 text-xs text-muted-foreground"
-                                    disabled={savingWorkspaces === account.id}
-                                  >
-                                    {savingWorkspaces === account.id ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                      <>
-                                        <Plus className="h-3 w-3 mr-1" />
-                                        Add
-                                      </>
-                                    )}
-                                  </Button>
-                                </PopoverTrigger>
-                                <PopoverContent className="w-56 p-2" align="start">
-                                  <p className="px-2 pb-1.5 text-xs font-medium text-muted-foreground">
-                                    Select workspaces
-                                  </p>
-                                  <div className="space-y-0.5">
-                                    {workspaces.map((ws) => {
-                                      const isAssigned = account.workspace_ids.includes(ws.id)
-                                      return (
-                                        <label
-                                          key={ws.id}
-                                          className="flex items-center gap-2.5 rounded-2xl px-2 py-1.5 text-sm cursor-pointer hover:bg-accent transition-colors"
-                                        >
-                                          <Checkbox
-                                            checked={isAssigned}
-                                            onCheckedChange={() =>
-                                              handleToggleWorkspace(account.id, ws.id, account.workspace_ids)
-                                            }
-                                          />
-                                          <span className="truncate">{ws.name}</span>
-                                        </label>
-                                      )
-                                    })}
-                                  </div>
-                                </PopoverContent>
-                              </Popover>
-                            </div>
-                          </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {!account.is_primary && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 rounded-full px-2.5 text-sm text-muted-foreground"
+                            onClick={() => handleSetPrimary(account.id)}
+                            title="Set as primary"
+                          >
+                            <Star className="h-3.5 w-3.5" />
+                          </Button>
                         )}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-
-              {/* HubSpot writeback opt-ins (workspace-level): meeting logging +
-                  contact push. Both gated behind the same reconnect banner. */}
-              {isHubspotCrm && accounts.length > 0 && (
-                <div className="mt-6">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">
-                    Writeback
-                  </h3>
-
-                  {needsReconnect && (
-                    <div className="mb-3 flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-                      <div className="flex-1">
-                        <p className="text-sm font-medium">
-                          Reconnect to enable meeting logging
-                        </p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          Your HubSpot connection was authorized before meeting
-                          logging existed. Reconnect to grant Native Intelligence permission to
-                          write meetings to your HubSpot timeline.
-                        </p>
                         <Button
-                          variant="outline"
+                          variant="ghost"
                           size="sm"
-                          className="mt-2.5 h-7 text-xs"
-                          onClick={handleConnect}
-                          disabled={isConnecting}
+                          className="h-8 rounded-full px-2.5 text-sm text-muted-foreground hover:text-red-500"
+                          onClick={() => setDisconnecting(account)}
+                          disabled={isDisconnectingThis}
+                          aria-label={`Disconnect ${account.display_name || account.account_email}`}
                         >
-                          {isConnecting ? (
-                            <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
-                          ) : null}
-                          Reconnect HubSpot
+                          {isDisconnectingThis ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
                         </Button>
                       </div>
                     </div>
-                  )}
 
-                  <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
-                    <div className="flex-1 pr-4">
-                      <p className="text-sm font-medium">
-                        Log meetings to HubSpot
-                      </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        On by default. After each meeting is processed, Native Intelligence
-                        adds it to every matched contact&apos;s HubSpot timeline
-                        with the summary and action items. Private meetings never
-                        leave Native Intelligence.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {savingLogMeetings && (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                      {/* Workspace selector */}
+                      {workspaces.length > 1 && (
+                        <div className="mt-2.5 flex items-center gap-2 pl-7">
+                          <span className="shrink-0 text-sm text-muted-foreground">
+                            Visible in
+                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {account.workspace_ids.map((wsId) => {
+                              const ws = workspaces.find((w) => w.id === wsId)
+                              return ws ? (
+                                <Badge
+                                  key={wsId}
+                                  variant="secondary"
+                                  className="h-7 gap-1 pl-2.5 pr-1 text-[13px] font-normal"
+                                >
+                                  {ws.name}
+                                  <button
+                                    onClick={() => handleToggleWorkspace(account.id, wsId, account.workspace_ids)}
+                                    aria-label={`Hide from ${ws.name}`}
+                                    className="rounded-sm p-0.5 transition-colors hover:bg-muted-foreground/20"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </Badge>
+                              ) : null
+                            })}
+                            {account.workspace_ids.length === 0 && (
+                              <span className="text-sm text-muted-foreground">
+                                No workspaces
+                              </span>
+                            )}
+                            <Popover>
+                              <PopoverTrigger asChild>
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  className="h-7 rounded-full px-3 text-[13px]"
+                                  disabled={savingWorkspaces === account.id}
+                                >
+                                  {savingWorkspaces === account.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <>
+                                      <Plus className="h-3 w-3 mr-1" />
+                                      Add
+                                    </>
+                                  )}
+                                </Button>
+                              </PopoverTrigger>
+                              <PopoverContent className="w-56 p-2" align="start">
+                                <p className="px-2 pb-1.5 text-xs font-medium text-muted-foreground">
+                                  Select workspaces
+                                </p>
+                                <div className="space-y-0.5">
+                                  {workspaces.map((ws) => {
+                                    const isAssigned = account.workspace_ids.includes(ws.id)
+                                    return (
+                                      <label
+                                        key={ws.id}
+                                        className="flex items-center gap-2.5 rounded-2xl px-2 py-1.5 text-sm cursor-pointer hover:bg-accent transition-colors"
+                                      >
+                                        <Checkbox
+                                          checked={isAssigned}
+                                          onCheckedChange={() =>
+                                            handleToggleWorkspace(account.id, ws.id, account.workspace_ids)
+                                          }
+                                        />
+                                        <span className="truncate">{ws.name}</span>
+                                      </label>
+                                    )
+                                  })}
+                                </div>
+                              </PopoverContent>
+                            </Popover>
+                          </div>
+                        </div>
                       )}
-                      <Switch
-                        checked={logMeetings === true}
-                        onCheckedChange={handleToggleLogMeetings}
-                        disabled={
-                          logMeetings === null ||
-                          savingLogMeetings ||
-                          needsReconnect
-                        }
-                        aria-label="Log meetings to HubSpot"
-                      />
                     </div>
+                  )
+                })}
+              </SettingsGroup>
+            )}
+
+            {/* HubSpot writeback opt-ins (workspace-level): meeting logging +
+                contact push. Both gated behind the same reconnect banner. */}
+            {isHubspotCrm && accounts.length > 0 && (
+              <SettingsGroup title="What goes back to HubSpot" bare>
+                {needsReconnect && (
+                  <div className="st-note is-warn !mb-4 !mt-0">
+                    <p className="font-medium">Reconnect to enable meeting logging</p>
+                    <p className="mt-0.5 text-sm text-muted-foreground">
+                      Your HubSpot connection was authorized before meeting
+                      logging existed. Reconnect to grant Native Intelligence permission to
+                      write meetings to your HubSpot timeline.
+                    </p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="mt-3 rounded-full"
+                      onClick={handleConnect}
+                      disabled={isConnecting}
+                    >
+                      {isConnecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                      Reconnect HubSpot
+                    </Button>
                   </div>
+                )}
+
+                <div className="st-rows">
+                  <SettingsRow
+                    label="Log meetings to HubSpot"
+                    hint="On by default. After each meeting is processed, Native Intelligence adds it to every matched contact’s HubSpot timeline with the summary and action items. Private meetings never leave Native Intelligence."
+                  >
+                    {savingLogMeetings && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                    )}
+                    <Switch
+                      checked={logMeetings === true}
+                      onCheckedChange={handleToggleLogMeetings}
+                      disabled={
+                        logMeetings === null ||
+                        savingLogMeetings ||
+                        needsReconnect
+                      }
+                      aria-label="Log meetings to HubSpot"
+                    />
+                  </SettingsRow>
 
                   {/* Contact push (workspace-level opt-in). Shares the reconnect
-                      banner above — a connection lacking the write scope can't
+                      banner above: a connection lacking the write scope can't
                       push contacts either, so this toggle is disabled too. */}
-                  <div className="mt-3 flex items-center justify-between rounded-lg border border-border px-4 py-3">
-                    <div className="flex-1 pr-4">
-                      <p className="text-sm font-medium">
-                        Create Native Intelligence contacts in HubSpot
-                      </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        New contacts you create in Native Intelligence are also created in your
-                        HubSpot CRM.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {savingPushContacts && (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                      )}
-                      <Switch
-                        checked={pushContacts === true}
-                        onCheckedChange={handleTogglePushContacts}
-                        disabled={
-                          pushContacts === null ||
-                          savingPushContacts ||
-                          needsReconnect
-                        }
-                        aria-label="Create Native Intelligence contacts in HubSpot"
-                      />
-                    </div>
-                  </div>
+                  <SettingsRow
+                    label="Create Native Intelligence contacts in HubSpot"
+                    hint="New contacts you create in Native Intelligence are also created in your HubSpot CRM."
+                  >
+                    {savingPushContacts && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                    )}
+                    <Switch
+                      checked={pushContacts === true}
+                      onCheckedChange={handleTogglePushContacts}
+                      disabled={
+                        pushContacts === null ||
+                        savingPushContacts ||
+                        needsReconnect
+                      }
+                      aria-label="Create Native Intelligence contacts in HubSpot"
+                    />
+                  </SettingsRow>
 
-                  {/* Scope selector — which contacts push. Only shown when the
+                  {/* Scope selector: which contacts push. Only shown when the
                       push toggle is ON; HubSpot marketing tiers bill per contact
                       so 'all' must be a deliberate choice (default 'manual'). */}
                   {pushContacts === true && pushScope !== null && (
-                    <div className="mt-3 rounded-lg border border-border px-4 py-3">
-                      <div className="mb-2 flex items-center gap-2">
-                        <p className="text-sm font-medium">Which contacts to sync</p>
+                    <div className="st-line py-3.5">
+                      <div className="flex items-center gap-2">
+                        <p className="st-l">Which contacts to sync</p>
                         {savingPushScope && (
                           <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
                         )}
                       </div>
-                      <div className="space-y-2">
+                      <p className="st-hint">
+                        Syncing all contacts may increase your HubSpot marketing
+                        contact count.
+                      </p>
+                      <div className="mt-3 space-y-2.5 text-[15px] leading-[22px]">
                         <label className="flex cursor-pointer items-start gap-2.5">
                           <input
                             type="radio"
                             name="push-contacts-scope"
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-primary"
+                            className="mt-[3px] h-4 w-4 shrink-0 accent-primary"
                             checked={pushScope === 'manual'}
                             onChange={() => handleChangePushScope('manual')}
                             disabled={savingPushScope || needsReconnect}
                           />
-                          <span className="text-xs text-foreground">
-                            Only contacts I create manually
-                          </span>
+                          <span>Only contacts I create manually</span>
                         </label>
                         <label className="flex cursor-pointer items-start gap-2.5">
                           <input
                             type="radio"
                             name="push-contacts-scope"
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-primary"
+                            className="mt-[3px] h-4 w-4 shrink-0 accent-primary"
                             checked={pushScope === 'all'}
                             onChange={() => handleChangePushScope('all')}
                             disabled={savingPushScope || needsReconnect}
                           />
-                          <span className="text-xs text-foreground">
-                            All contacts (including auto-captured from meetings and
-                            email)
-                          </span>
+                          <span>All contacts (including auto-captured from meetings and email)</span>
                         </label>
                       </div>
-                      <p className="mt-2 text-xs text-muted-foreground">
-                        Syncing all contacts may increase your HubSpot marketing
-                        contact count.
-                      </p>
                     </div>
                   )}
                 </div>
-              )}
+              </SettingsGroup>
+            )}
 
-              {/* Asana push destination (workspace-level): which Asana workspace
-                  + project pushed actions land in, and how Native Intelligence's four
-                  lifecycle buckets map onto that project's sections. */}
-              {isAsanaTasks && accounts.length > 0 && (
-                <div className="mt-6">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">
-                    Destination
-                  </h3>
+            {/* Asana push destination (workspace-level): which Asana workspace
+                + project pushed actions land in, and how Native Intelligence's four
+                lifecycle buckets map onto that project's sections. */}
+            {isAsanaTasks && accounts.length > 0 && (
+              <SettingsGroup title="Where tasks go" bare>
+                {/* The pickers can't populate without a live token, so a
+                    reconnect code REPLACES them — an empty dropdown with no
+                    explanation reads as "you have no projects". Mirrors the
+                    HubSpot reconnect banner above. */}
+                {asana.reconnectRequired && (
+                  <ReconnectBanner
+                    provider="Asana"
+                    pickerList="the workspace, project and section pickers"
+                    onReconnect={handleConnect}
+                    connecting={isConnecting}
+                  />
+                )}
 
-                  {/* The pickers can't populate without a live token, so a
-                      reconnect code REPLACES them — an empty dropdown with no
-                      explanation reads as "you have no projects". Mirrors the
-                      HubSpot reconnect banner above. */}
-                  {asana.reconnectRequired && (
-                    <ReconnectBanner
-                      provider="Asana"
-                      pickerList="the workspace, project and section pickers"
-                      onReconnect={handleConnect}
-                      connecting={isConnecting}
-                    />
-                  )}
+                {!asana.reconnectRequired && (
+                  <>
+                    {asana.error && (
+                      <p className="st-foot !mb-3 !mt-0 !text-destructive">{asana.error}</p>
+                    )}
 
-                  {!asana.reconnectRequired && (
-                    <>
-                      {asana.error && (
-                        <p className="mb-3 text-xs text-red-500">{asana.error}</p>
-                      )}
-
+                    <div className="st-rows">
                       {asana.loadError && (
                         <PickerLoadError message={asana.loadError} onRetry={asana.retry} />
                       )}
 
-                      <div className="rounded-lg border border-border px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium">Asana workspace</p>
-                          {asana.saving && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                          )}
-                        </div>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          Pushed actions become tasks in this workspace&apos;s project.
-                        </p>
+                      <SettingsRow
+                        label={
+                          <span className="flex items-center gap-2">
+                            Asana workspace
+                            {asana.saving && (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                            )}
+                          </span>
+                        }
+                        hint="Pushed actions become tasks in this workspace’s project."
+                      >
                         <Select
                           value={asanaWorkspaceGid ?? undefined}
                           onValueChange={(gid) => {
@@ -1638,7 +1605,7 @@ export function IntegrationDetailView({
                             setProjectQuery('')
                           }}
                         >
-                          <SelectTrigger className="mt-2.5 h-8 text-xs">
+                          <SelectTrigger className="h-9 w-64 text-sm">
                             <SelectValue placeholder="Select a workspace" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1649,12 +1616,12 @@ export function IntegrationDetailView({
                             ))}
                           </SelectContent>
                         </Select>
-                      </div>
+                      </SettingsRow>
 
                       {asanaWorkspaceGid && (
-                        <div className="mt-3 rounded-lg border border-border px-4 py-3">
-                          <p className="text-sm font-medium">Project</p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
+                        <div className="st-line py-3.5">
+                          <p className="st-l">Project</p>
+                          <p className="st-hint">
                             {asanaConfig?.project_name
                               ? `Currently pushing to “${asanaConfig.project_name}”.`
                               : 'Pick the project pushed actions land in.'}
@@ -1676,7 +1643,7 @@ export function IntegrationDetailView({
                               type="button"
                               onClick={handleClearAsanaDestination}
                               disabled={asana.saving}
-                              className="mt-2 text-xs text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline disabled:opacity-50"
+                              className="mt-2 text-sm text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline disabled:opacity-50"
                             >
                               Clear destination
                             </button>
@@ -1697,76 +1664,66 @@ export function IntegrationDetailView({
                           picked: it is a provider-level preference about what
                           Native Intelligence writes into a task, not part of the destination,
                           and it survives a project switch and a clear. */}
-                      <div className="mt-3 flex items-center justify-between rounded-lg border border-border px-4 py-3">
-                        <div className="flex-1 pr-4">
-                          <p className="text-sm font-medium">
-                            Include a “Pushed from Native Intelligence” link on pushed tasks
-                          </p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            Adds the action&apos;s identifier and a link back to Native Intelligence
-                            in the task description. Only affects tasks pushed from
-                            now on.
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {asana.saving && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                          )}
-                          <Switch
-                            checked={asanaConfig?.include_dial8_attribution !== false}
-                            onCheckedChange={handleToggleAsanaAttribution}
-                            disabled={asanaConfig === null || asana.saving}
-                            aria-label="Include a “Pushed from Native Intelligence” link on pushed tasks"
-                          />
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
+                      <SettingsRow
+                        label="Include a “Pushed from Native Intelligence” link on pushed tasks"
+                        hint="Adds the action’s identifier and a link back to Native Intelligence in the task description. Only affects tasks pushed from now on."
+                      >
+                        {asana.saving && (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                        )}
+                        <Switch
+                          checked={asanaConfig?.include_dial8_attribution !== false}
+                          onCheckedChange={handleToggleAsanaAttribution}
+                          disabled={asanaConfig === null || asana.saving}
+                          aria-label="Include a “Pushed from Native Intelligence” link on pushed tasks"
+                        />
+                      </SettingsRow>
+                    </div>
+                  </>
+                )}
+              </SettingsGroup>
+            )}
 
-              {/* Jira push destination (workspace-level): which Atlassian site,
-                  project and issue type pushed actions become, and how Native Intelligence's
-                  four lifecycle buckets map onto that project's statuses. */}
-              {isJiraTasks && accounts.length > 0 && (
-                <div className="mt-6">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">
-                    Destination
-                  </h3>
+            {/* Jira push destination (workspace-level): which Atlassian site,
+                project and issue type pushed actions become, and how Native Intelligence's
+                four lifecycle buckets map onto that project's statuses. */}
+            {isJiraTasks && accounts.length > 0 && (
+              <SettingsGroup title="Where tasks go" bare>
+                {/* The pickers can't populate without a live token, so a
+                    reconnect code REPLACES them. Atlassian rotates its refresh
+                    token on every use, which gives this state one more way to
+                    happen than it has for Asana. */}
+                {jira.reconnectRequired && (
+                  <ReconnectBanner
+                    provider="Jira"
+                    pickerList="the site, project, issue type and status pickers"
+                    onReconnect={handleConnect}
+                    connecting={isConnecting}
+                  />
+                )}
 
-                  {/* The pickers can't populate without a live token, so a
-                      reconnect code REPLACES them. Atlassian rotates its refresh
-                      token on every use, which gives this state one more way to
-                      happen than it has for Asana. */}
-                  {jira.reconnectRequired && (
-                    <ReconnectBanner
-                      provider="Jira"
-                      pickerList="the site, project, issue type and status pickers"
-                      onReconnect={handleConnect}
-                      connecting={isConnecting}
-                    />
-                  )}
+                {!jira.reconnectRequired && (
+                  <>
+                    {jira.error && (
+                      <p className="st-foot !mb-3 !mt-0 !text-destructive">{jira.error}</p>
+                    )}
 
-                  {!jira.reconnectRequired && (
-                    <>
-                      {jira.error && (
-                        <p className="mb-3 text-xs text-red-500">{jira.error}</p>
-                      )}
-
+                    <div className="st-rows">
                       {jira.loadError && (
                         <PickerLoadError message={jira.loadError} onRetry={jira.retry} />
                       )}
 
-                      <div className="rounded-lg border border-border px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium">Atlassian site</p>
-                          {jira.saving && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                          )}
-                        </div>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          Pushed actions become issues in this site&apos;s project.
-                        </p>
+                      <SettingsRow
+                        label={
+                          <span className="flex items-center gap-2">
+                            Atlassian site
+                            {jira.saving && (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                            )}
+                          </span>
+                        }
+                        hint="Pushed actions become issues in this site’s project."
+                      >
                         <Select
                           value={jiraCloudId ?? undefined}
                           onValueChange={(id) => {
@@ -1774,7 +1731,7 @@ export function IntegrationDetailView({
                             setJiraProjectQuery('')
                           }}
                         >
-                          <SelectTrigger className="mt-2.5 h-8 text-xs">
+                          <SelectTrigger className="h-9 w-64 text-sm">
                             <SelectValue placeholder="Select a site" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1785,12 +1742,12 @@ export function IntegrationDetailView({
                             ))}
                           </SelectContent>
                         </Select>
-                      </div>
+                      </SettingsRow>
 
                       {jiraCloudId && (
-                        <div className="mt-3 rounded-lg border border-border px-4 py-3">
-                          <p className="text-sm font-medium">Project</p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
+                        <div className="st-line py-3.5">
+                          <p className="st-l">Project</p>
+                          <p className="st-hint">
                             {jiraConfig?.project_name && !jiraSiteSwitched
                               ? `Currently pushing to “${jiraConfig.project_name}”.`
                               : 'Pick the project pushed actions land in.'}
@@ -1812,7 +1769,7 @@ export function IntegrationDetailView({
                               type="button"
                               onClick={handleClearJiraDestination}
                               disabled={jira.saving}
-                              className="mt-2 text-xs text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline disabled:opacity-50"
+                              className="mt-2 text-sm text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline disabled:opacity-50"
                             >
                               Clear destination
                             </button>
@@ -1824,16 +1781,15 @@ export function IntegrationDetailView({
                           cannot create an issue without one, so a project with
                           no type picked is still "not configured". */}
                       {jiraProjectId && jiraIssueTypes.length > 0 && (
-                        <div className="mt-3 rounded-lg border border-border px-4 py-3">
-                          <p className="text-sm font-medium">Issue type</p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            Required. Pushed actions are created as this type.
-                          </p>
+                        <SettingsRow
+                          label="Issue type"
+                          hint="Required. Pushed actions are created as this type."
+                        >
                           <Select
                             value={jiraConfig?.issue_type_id ?? undefined}
                             onValueChange={handleSelectJiraIssueType}
                           >
-                            <SelectTrigger className="mt-2.5 h-8 text-xs">
+                            <SelectTrigger className="h-9 w-64 text-sm">
                               <SelectValue placeholder="Select an issue type" />
                             </SelectTrigger>
                             <SelectContent>
@@ -1844,7 +1800,7 @@ export function IntegrationDetailView({
                               ))}
                             </SelectContent>
                           </Select>
-                        </div>
+                        </SettingsRow>
                       )}
 
                       {jiraProjectId && jiraStatuses.length > 0 && (
@@ -1860,59 +1816,48 @@ export function IntegrationDetailView({
                       {/* Attribution opt-out — the Asana twin. Provider-level,
                           ungated on a destination, and it survives the site and
                           project switches that reset everything else here. */}
-                      <div className="mt-3 flex items-center justify-between rounded-lg border border-border px-4 py-3">
-                        <div className="flex-1 pr-4">
-                          <p className="text-sm font-medium">
-                            Include a “Pushed from Native Intelligence” link on pushed tasks
-                          </p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            Adds the action&apos;s identifier and a link back to Native Intelligence
-                            in the issue description. Only affects issues pushed from
-                            now on.
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {jira.saving && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                          )}
-                          <Switch
-                            checked={jiraConfig?.include_dial8_attribution !== false}
-                            onCheckedChange={handleToggleJiraAttribution}
-                            disabled={jiraConfig === null || jira.saving}
-                            aria-label="Include a “Pushed from Native Intelligence” link on pushed tasks"
-                          />
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
+                      <SettingsRow
+                        label="Include a “Pushed from Native Intelligence” link on pushed tasks"
+                        hint="Adds the action’s identifier and a link back to Native Intelligence in the issue description. Only affects issues pushed from now on."
+                      >
+                        {jira.saving && (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                        )}
+                        <Switch
+                          checked={jiraConfig?.include_dial8_attribution !== false}
+                          onCheckedChange={handleToggleJiraAttribution}
+                          disabled={jiraConfig === null || jira.saving}
+                          aria-label="Include a “Pushed from Native Intelligence” link on pushed tasks"
+                        />
+                      </SettingsRow>
+                    </div>
+                  </>
+                )}
+              </SettingsGroup>
+            )}
 
-              {isLinearTasks && accounts.length > 0 && (
-                <div className="mt-6">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">
-                    Destination
-                  </h3>
+            {isLinearTasks && accounts.length > 0 && (
+              <SettingsGroup title="Where tasks go" bare>
+                {/* The pickers can't populate without a live token, so a
+                    reconnect code REPLACES them. Linear's access tokens last
+                    24h and its refresh tokens rotate on every use, so this
+                    state is reached more routinely here than for Asana. */}
+                {linear.reconnectRequired && (
+                  <ReconnectBanner
+                    provider="Linear"
+                    pickerList="the team and project pickers"
+                    onReconnect={handleConnect}
+                    connecting={isConnecting}
+                  />
+                )}
 
-                  {/* The pickers can't populate without a live token, so a
-                      reconnect code REPLACES them. Linear's access tokens last
-                      24h and its refresh tokens rotate on every use, so this
-                      state is reached more routinely here than for Asana. */}
-                  {linear.reconnectRequired && (
-                    <ReconnectBanner
-                      provider="Linear"
-                      pickerList="the team and project pickers"
-                      onReconnect={handleConnect}
-                      connecting={isConnecting}
-                    />
-                  )}
+                {!linear.reconnectRequired && (
+                  <>
+                    {linear.error && (
+                      <p className="st-foot !mb-3 !mt-0 !text-destructive">{linear.error}</p>
+                    )}
 
-                  {!linear.reconnectRequired && (
-                    <>
-                      {linear.error && (
-                        <p className="mb-3 text-xs text-red-500">{linear.error}</p>
-                      )}
-
+                    <div className="st-rows">
                       {linear.loadError && (
                         <PickerLoadError message={linear.loadError} onRetry={linear.retry} />
                       )}
@@ -1920,23 +1865,40 @@ export function IntegrationDetailView({
                       {/* The team is THE destination — the only required id.
                           There is no site above it (a token belongs to exactly
                           one Linear organization) and no issue type below it. */}
-                      <div className="rounded-lg border border-border px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium">Team</p>
-                          {linear.saving && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                          )}
-                        </div>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          {linearConfig?.team_name
-                            ? `Currently pushing to “${linearConfig.team_name}”.`
-                            : 'Pushed actions become issues on this team.'}
-                        </p>
+                      <SettingsRow
+                        label={
+                          <span className="flex items-center gap-2">
+                            Team
+                            {linear.saving && (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                            )}
+                          </span>
+                        }
+                        hint={
+                          <>
+                            {linearConfig?.team_name
+                              ? `Currently pushing to “${linearConfig.team_name}”.`
+                              : 'Pushed actions become issues on this team.'}
+                            {/* The way back out. Only meaningful once a team is
+                                set — the picker itself can only ever ADD one. */}
+                            {linearTeamId && (
+                              <button
+                                type="button"
+                                onClick={handleClearLinearDestination}
+                                disabled={linear.saving}
+                                className="mt-1 block text-sm text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline disabled:opacity-50"
+                              >
+                                Clear destination
+                              </button>
+                            )}
+                          </>
+                        }
+                      >
                         <Select
                           value={linearTeamId ?? undefined}
                           onValueChange={handleSelectLinearTeam}
                         >
-                          <SelectTrigger className="mt-2.5 h-8 text-xs">
+                          <SelectTrigger className="h-9 w-64 text-sm">
                             <SelectValue placeholder="Select a team" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1947,42 +1909,29 @@ export function IntegrationDetailView({
                             ))}
                           </SelectContent>
                         </Select>
-
-                        {/* The way back out. Only meaningful once a team is
-                            set — the picker itself can only ever ADD one. */}
-                        {linearTeamId && (
-                          <button
-                            type="button"
-                            onClick={handleClearLinearDestination}
-                            disabled={linear.saving}
-                            className="mt-2 text-xs text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline disabled:opacity-50"
-                          >
-                            Clear destination
-                          </button>
-                        )}
-                      </div>
+                      </SettingsRow>
 
                       {/* Project — OPTIONAL, and the structural difference from
                           Jira: a Linear issue belongs to a team and may have no
                           project at all, so this refines a destination that is
                           already complete. */}
                       {linearTeamId && (
-                        <div className="mt-3 rounded-lg border border-border px-4 py-3">
-                          <div className="flex items-center gap-2">
-                            <p className="text-sm font-medium">Project</p>
-                            {loadingLinearProjects && (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                            )}
-                          </div>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            Optional. Pushed issues can sit in one of the
-                            team&apos;s projects, or directly under the team.
-                          </p>
+                        <SettingsRow
+                          label={
+                            <span className="flex items-center gap-2">
+                              Project
+                              {loadingLinearProjects && (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                              )}
+                            </span>
+                          }
+                          hint="Optional. Pushed issues can sit in one of the team’s projects, or directly under the team."
+                        >
                           <Select
                             value={linearConfig?.project_id ?? NO_LINEAR_PROJECT}
                             onValueChange={handleSelectLinearProject}
                           >
-                            <SelectTrigger className="mt-2.5 h-8 text-xs">
+                            <SelectTrigger className="h-9 w-64 text-sm">
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -1994,7 +1943,7 @@ export function IntegrationDetailView({
                               ))}
                             </SelectContent>
                           </Select>
-                        </div>
+                        </SettingsRow>
                       )}
 
                       {/* The state mapping — READ-ONLY, and that is the whole
@@ -2016,58 +1965,31 @@ export function IntegrationDetailView({
                           Provider-level, ungated on a destination, and it
                           survives the team and project switches that reset
                           everything else here. */}
-                      <div className="mt-3 flex items-center justify-between rounded-lg border border-border px-4 py-3">
-                        <div className="flex-1 pr-4">
-                          <p className="text-sm font-medium">
-                            Include a “Pushed from Native Intelligence” link on pushed tasks
-                          </p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            Adds the action&apos;s identifier and a link back to Native Intelligence
-                            in the issue description. Only affects issues pushed from
-                            now on.
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {linear.saving && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                          )}
-                          <Switch
-                            checked={linearConfig?.include_dial8_attribution !== false}
-                            onCheckedChange={handleToggleLinearAttribution}
-                            disabled={linearConfig === null || linear.saving}
-                            aria-label="Include a “Pushed from Native Intelligence” link on pushed tasks"
-                          />
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
+                      <SettingsRow
+                        label="Include a “Pushed from Native Intelligence” link on pushed tasks"
+                        hint="Adds the action’s identifier and a link back to Native Intelligence in the issue description. Only affects issues pushed from now on."
+                      >
+                        {linear.saving && (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                        )}
+                        <Switch
+                          checked={linearConfig?.include_dial8_attribution !== false}
+                          onCheckedChange={handleToggleLinearAttribution}
+                          disabled={linearConfig === null || linear.saving}
+                          aria-label="Include a “Pushed from Native Intelligence” link on pushed tasks"
+                        />
+                      </SettingsRow>
+                    </div>
+                  </>
+                )}
+              </SettingsGroup>
+            )}
 
-              {/* Which repository is the business's website (roadmap track E). */}
-              {provider === 'github' && accounts.length > 0 && <WebsiteSection />}
-
-              {/* Add account button */}
-              <div className="mt-4">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs"
-                  onClick={handleConnect}
-                  disabled={isConnecting}
-                >
-                  {isConnecting ? (
-                    <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
-                  ) : (
-                    <Plus className="mr-1.5 h-3 w-3" />
-                  )}
-                  {accounts.length > 0 ? 'Add another account' : 'Connect'}
-                </Button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+            {/* Which repository is the business's website (roadmap track E). */}
+            {provider === 'github' && accounts.length > 0 && <WebsiteSection />}
+          </>
+        )}
+      </SettingsPage>
 
       <AlertDialog
         open={!!disconnecting}
@@ -2094,6 +2016,6 @@ export function IntegrationDetailView({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   )
 }

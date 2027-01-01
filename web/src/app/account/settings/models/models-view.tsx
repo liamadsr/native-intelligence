@@ -1,11 +1,11 @@
 'use client'
 
 /**
- * Settings › Model providers (docs/plans/models-and-jobs.md §5; the route
+ * Settings › Models (docs/plans/models-and-jobs.md §5; the route
  * stays /account/settings/models): where the person's AI work can run, every
  * AI job and the model each runs on, and what it cost. Two tabs:
  *
- *  - Models: "Configured providers" (./providers-section.tsx, from GET
+ *  - Models: "Where work can run" (./providers-section.tsx, from GET
  *    /api/account/ai-jobs/engines), then the job list (./jobs-tab.tsx, from
  *    GET /api/account/ai-jobs) with "Everything" above it. Both are read at
  *    once when the page opens; the job list never waits for the providers.
@@ -17,7 +17,7 @@
  * providers block now, and the ChatGPT connect still comes back there.
  *
  * Registered in both places a settings page lives: the nav
- * (../settings-shell.tsx, "Model providers") and the overlay
+ * (../settings-areas.ts, "Models") and the overlay
  * ((dashboard)/settings-overlay.tsx).
  */
 import { useCallback, useEffect, useState } from 'react'
@@ -29,6 +29,7 @@ import { ActivityTab } from './activity-tab'
 import { JobsTab } from './jobs-tab'
 import { AI_JOBS_URL, isModelsTab, shownTab, type ModelsTab } from './format'
 import { ENGINES_URL, isEngines } from './provider-details'
+import { SettingsPage } from '../settings-parts'
 import { ProvidersSection, type EnginesLoad } from './providers-section'
 
 export type { ModelsTab }
@@ -115,48 +116,47 @@ export function ModelsView({ initialTab }: { initialTab?: ModelsTab }) {
   }, [])
 
   return (
-    <div className="h-full overflow-y-auto">
-      {/* Wider than most settings pages (as Billing): a row holds a place picker and a model picker beside the job's name. */}
-      <div className="mx-auto max-w-3xl px-8 py-8">
-        <h1 className="text-lg font-semibold">Model providers</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Where your AI work can run, and which model each job uses.</p>
-
-        <div className="mt-6 flex">
-          <DetailTabs tabs={TABS} value={tab} onChange={setTab} label="Model providers" inline />
-        </div>
-
-        <div className="mt-6">
-          {tab === 'activity' ? (
-            <ActivityTab />
-          ) : (
-            <div className="space-y-10">
-              <AgentSetupSection onDone={reloadAll} />
-              <ProvidersSection load={engines} onChanged={reloadAll} />
-              <section data-jobs="" aria-labelledby="jobs-heading">
-                <h2 id="jobs-heading" className="text-sm font-medium">
-                  Jobs
-                </h2>
-                <p className="mt-0.5 text-[13px] text-muted-foreground">Where each job runs and the model it uses.</p>
-                <div className="mt-4">
-                  {load.kind === 'loading' ? (
-                    <div className="space-y-2" aria-label="Loading">
-                      {[0, 1, 2, 3].map((i) => (
-                        <Skeleton key={i} className="h-14 w-full rounded-xl" />
-                      ))}
-                    </div>
-                  ) : load.kind === 'failed' ? (
-                    <p data-models-note="failed" className="text-sm text-destructive">
-                      Couldn’t load your models. Try again in a moment.
-                    </p>
-                  ) : (
-                    <JobsTab data={load.data} onReplace={replaceJob} onReload={reloadAll} />
-                  )}
-                </div>
-              </section>
-            </div>
-          )}
-        </div>
+    // Wide (as Billing): a row holds a place picker and a model picker beside the job's name.
+    <SettingsPage title="Models" line="Where the work runs, and which model does it." wide>
+      <div className="flex">
+        <DetailTabs tabs={TABS} value={tab} onChange={setTab} label="Models" inline />
       </div>
-    </div>
+
+      {tab === 'activity' ? (
+        <ActivityTab />
+      ) : (
+        <>
+          <div className="mt-10 empty:hidden">
+            <AgentSetupSection onDone={reloadAll} />
+          </div>
+          <ProvidersSection load={engines} onChanged={reloadAll} />
+          <section className="st-sec" data-jobs="" aria-labelledby="jobs-heading">
+            <div className="st-sh">
+              <div>
+                <h2 id="jobs-heading">What does the work</h2>
+                <p>Where each job runs and the model it uses.</p>
+              </div>
+            </div>
+            {load.kind === 'loading' ? (
+              <div className="st-rows">
+                <div className="space-y-2 py-4" aria-label="Loading">
+                  {[0, 1, 2, 3].map((i) => (
+                    <Skeleton key={i} className="h-14 w-full rounded-xl" />
+                  ))}
+                </div>
+              </div>
+            ) : load.kind === 'failed' ? (
+              <div className="st-rows">
+                <p data-models-note="failed" className="py-4 text-[15px] text-destructive">
+                  Couldn’t load your models. Try again in a moment.
+                </p>
+              </div>
+            ) : (
+              <JobsTab data={load.data} onReplace={replaceJob} onReload={reloadAll} />
+            )}
+          </section>
+        </>
+      )}
+    </SettingsPage>
   )
 }

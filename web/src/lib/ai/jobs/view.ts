@@ -132,7 +132,7 @@ function modelOptions(job: JobDefinition, plan: JobUsagePlan | null): JobModelOp
 function planEngineBlock(job: JobDefinition, ctx: JobViewContext): string | null {
   if (!selectableEngines(job).includes('chatgpt_plan')) return 'Your ChatGPT plan can’t run this job.'
   if (ctx.planContext.chatgptPlan) return 'This already runs on your ChatGPT plan.'
-  if (ctx.planContext.planConnected !== true) return 'Add your ChatGPT plan under Configured providers first.'
+  if (ctx.planContext.planConnected !== true) return 'Add your ChatGPT plan under Where work can run first.'
   return null
 }
 

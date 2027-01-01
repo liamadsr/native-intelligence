@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * "Everything", above the job list of Settings › Model providers: one place and one
+ * "Everything", above the job list of Settings › Models: one place and one
  * model there for every job at once (the owner's ask, 2026-12-07: "Run
  * everything on …", whether our models, the person's ChatGPT plan, their
  * Claude Code, Codex, GitHub Copilot or a local model).
@@ -21,7 +21,7 @@
  * Not shown when fewer than two jobs can be set (a free ChatGPT account,
  * before the database holds settings).
  *
- * Few words, as the rows (2026-12-08): "All jobs", its info button
+ * Few words, as the rows (2026-12-08): its name, its info button
  * (EVERYTHING_LINE, in full, ./info-popover.tsx), one short line, the pickers.
  */
 import { useMemo, useState } from 'react'
@@ -208,89 +208,86 @@ export function EverythingRow({ data, onReplace }: { data: AiJobsResponse; onRep
   }
 
   return (
-    <section data-everything="">
-      <h3 className="mb-3 text-sm font-medium text-muted-foreground">Everything</h3>
-      <div className="rounded-xl border border-border bg-card">
-        <div className={`${ROW} flex-wrap gap-y-2`}>
-          <div className="min-w-[14rem] flex-1">
-            <p className="flex min-h-6 items-center gap-x-1.5 text-sm font-medium">
-              <span>All jobs</span>
-              <InfoPopover label="About All jobs">
-                <p data-everything-about="">{EVERYTHING_LINE}</p>
-                <p>A job that can’t run at the place picked stays as it is; each one is listed after a change, with where it still runs, and Undo.</p>
-                {fixed.length > 0 && <p data-everything-fixed="">These are set elsewhere or fixed, so they never move from here: {fixed.join(', ')}.</p>}
-              </InfoPopover>
-            </p>
-            <p className="line-clamp-1 text-[13px] text-muted-foreground">{EVERYTHING_SHORT}</p>
+    <section className="st-rows" data-everything="">
+      <div className={`${ROW} flex-wrap gap-y-2`}>
+        <div className="min-w-[14rem] flex-1">
+          <div className="flex min-h-6 items-center gap-x-1.5 text-base font-medium">
+            <h3>Everything</h3>
+            <InfoPopover label="About Everything">
+              <p data-everything-about="">{EVERYTHING_LINE}</p>
+              <p>A job that can’t run at the place picked stays as it is; each one is listed after a change, with where it still runs, and Undo.</p>
+              {fixed.length > 0 && <p data-everything-fixed="">These are set elsewhere or fixed, so they never move from here: {fixed.join(', ')}.</p>}
+            </InfoPopover>
           </div>
-          <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
-            <SettingsSelect
-              ariaLabel="Everything engine"
-              value={placeValue}
-              options={places}
-              triggerLabel={placeLabel ? undefined : <span className="text-muted-foreground">{EVERYTHING_PROMPT}</span>}
-              onChange={pickPlace}
-              disabled={busy}
-              width="w-64"
-              panelWidth="w-80"
-            />
-            {modelStep.length > 0 && (
-              <SettingsSelect
-                ariaLabel="Everything model"
-                value={modelValue}
-                options={modelStep}
-                triggerLabel={modelValue ? undefined : <span className="text-muted-foreground">Choose a model</span>}
-                onChange={pickModel}
-                disabled={busy}
-                width="w-60"
-                panelWidth="w-80"
-                searchAfter={PICKER_SEARCH_AFTER}
-                searchLabel="Search models"
-              />
-            )}
-          </div>
+          <p className="line-clamp-1 text-sm text-muted-foreground">{EVERYTHING_SHORT}</p>
         </div>
-        {choosing && (
-          <ChooseModelLine marker="data-everything-choose-model" onCancel={() => setChoosing(null)}>
-            Choose a model there. Nothing changes until you do.
-          </ChooseModelLine>
-        )}
-        {result?.done && (
-          <p role="status" data-everything-done="" className="-mt-1 flex items-start gap-1.5 px-5 pb-3 text-xs text-muted-foreground">
-            <Check className="mt-px h-3.5 w-3.5 shrink-0 text-emerald-500" />
-            <span>
-              {result.done}
-              {result.undo && (
-                <>
-                  {' '}
-                  <button
-                    type="button"
-                    onClick={() => void undoLast(result.undo!)}
-                    disabled={busy}
-                    className="text-foreground/80 underline-offset-2 hover:text-foreground hover:underline disabled:opacity-60"
-                  >
-                    Undo
-                  </button>
-                </>
-              )}
-            </span>
-          </p>
-        )}
-        {result && result.stayed.length > 0 && (
-          <ul data-everything-stayed="" className="-mt-1 list-disc space-y-0.5 pb-3 pl-12 pr-5 text-xs text-muted-foreground">
-            {result.stayed.map((s) => (
-              <li key={s.label}>
-                <span className="text-foreground/80">{s.label}</span> stays on {s.stays}.
-              </li>
-            ))}
-          </ul>
-        )}
-        {result?.failed && (
-          <p role="alert" data-everything-failed="" className="-mt-1 px-5 pb-3 text-xs text-destructive">
-            {result.failed}
-          </p>
-        )}
+        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+          <SettingsSelect
+            ariaLabel="Everything engine"
+            value={placeValue}
+            options={places}
+            triggerLabel={placeLabel ? undefined : <span className="text-muted-foreground">{EVERYTHING_PROMPT}</span>}
+            onChange={pickPlace}
+            disabled={busy}
+            width="w-64"
+            panelWidth="w-80"
+          />
+          {modelStep.length > 0 && (
+            <SettingsSelect
+              ariaLabel="Everything model"
+              value={modelValue}
+              options={modelStep}
+              triggerLabel={modelValue ? undefined : <span className="text-muted-foreground">Choose a model</span>}
+              onChange={pickModel}
+              disabled={busy}
+              width="w-60"
+              panelWidth="w-80"
+              searchAfter={PICKER_SEARCH_AFTER}
+              searchLabel="Search models"
+            />
+          )}
+        </div>
       </div>
+      {choosing && (
+        <ChooseModelLine marker="data-everything-choose-model" onCancel={() => setChoosing(null)}>
+          Choose a model there. Nothing changes until you do.
+        </ChooseModelLine>
+      )}
+      {result?.done && (
+        <p role="status" data-everything-done="" className="-mt-1 flex items-start gap-1.5 pb-3.5 text-[13px] text-muted-foreground">
+          <Check className="mt-px h-3.5 w-3.5 shrink-0 text-emerald-500" />
+          <span>
+            {result.done}
+            {result.undo && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  onClick={() => void undoLast(result.undo!)}
+                  disabled={busy}
+                  className="text-foreground/80 underline-offset-2 hover:text-foreground hover:underline disabled:opacity-60"
+                >
+                  Undo
+                </button>
+              </>
+            )}
+          </span>
+        </p>
+      )}
+      {result && result.stayed.length > 0 && (
+        <ul data-everything-stayed="" className="-mt-1 list-disc space-y-0.5 pb-3.5 pl-7 text-[13px] text-muted-foreground">
+          {result.stayed.map((s) => (
+            <li key={s.label}>
+              <span className="text-foreground/80">{s.label}</span> stays on {s.stays}.
+            </li>
+          ))}
+        </ul>
+      )}
+      {result?.failed && (
+        <p role="alert" data-everything-failed="" className="-mt-1 pb-3.5 text-[13px] text-destructive">
+          {result.failed}
+        </p>
+      )}
     </section>
   )
 
