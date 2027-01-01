@@ -46,8 +46,18 @@ function isStoredMessage(v: unknown): v is UIMessage {
  * (PROD 2026-10-31: a 616-message home thread never took a home turn on
  * focus). A copy that doesn't reach back to the page's start keeps every
  * message it lacks as its own: an unsaved turn before a row it shares stays.
+ *
+ * `takenBack`: the ids of messages the person took back (Undo). The rows leave
+ * them out, so one the copy still holds would count as a message of its own
+ * and keep the thread on its copy: they go first.
  */
-export function caughtUpThread(local: readonly UIMessage[], rows: unknown, opts: { partial?: boolean } = {}): UIMessage[] | null {
+export function caughtUpThread(local: readonly UIMessage[], rows: unknown, opts: { partial?: boolean; takenBack?: unknown } = {}): UIMessage[] | null {
+  const takenBack = new Set<unknown>(Array.isArray(opts.takenBack) ? opts.takenBack : [])
+  const kept = local.filter((m) => !takenBack.has(m.id))
+  return caughtUp(kept, rows, opts) ?? (kept.length < local.length ? kept : null)
+}
+
+function caughtUp(local: readonly UIMessage[], rows: unknown, opts: { partial?: boolean }): UIMessage[] | null {
   if (!Array.isArray(rows)) return null
   const server = rows.filter(isStoredMessage)
   const localIds = new Set(local.map((m) => m.id))

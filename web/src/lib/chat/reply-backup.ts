@@ -32,6 +32,7 @@ import { inngest } from '@/lib/inngest/client'
 import { isBotConversation, type ChatRunTokenClaims } from '@/lib/chat/chat-run-token'
 import { persistEveMessage, type EveMessageResult } from '@/lib/chat/eve-message-writer'
 import { reduceEveTurnParts } from '@/lib/chat/eve-turn-parts'
+import { markReplyTakenBack, replyIsTakenBack } from '@/lib/chat/taken-back-server'
 
 /** How a backed-up reply's turn stood when the hook posted it. */
 export type ReplyBackupOutcome = 'completed' | 'failed' | 'cancelled' | 'waiting'
@@ -62,6 +63,8 @@ export interface ReplyBackupBody {
   sessionId: string | null
   turnId: string | null
   outcome: ReplyBackupOutcome
+  /** What the turn was sent, when the hook knows it: how a reply to a message taken back is told (./taken-back.ts). */
+  opening: string | null
   events: HandleMessageStreamEvent[]
 }
 
@@ -120,6 +123,7 @@ export function parseReplyBackupBody(raw: unknown): { ok: true; body: ReplyBacku
       sessionId: typeof b.sessionId === 'string' ? b.sessionId : null,
       turnId: typeof b.turnId === 'string' ? b.turnId : null,
       outcome: b.outcome as ReplyBackupOutcome,
+      opening: typeof b.opening === 'string' ? b.opening : null,
       events: b.events as HandleMessageStreamEvent[],
     },
   }
@@ -148,6 +152,11 @@ export async function persistReplyBackup(
     parts,
     messageId: body.replyId,
     provisional: true,
+    // A turn stopped by an Undo posts its copy after it: never written, or marked.
+    takenBack: {
+      check: () => replyIsTakenBack(supabase, claims.conversationId, { opening: body.opening, cancelled: body.outcome === 'cancelled' }),
+      mark: () => markReplyTakenBack(supabase, claims.conversationId, body.replyId),
+    },
   })
 
   // The knowledge hook, once per reply: only when this write inserted the row

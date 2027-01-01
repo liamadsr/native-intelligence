@@ -2,8 +2,7 @@ import { isAreaKey } from '@/lib/packs/registry'
 import { scrubMailFromMessage } from '@/lib/chat/mail-tool-scrub'
 import { inngest } from '@/lib/inngest/client'
 import { createClient } from '@/lib/supabase/server'
-import { parseHistoryPage, readHistoryPage } from '@/lib/chat/history-page'
-import { withCreatedAt } from '@/lib/chat/message-time'
+import { parseHistoryPage, readHistoryPage, splitTakenBack } from '@/lib/chat/history-page'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
 import { NextResponse, type NextRequest } from 'next/server'
 
@@ -39,11 +38,13 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   const page = parseHistoryPage(request?.url ? new URL(request.url).searchParams : new URLSearchParams())
   let messages: unknown[]
   let hasMore = false
+  let takenBack: string[]
   if (page) {
     try {
       const read = await readHistoryPage(supabase, { conversationId: id, userId: user.id, workspaceId, ...page })
       messages = read.messages
       hasMore = read.hasMore
+      takenBack = read.takenBack
     } catch (err) {
       console.error('[chat-history] page read failed:', err instanceof Error ? err.message : err)
       return NextResponse.json({ error: 'Failed to load messages' }, { status: 500 })
@@ -60,8 +61,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
-    // Each message carries its row's time (message-time.ts): the chat's day lines.
-    messages = data?.map((m) => withCreatedAt(m.ui_message, m.created_at)) || []
+    ;({ messages, takenBack } = splitTakenBack(data ?? []))
   }
 
   // The conversation's row, best-effort beside the thread, as it always was:
@@ -81,6 +81,8 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     messages,
     // Paged reads only: older messages remain before the first one answered.
     ...(page ? { hasMore } : {}),
+    // Messages the person took back (Undo) are not among them; a window that still holds one drops it.
+    ...(takenBack.length > 0 ? { takenBack } : {}),
     // The conversation's name — a tab is a chat, and the tab it loads into is
     // labelled with it. ('New conversation' is the column default: untitled.)
     title: conv?.title ?? null,

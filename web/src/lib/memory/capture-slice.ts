@@ -15,6 +15,7 @@
  */
 
 import { isSeededSend } from '@/lib/chat/seeded-send'
+import { isTakenBack } from '@/lib/chat/taken-back'
 
 /** About how many characters a slice carries in all; the newest are kept. */
 export const CAPTURE_SLICE_MAX_CHARS = 40_000
@@ -129,6 +130,8 @@ export function sliceFromUiMessages(rows: ReadonlyArray<{ role: string; ui_messa
   for (const row of rows) {
     if (row.role !== 'user' && row.role !== 'assistant') continue
     const ui = (row.ui_message ?? {}) as UiMessageLike
+    // Taken back (Undo): never said.
+    if (isTakenBack(ui)) continue
     const meta = ui.metadata as { kind?: unknown } | null | undefined
     if (meta && typeof meta === 'object' && typeof meta.kind === 'string' && meta.kind) continue
     if (!Array.isArray(ui.parts)) continue

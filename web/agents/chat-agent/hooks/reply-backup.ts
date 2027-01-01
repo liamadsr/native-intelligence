@@ -36,6 +36,7 @@
 import { defineHook } from 'eve/hooks'
 import { defineState } from 'eve/context'
 import { postReplyBackup, replyIdFromAuth, runTokenFromAuth } from '../lib/spec-client.js'
+import { personMessageOfTurn } from '../lib/person-messages.js'
 import { emptyReplyBackup, foldReplyBackup, hasReplyContent, saneReplyBackup, type ReplyBackupState } from '../lib/reply-backup.js'
 
 /** Attempts per backup post (a retryable failure is tried once more). */
@@ -79,6 +80,8 @@ async function flush(event: unknown, ctx: HookCtx, outcome: Outcome): Promise<vo
       sessionId: ctx.session.id,
       turnId: typeof turnId === 'string' ? turnId : null,
       outcome,
+      // The message this turn answers: the route leaves out the reply to one the person took back.
+      opening: typeof turnId === 'string' ? personMessageOfTurn(turnId) : null,
       events: state.events,
     }
     for (let attempt = 1; attempt <= REPLY_BACKUP_ATTEMPTS; attempt++) {

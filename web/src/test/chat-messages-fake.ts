@@ -10,7 +10,8 @@
  *     where a filter may be a JSON path (`ui_message->metadata->>key`, compared
  *     as text, as PostgREST does) or `ui_message_id` (ui_message.id, the
  *     generated column);
- *   - select(..).eq(..).maybeSingle() reads one row.
+ *   - select(..).eq(..).maybeSingle() reads one row; `.is(path, null)` matches
+ *     an absent value, and order()/limit() read in insertion order.
  * Rows keep insertion order (`seq`), the order a reload reads them in.
  */
 export interface FakeMessageRow {
@@ -63,6 +64,9 @@ export function chatMessagesFake(
     let payload: Record<string, unknown> | null = null
     let options: { ignoreDuplicates?: boolean } | undefined
     const eqs: Array<[string, unknown]> = []
+    const nulls: string[] = []
+    let descending = false
+    let max = Infinity
     const rowsOf = (): Record<string, unknown>[] =>
       (table === 'chat_messages'
         ? messages
@@ -71,7 +75,7 @@ export function chatMessagesFake(
           : table === 'member'
             ? memberRows
             : []) as unknown as Record<string, unknown>[]
-    const matching = () => rowsOf().filter((r) => eqs.every(([c, v]) => valueAt(r, c) === v))
+    const matching = () => rowsOf().filter((r) => eqs.every(([c, v]) => valueAt(r, c) === v) && nulls.every((c) => valueAt(r, c) == null))
 
     const run = (): { data: unknown; error: null } => {
       if (op === 'upsert' && table === 'chat_messages' && payload) {
@@ -90,12 +94,16 @@ export function chatMessagesFake(
         for (const r of hit) Object.assign(r, structuredClone(payload))
         return { data: hit.map((r) => ({ id: r.id })), error: null }
       }
-      return { data: matching(), error: null }
+      const rows = matching()
+      return { data: (descending ? rows.reverse() : rows).slice(0, max), error: null }
     }
 
     const chain: Record<string, unknown> = {}
     chain.select = () => chain
     chain.eq = (column: string, value: unknown) => (eqs.push([column, value]), chain)
+    chain.is = (column: string) => (nulls.push(column), chain)
+    chain.order = (_column: string, o?: { ascending?: boolean }) => ((descending = o?.ascending === false), chain)
+    chain.limit = (n: number) => ((max = n), chain)
     chain.upsert = (row: Record<string, unknown>, opts?: { ignoreDuplicates?: boolean }) => {
       op = 'upsert'
       payload = row

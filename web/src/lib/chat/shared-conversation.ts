@@ -17,11 +17,13 @@
  * kinds the owner's own thread hides are hidden here too: a reaction's own turn
  * (metadata.kind 'reaction'), a message from an outside channel (Slack, SMS, a
  * call: isChannelMessageRow), and a card the person opened from `/`
- * (isOpenedCardMessage). A message with no text left is dropped.
+ * (isOpenedCardMessage). A message with no text left is dropped,
+ * and so is one the person took back (taken-back.ts).
  */
 import { isChannelMessageRow } from '@/lib/chat/channel-turn'
 import { REACTION_TURN_KIND } from '@/lib/chat/message-reactions'
 import { isOpenedCardMessage } from '@/lib/chat-cards/opened-card'
+import { withoutTakenBack } from '@/lib/chat/taken-back'
 
 /** Who the caller is to a conversation, or null (no access → the route's 404). */
 export type SharedConversationRole = 'owner' | 'grantee'
@@ -128,7 +130,7 @@ function isHiddenKind(ui: StoredUiMessage): boolean {
  */
 export function shapeSharedMessages(rows: readonly SharedMessageRow[]): SharedMessage[] {
   const shaped: SharedMessage[] = []
-  for (const row of rows) {
+  for (const row of withoutTakenBack(rows)) {
     const ui = (row.ui_message ?? null) as StoredUiMessage | null
     if (!ui || typeof ui !== 'object') continue
     const role = ui.role === 'user' ? 'user' : ui.role === 'assistant' ? 'assistant' : null

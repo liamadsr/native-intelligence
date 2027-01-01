@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { scrubMailPart } from './mail-tool-scrub'
+import { TAKEN_BACK_PATH } from './taken-back'
 
 /**
  * Server-side writer for eve-routed main-chat turns (Phase 4, Stage 3 —
@@ -57,7 +58,7 @@ export interface EveMessageResult {
    *  only when a NEW message row was actually inserted (not a dedup no-op / error),
    *  so the knowledge hook fires once per persisted turn, never on a retry. */
   conversationActivityFired: boolean
-  reason?: 'no_conversation' | 'owner_mismatch' | 'error'
+  reason?: 'no_conversation' | 'owner_mismatch' | 'error' | 'taken_back'
 }
 
 interface ConversationOwner {
@@ -80,8 +81,9 @@ async function loadConversationOwner(
 
 /**
  * Overwrite a stored message with `uiMessage`, but only while the stored row
- * is still provisional (the reply backup's copy). True when a row was
- * replaced. Best-effort: a failure leaves the stored row as it was.
+ * is still provisional (the reply backup's copy) and wasn't taken back with
+ * its message (./taken-back.ts). True when a row was replaced. Best-effort: a
+ * failure leaves the stored row as it was.
  */
 async function replaceProvisional(
   supabase: SupabaseClient,
@@ -95,6 +97,7 @@ async function replaceProvisional(
     .eq('conversation_id', conversationId)
     .eq('ui_message_id', messageId)
     .eq(`ui_message->metadata->>${EVE_PROVISIONAL_METADATA_KEY}`, 'true')
+    .is(TAKEN_BACK_PATH, null)
     .select('id')
   if (error) {
     console.warn(`eve-message-writer: provisional replace failed (conversation ${conversationId}):`, error.message)
@@ -144,6 +147,13 @@ export async function persistEveMessage(
     metadata?: Record<string, unknown>
     /** The reply backup's copy: stamped EVE_PROVISIONAL_METADATA_KEY, so a later write of the message replaces it. */
     provisional?: boolean
+    /**
+     * A reply only: whether the message it answers was taken back (Undo), and
+     * how to mark the reply's row. Asked before the write, which is then
+     * skipped, and again after it, for an Undo that came in between
+     * (./taken-back-server.ts; passed in, since the browser imports this file).
+     */
+    takenBack?: { check: () => Promise<boolean>; mark: () => Promise<void> }
   },
 ): Promise<EveMessageResult> {
   try {
@@ -162,6 +172,10 @@ export async function persistEveMessage(
         reason: 'owner_mismatch',
         conversationActivityFired: false,
       }
+    }
+
+    if (opts.takenBack && (await opts.takenBack.check())) {
+      return { written: false, conversationId: opts.conversationId, reason: 'taken_back', conversationActivityFired: false }
     }
 
     const role = opts.role ?? 'assistant'
@@ -213,6 +227,13 @@ export async function persistEveMessage(
     // Already stored: replace it if it is the reply backup's provisional copy.
     // Only replies are ever provisional, so a user message skips the query.
     const replaced = !didInsert && role === 'assistant' && (await replaceProvisional(supabase, opts.conversationId, opts.messageId, uiMessage))
+
+    // Taken back while this was being written: the Undo may have looked for
+    // the reply before its row was there, so the row is marked here.
+    if ((didInsert || replaced) && opts.takenBack && (await opts.takenBack.check())) {
+      await opts.takenBack.mark()
+      return { written: false, conversationId: opts.conversationId, reason: 'taken_back', conversationActivityFired: false }
+    }
 
     // Bump the conversation so it sorts to the top of the history list.
     void supabase

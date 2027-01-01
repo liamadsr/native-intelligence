@@ -34,11 +34,23 @@ const {
   quoteVerified,
   recentPersonMessages,
   personMessageSeq,
+  personMessageOfTurn,
 } = await import('../person-messages')
 const agentEvidence = await import('../evidence')
 const { dispatchChatTool } = await import('../spec-client')
 
 const said = (message: string, extra: Record<string, unknown> = {}) => notePersonMessage({ message, sequence: 1, turnId: 'turn_1', ...extra })
+
+describe('personMessageOfTurn', () => {
+  it('is what the person said in that turn, its latest message; null for a turn with none', () => {
+    said('Book the van')
+    said('Actually, the truck')
+    said('Thanks', { turnId: 'turn_2' })
+    expect(personMessageOfTurn('turn_1')).toBe('Actually, the truck')
+    expect(personMessageOfTurn('turn_2')).toBe('Thanks')
+    expect(personMessageOfTurn('turn_9')).toBeNull()
+  })
+})
 
 beforeEach(() => {
   store.clear()

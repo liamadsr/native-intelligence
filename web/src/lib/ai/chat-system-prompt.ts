@@ -418,6 +418,9 @@ export const TURN_CONTEXT_KEYS = [
   // A guest's note to the person (message_owner, guest access): one section per
   // note, keyed `guest-note-<id>`, ranked here. Added by the chat spec, home thread only.
   'guest-notes',
+  // A message the person took back (Undo): one section per message, keyed
+  // `taken-back-<ref>`, ranked here. Added by the chat spec (src/lib/chat/taken-back.ts).
+  'taken-back',
   'suggestions',
   // A Connect card's outcome since the last turn (flows-connectors F2), that turn only.
   'connections',
@@ -812,6 +815,8 @@ export async function buildChatSystemPrompt(
       approvals: null,
       // A guest's notes: the chat spec adds them, one section each (src/lib/guests/guest-notes.ts).
       'guest-notes': null,
+      // The messages taken back: the chat spec adds them, one section each (src/lib/chat/taken-back.ts).
+      'taken-back': null,
       // What happened to this conversation's suggestions since the last turn.
       suggestions: suggestionsBlock,
       // What the person did on a Connect card since the last turn (the main chat only).

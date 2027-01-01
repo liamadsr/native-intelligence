@@ -708,6 +708,8 @@ describe('rebuildChatSpec split for caching (chat-ttft P3)', () => {
           key !== 'voice' &&
           // A guest's notes ride the home thread only, added by the spec (src/lib/guests/guest-notes.ts).
           key !== 'guest-notes' &&
+          // Nothing was taken back in it (chat-run-rebuild-taken-back.test.ts).
+          key !== 'taken-back' &&
           key !== 'suggestions' &&
           key !== 'cards' &&
           key !== 'log' &&

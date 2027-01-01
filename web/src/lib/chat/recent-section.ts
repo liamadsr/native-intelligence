@@ -24,6 +24,7 @@ import type { ChatPromptSection } from '@/lib/ai/chat-system-prompt'
 import { wrapUntrusted } from '@/lib/email/untrusted'
 import { isTeammateReportMessage } from './teammate-report'
 import { codeFinishTranscriptLine, codePersonLine } from '@/lib/local-agent/code-thread'
+import { withoutTakenBack } from './taken-back'
 
 export const RECENT_SECTION_KEY = 'recent'
 /** How many of the newest messages the section carries. */
@@ -53,7 +54,7 @@ function textOnly(message: Row['ui_message']): string {
 
 /** The section for these rows (oldest first), or null when none has text. Pure. */
 export function renderRecentSection(rows: readonly Row[]): ChatPromptSection | null {
-  const lines = rows
+  const lines = withoutTakenBack(rows)
     .filter((r) => !isTeammateReportMessage(r.ui_message))
     .map((r) => {
       // A coding agent's report (the Code tab): its own labelled, fenced line, never the assistant's words.

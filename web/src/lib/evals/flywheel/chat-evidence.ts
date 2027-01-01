@@ -46,6 +46,7 @@ import { HOME_TURN_KIND } from '@/lib/chat/home-turn'
 import { findMeetingGoalForCapture } from '@/lib/meetings/meeting-goal'
 import { clipJson, clipList, clipText } from './record'
 import { FLYWHEEL_LIMITS, type ChatTurnEvidence, type TurnToolStep } from './types'
+import { isTakenBack, withoutTakenBack } from '@/lib/chat/taken-back'
 
 /** The codes the sweep turns into a candidate. */
 export const CHAT_FAILURE_CODES = ['REPEATED_FAILURE', 'INPUT_INVALID'] as const
@@ -286,11 +287,14 @@ export function failureCodesOf(evidence: Pick<ChatTurnEvidence, 'steps'>): ChatF
   return CHAT_FAILURE_CODES.filter((code) => present.has(code))
 }
 
+/** How far back the request is looked for, past messages taken back. */
+const REQUEST_ROWS = 5
+
 const MESSAGE_COLUMNS = 'role, ui_message, ui_message_id, created_at'
 
 /**
  * The person's message that started a turn: the closest `user` row before
- * `before` in the conversation. Null when there is none (or the read failed).
+ * `before` in the conversation that wasn't taken back. Null when there is none (or the read failed).
  */
 export async function loadRequestMessage(
   supabase: SupabaseClient,
@@ -304,9 +308,9 @@ export async function loadRequestMessage(
     .eq('role', 'user')
     .lt('created_at', scope.before)
     .order('created_at', { ascending: false })
-    .limit(1)
-  if (error || !Array.isArray(data) || data.length === 0) return null
-  return data[0] as StoredChatMessage
+    .limit(REQUEST_ROWS)
+  if (error || !Array.isArray(data)) return null
+  return withoutTakenBack(data as StoredChatMessage[])[0] ?? null
 }
 
 /**
@@ -365,7 +369,7 @@ export async function loadChatTurnEvidence(
     .maybeSingle()
   if (error || !data) return null
   const assistant = data as StoredChatMessage
-  if (assistant.role !== 'assistant') return null
+  if (assistant.role !== 'assistant' || isTakenBack(assistant.ui_message)) return null
   // A turn nobody typed has no request to read (see the module header).
   const request =
     assistant.created_at && !serverStartedRequest(assistant.ui_message)
