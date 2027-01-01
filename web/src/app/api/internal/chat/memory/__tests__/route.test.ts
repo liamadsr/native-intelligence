@@ -217,6 +217,18 @@ describe("POST /api/internal/chat/memory — op 'capture' (A2c)", () => {
     }
   }
 
+  it('learns nothing from a message the person took back; the same words sent again count', async () => {
+    db.seed('chat_messages', [
+      { id: 'm1', conversation_id: 'conv-1', user_id: 'user-1', workspace_id: 'ws-1', role: 'user', created_at: '2026-10-01T10:00:00Z', ui_message: { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'I live in Lisbon.' }], metadata: { takenBack: '2026-10-01T10:00:02Z' } } },
+    ])
+    const messages = [{ role: 'user', text: 'I live in Lisbon.' }, { role: 'user', text: 'I prefer bullet points.' }]
+    await POST(req({ secret: SECRET, token: browserToken(), body: capture({ messages }) }))
+    expect(JSON.stringify(state.sent)).toContain('bullet points')
+    expect(JSON.stringify(state.sent)).not.toContain('Lisbon')
+    await POST(req({ secret: SECRET, token: browserToken(), body: capture({ operationId: 'op-2', sequence: 10, messages: [...messages, messages[0]] }) }))
+    expect(JSON.stringify(state.sent[1])).toContain('Lisbon')
+  })
+
   it('queues the pass: records the operation, sends ids and the slice, and the session’s bookkeeping', async () => {
     db.seed('chat_memory_epoch', [{ session_id: 'sess-1', user_id: 'user-1', workspace_id: 'ws-1', snapshot: [] }])
     const res = await POST(req({ secret: SECRET, token: browserToken(), body: capture() }))

@@ -45,6 +45,7 @@ import { STEER_OUTCOMES, parseSteerTelemetry, type SteerTelemetry } from '@/lib/
 import { parseCardReplyRef } from '@/lib/chat/card-reply'
 import { parseMessageReplyRef } from '@/lib/chat/message-reply'
 import { REACTION_TURN_KIND, reactionTurnOfMetadata } from '@/lib/chat/message-reactions'
+import { markReplyTakenBack, replyIsTakenBack } from '@/lib/chat/taken-back-server'
 import type { HandleMessageStreamEvent } from 'eve/client'
 
 /** The parsed persist body (already JSON-decoded + validated). */
@@ -154,6 +155,8 @@ export async function persistEveTurn(
   }
 
   // ── 1. Project the message into chat_messages (tenancy from the token) ──────
+  // A reply to a message the person took back (./taken-back.ts) isn't written.
+  const answers = body.role !== 'user' ? body.userMessage?.messageId : undefined
   const result = await persistEveMessage(supabase, {
     conversationId: claims.conversationId,
     userId: claims.userId,
@@ -162,6 +165,14 @@ export async function persistEveTurn(
     parts: body.parts,
     messageId: body.messageId,
     metadata: body.metadata,
+    ...(answers
+      ? {
+          takenBack: {
+            check: () => replyIsTakenBack(supabase, claims.conversationId, { messageId: answers }),
+            mark: () => markReplyTakenBack(supabase, claims.conversationId, body.messageId),
+          },
+        }
+      : {}),
   })
 
   // ── 2. Knowledge hook re-home — fire once per newly-persisted turn ──────────
@@ -203,9 +214,10 @@ export async function persistEveTurn(
   // ── 4. First-turn title backfill — LAST. Model-free, best-effort by contract
   // (never throws). From the turn's opening message, or from a user message
   // written on its own (the transport saves it the moment it is sent, so a
-  // page that dies mid-turn still leaves its chat named).
+  // page that dies mid-turn still leaves its chat named). Never from a message
+  // that was taken back: the next one names the chat.
   const openingParts = body.userMessage?.parts ?? (body.role === 'user' ? body.parts : null)
-  if (openingParts && !body.panelTitles) {
+  if (openingParts && !body.panelTitles && result.reason !== 'taken_back') {
     await backfillConversationTitle(supabase, claims, openingParts)
   }
 

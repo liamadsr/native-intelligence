@@ -59,6 +59,16 @@ describe('caughtUpThread — a restored thread against its conversation rows', (
     expect(caughtUpThread(trimmed, rows)).toBeNull()
   })
 
+  it('drops a message that was taken back, which would otherwise hold the copy for good', () => {
+    const rows = [...thread(4), msg('u5'), msg('a5', 'assistant')]
+    const copy = [...thread(4), msg('back')]
+    expect(caughtUpThread(copy, rows)).toBeNull()
+    expect(caughtUpThread(copy, rows, { takenBack: ['back'] })?.map((m) => m.id)).toEqual(rows.map((m) => m.id))
+    // Nothing newer to take: the copy without it.
+    expect(caughtUpThread(copy, thread(4), { takenBack: ['back'] })?.map((m) => m.id)).toEqual(thread(4).map((m) => m.id))
+    expect(caughtUpThread(thread(4), thread(4), { takenBack: ['back'] })).toBeNull()
+  })
+
   it('keeps a copy holding a message the rows never got — a catch-up never loses one', () => {
     const rows = thread(8)
     expect(caughtUpThread([...thread(4), msg('unsaved')], rows)).toBeNull()

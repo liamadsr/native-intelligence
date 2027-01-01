@@ -33,6 +33,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { buildChatTurnEvidence, failureCodesOf, loadRequestMessage, serverStartedRequest, type ChatFailureCode, type StoredChatMessage } from './chat-evidence'
 import { loadLoopContext, loopEvidenceFrom, loopSkipReason, type FailedJobRow } from './loop-evidence'
+import { isTakenBack } from '@/lib/chat/taken-back'
 import { recordEvalCandidate, type RecordOutcome } from './record'
 import { evalCandidateKey, type EvalCandidateSource } from './types'
 
@@ -154,6 +155,8 @@ export async function sweepChatFailures(supabase: SupabaseClient, now: number = 
       if (seen.has(row.id)) continue
       seen.add(row.id)
       counts.scanned += 1
+      // Taken back with its message (src/lib/chat/taken-back.ts): no turn to learn from.
+      if (isTakenBack(row.ui_message)) continue
       const messageId = row.ui_message_id ?? ''
       const codes = failureCodesOf(buildChatTurnEvidence(row, null).evidence)
       if (!codes.length) continue

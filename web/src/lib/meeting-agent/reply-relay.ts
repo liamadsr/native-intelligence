@@ -25,6 +25,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { speakable } from '@/lib/calls/live-bridge'
 import { MEETING_ATTENDANCE_TABLE } from './store'
+import { withoutTakenBack } from '@/lib/chat/taken-back'
 
 /** How often the bridge looks for an answer while an ask is open. */
 export const RELAY_POLL_MS = 5_000
@@ -74,7 +75,7 @@ export async function ownerRepliesSince(svc: SupabaseClient, args: { conversatio
     .order('created_at', { ascending: true })
     .limit(10)
   if (error) throw new Error(`meeting agent: replies read failed: ${error.message}`)
-  return ((data ?? []) as Array<{ id: string; created_at: string; ui_message: unknown }>)
+  return withoutTakenBack((data ?? []) as Array<{ id: string; created_at: string; ui_message: unknown }>)
     .map((r) => ({ id: r.id, createdAt: r.created_at, text: replyTextOf(r.ui_message) }))
     .filter((r) => r.text)
 }

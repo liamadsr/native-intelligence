@@ -54,6 +54,8 @@ import {
 import { chatRunBindingRefusal } from '@/lib/chat/surface-run-guard'
 import { inngest } from '@/lib/inngest/client'
 import { validateSlice } from '@/lib/memory/capture-slice'
+import { withoutTakenBackWords } from '@/lib/chat/taken-back'
+import { takenBackWords } from '@/lib/chat/taken-back-server'
 import { CAPTURE_TOKEN_GRACE_MS, queueProfileCapture } from '@/lib/memory/profile-capture'
 import { isProfileRecallPhase, parseRecallResult, pinRecallResult, recallProfileMemory } from '@/lib/memory/profile-recall'
 import { HOME_CHECKPOINT_MAX_CHARS, storeCheckpoint } from '@/lib/chat/home-thread'
@@ -154,6 +156,8 @@ export async function POST(request: Request) {
     if (!Array.isArray(body.messages)) return badRequest('messages must be a list of { role, text }.')
     const sequence = typeof body.sequence === 'number' && Number.isInteger(body.sequence) && body.sequence >= 0 ? body.sequence : null
     try {
+      // eve's history still holds what the person took back (Undo): nothing is learned from it.
+      const takenBack = await takenBackWords(supabase, { conversationId: claims.conversationId, userId: claims.userId, workspaceId: claims.workspaceId })
       const outcome = await queueProfileCapture(
         supabase,
         {
@@ -164,7 +168,7 @@ export async function POST(request: Request) {
           operationId: body.operationId,
           phase: 'compaction.requested',
           sequence,
-          slice: validateSlice(body.messages),
+          slice: withoutTakenBackWords(validateSlice(body.messages), takenBack),
         },
         (event) => inngest.send(event),
       )

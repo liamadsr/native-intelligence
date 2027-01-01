@@ -2076,11 +2076,11 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
         // home thread never loads whole); earlier ones page in on scroll (A3).
         const res = await fetch(`/api/account/chat-history/${conversationId}?limit=${MAX_LIVE_MESSAGES + 50}`)
         if (!res.ok) return
-        const data = (await res.json()) as { messages?: unknown; title?: unknown; hasMore?: unknown }
+        const data = (await res.json()) as { messages?: unknown; title?: unknown; hasMore?: unknown; takenBack?: unknown }
         if (cancelled || messagesRef.current !== mountedWith || statusRef.current !== 'ready') return
         if (getConversationId() !== conversationId) return
         // A page of a longer thread (hasMore): what the copy holds from before it is older history, not a turn of its own.
-        const next = caughtUpThread(mountedWith, data.messages, { partial: data.hasMore === true })
+        const next = caughtUpThread(mountedWith, data.messages, { partial: data.hasMore === true, takenBack: data.takenBack })
         // Older rows remain past this read, or past what the thread holds.
         const rowCount = Array.isArray(data.messages) ? data.messages.length : 0
         earlierRef.current.arm(conversationId, data.hasMore === true || rowCount > (next ?? mountedWith).length)
@@ -2117,7 +2117,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       try {
         const res = await fetch(`/api/account/chat-history/${conversationId}?limit=${MAX_LIVE_MESSAGES}`)
         if (!res.ok) return
-        const data = (await res.json()) as { messages?: unknown; hasMore?: unknown; eveSessionId?: unknown }
+        const data = (await res.json()) as { messages?: unknown; hasMore?: unknown; takenBack?: unknown; eveSessionId?: unknown }
         if (getConversationId() !== conversationId || statusRef.current !== 'ready' || threadMark(messagesRef.current) !== mark) return
         // Another window replaced the conversation's eve session: this one's
         // handle is on a session the conversation no longer holds, so it goes,
@@ -2125,7 +2125,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
         const held = transport.eveSessionIdOf(chatSessionId)
         if (typeof data.eveSessionId === 'string' && data.eveSessionId && held && held !== data.eveSessionId) void transport.resetSession(chatSessionId)
         // A long thread answers its newest page (hasMore): the copy's older messages are no turn of its own.
-        const next = caughtUpThread(messagesRef.current, data.messages, { partial: data.hasMore === true })
+        const next = caughtUpThread(messagesRef.current, data.messages, { partial: data.hasMore === true, takenBack: data.takenBack })
         if (!next) return
         adoptThread(next)
       } catch {

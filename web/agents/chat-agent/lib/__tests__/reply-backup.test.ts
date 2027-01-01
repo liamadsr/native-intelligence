@@ -136,6 +136,7 @@ vi.mock('../spec-client', () => ({
 }))
 
 const { default: hook } = await import('../../hooks/reply-backup')
+const { notePersonMessage } = await import('../person-messages')
 type Handler = (event: unknown, ctx: unknown) => Promise<void>
 const handlers = (hook as unknown as { events: Record<string, Handler> }).events
 
@@ -171,8 +172,15 @@ describe('reply-backup hook', () => {
       sessionId: 'wrun_1',
       turnId: 'turn_1',
       outcome: 'completed',
+      opening: null,
       events: [{ type: 'message.appended', data: { messageDelta: 'Updated the sequence.' } }, { type: 'message.completed' }, { type: 'turn.completed' }],
     })
+  })
+
+  it('names what the turn was sent, so the reply to a message taken back can be told', async () => {
+    notePersonMessage({ message: 'Update the sequence', turnId: 'turn_1' })
+    await emit(browser, [ev('message.appended', { messageDelta: 'a' }), ev('turn.cancelled')])
+    expect(postReplyBackup.mock.calls[0][1]).toMatchObject({ outcome: 'cancelled', opening: 'Update the sequence' })
   })
 
   it('posts a failed and a cancelled turn too, with their outcome', async () => {

@@ -64,7 +64,10 @@ vi.mock('@/lib/supabase/client', () => ({
         return { data: { subscription: { unsubscribe: authUnsubscribe } } }
       },
     },
-    channel: () => ({ on: () => ({ subscribe: () => ({}) }), subscribe: () => ({}) }),
+    channel: () => {
+      const channel = { on: () => channel, subscribe: () => ({}) }
+      return channel
+    },
     removeChannel: () => {},
   }),
 }))

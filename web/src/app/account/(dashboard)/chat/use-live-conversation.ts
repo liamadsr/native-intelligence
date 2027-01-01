@@ -15,6 +15,7 @@ import { KEPT_MESSAGE_KIND } from '@/lib/kept-up-to-date/part'
 import { LOOK_AHEAD_MESSAGE_KIND } from '@/lib/look-ahead/message-kind'
 import { GUEST_MESSAGE_MESSAGE_KIND, GUEST_REQUEST_MESSAGE_KIND } from '@/lib/guests/chat-parts'
 import { codeFinishSessionOf } from '@/lib/local-agent/code-thread'
+import { isTakenBack } from '@/lib/chat/taken-back'
 
 /**
  * Realtime bridge from the capture conversation's server-written rows into
@@ -61,6 +62,11 @@ import { codeFinishSessionOf } from '@/lib/local-agent/code-thread'
  * doesn't hold that message already: the reply of a turn whose page died, which
  * lands after the reloaded page read its history. A reply this page is
  * rendering keeps its own live copy.
+ *
+ * A message the person took back (Undo on another device, lib/chat/taken-back.ts)
+ * is an UPDATE of its row that marks it, and its unfinished reply's: 'all' and
+ * 'server-turns' take the message out of the thread for it. The home thread
+ * hears UPDATEs for that alone.
  *
  * Each hook instance takes its own channel topic (`…:<conversation>:<instance>`,
  * as capture-detail-panel does): the browser's Supabase client is a singleton,
@@ -252,11 +258,14 @@ export function useLiveConversation(opts: {
     // must be pure, since React may call it twice.
     const fromResync = new Set(incoming.filter((m) => resyncOnlyRef.current.has(m.id)).map((m) => m.id))
     for (const id of fromResync) resyncOnlyRef.current.delete(id)
-    setMessagesRef.current((prev) => {
+    const gone = new Set(incoming.filter(isTakenBack).map((m) => m.id))
+    setMessagesRef.current((held) => {
+      const prev = held.some((m) => gone.has(m.id)) ? held.filter((m) => !gone.has(m.id)) : held
       const byId = new Map(prev.map((m, i) => [m.id, i]))
       let next: UIMessage[] | null = null
       let floor: number | undefined
       for (const msg of incoming) {
+        if (gone.has(msg.id)) continue
         const at = byId.get(msg.id)
         if (fromResync.has(msg.id) && at === undefined) {
           // A row from before what the chat holds belongs to an earlier page, not the bottom.
@@ -306,7 +315,7 @@ export function useLiveConversation(opts: {
       const msg = withCreatedAt(row?.ui_message, row?.created_at) as UIMessage | undefined
       if (!msg?.id) return
       if (scope === 'relays' && !isRelayMessage(msg)) return
-      if (scope === 'server-turns' && !isServerTurnRow(msg)) {
+      if (scope === 'server-turns' && !isServerTurnRow(msg) && !isTakenBack(msg)) {
         if (!isProvisionalReply(msg)) return
         appendOnlyRef.current.add(msg.id)
       }
@@ -344,6 +353,19 @@ export function useLiveConversation(opts: {
             filter: `conversation_id=eq.${conversationId}`,
           },
           (payload) => acceptRow(payload.new as { ui_message?: unknown; created_at?: unknown }),
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'chat_messages',
+            filter: `conversation_id=eq.${conversationId}`,
+          },
+          (payload) => {
+            const row = payload.new as { ui_message?: unknown; created_at?: unknown }
+            if (isTakenBack(row?.ui_message)) acceptRow(row)
+          },
         )
         .subscribe((subStatus) => {
           setChannelStatus(subStatus)

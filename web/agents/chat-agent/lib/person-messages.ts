@@ -136,6 +136,14 @@ export function recentPersonMessageTurns(): Array<string | null> {
   }
 }
 
+/** The person's latest message that arrived in this turn, or null when none is known. Never throws. */
+export function personMessageOfTurn(turnId: string): string | null {
+  const messages = recentPersonMessages()
+  const turns = recentPersonMessageTurns()
+  const at = turns.length === messages.length ? turns.lastIndexOf(turnId) : -1
+  return at >= 0 ? messages[at] : null
+}
+
 /** How many of the person's messages this session has recorded (monotonic). 0 when unreadable. */
 export function personMessageSeq(): number {
   try {

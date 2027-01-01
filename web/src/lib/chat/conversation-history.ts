@@ -4,6 +4,7 @@ import { codeFinishTranscriptLine, codePersonLine, isCodeFinishMessage } from '@
 import { signedUploadOf } from './fresh-upload-url'
 import { wrapUntrusted } from '@/lib/email/untrusted'
 import { bareToolName as withoutMcpPrefix } from '@/lib/mcp/tool-names'
+import { isTakenBack, withoutTakenBack } from './taken-back'
 
 /**
  * Text renderings of a chat conversation's persisted messages
@@ -164,7 +165,7 @@ async function loadRows(
   const { data, error } = await q.order('created_at', { ascending: false }).limit(args.limit)
   if (error && args.throwOnError) throw new Error(`conversation messages read failed: ${error.message}`)
   // Newest-first fetch → oldest-first for reading.
-  return ((data as Row[] | null) ?? []).reverse()
+  return withoutTakenBack((data as Row[] | null) ?? []).reverse()
 }
 
 /** Keep the NEWEST lines that fit `maxChars` (oldest-first order preserved). */
@@ -279,7 +280,7 @@ export async function renderHomePrimer(
   const seen = new Set<string>()
   const rows = [...(((before.data as Array<Row & { id?: string }> | null) ?? []).reverse()), ...(((after.data as Array<Row & { id?: string }> | null) ?? []).reverse())].filter((r) => {
     const key = r.id ?? (r.ui_message as { id?: string } | null)?.id
-    if (excluded(r, exclude)) return false
+    if (excluded(r, exclude) || isTakenBack(r.ui_message)) return false
     if (!key) return true
     if (seen.has(key)) return false
     seen.add(key)
@@ -336,7 +337,7 @@ export async function renderMessagesSince(
     .order('created_at', { ascending: true })
     .limit(SINCE_MAX_MESSAGES + args.exclude.size + 1)
   if (error) throw new Error(`conversation messages read failed: ${error.message}`)
-  const rows = ((data as Row[] | null) ?? []).filter((r) => !excluded(r, args.exclude))
+  const rows = withoutTakenBack((data as Row[] | null) ?? []).filter((r) => !excluded(r, args.exclude))
   if (rows.length > SINCE_MAX_MESSAGES) return 'too_many'
   const lines = rows
     .map((r) => {
@@ -517,7 +518,7 @@ function assistantTurnsThatReadMail(rows: ReadonlyArray<{ role: unknown; ui_mess
  * "Coding agent report" line, which the preamble lets the extraction read,
  * attributed to it; it counts toward the exchange.
  */
-export function renderClaimSourceTranscript(rows: ReadonlyArray<{ role: unknown; ui_message: unknown }>): {
+export function renderClaimSourceTranscript(stored: ReadonlyArray<{ role: unknown; ui_message: unknown }>): {
   lines: string[]
   userTurns: number
   exchangeLines: number
@@ -525,6 +526,8 @@ export function renderClaimSourceTranscript(rows: ReadonlyArray<{ role: unknown;
   const lines: string[] = []
   let userTurns = 0
   let exchangeLines = 0
+  // What the person took back was never said (./taken-back.ts).
+  const rows = withoutTakenBack(stored)
   const mailTurns = assistantTurnsThatReadMail(rows)
   for (const [i, r] of rows.entries()) {
     // Native Intelligence doesn't learn from mail (migration 341): the assistant's words in

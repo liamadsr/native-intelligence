@@ -84,6 +84,7 @@ import {
 import { cutRiders, type RiderId } from '@/lib/live-agent/riders'
 import { visibleMcpTools } from '@/lib/mcp-client/tool-access'
 import { isGitHubReadOnlyServerUrl } from '@/lib/mcp-client/github-server'
+import { withoutTakenBack } from '@/lib/chat/taken-back'
 
 // ---------------------------------------------------------------------------
 // Web access
@@ -1211,7 +1212,7 @@ async function fetchUserChatTail(sb: SupabaseClient, conversationId: string | nu
     if (!rows?.length) return []
     const lines: string[] = []
     // Oldest-first for readability once we reverse the DESC fetch.
-    for (const row of [...rows].reverse()) {
+    for (const row of withoutTakenBack(rows as Array<{ ui_message: unknown }>).reverse()) {
       const parts = ((row.ui_message as { parts?: Array<{ type: string; text?: string }> })?.parts) ?? []
       const text = parts
         .filter((p) => p.type === 'text' && typeof p.text === 'string')

@@ -16,6 +16,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { withCreatedAt } from './message-time'
+import { isTakenBack } from './taken-back'
 
 /** The page the chat asks for when it opens a conversation or scrolls back. */
 export const HISTORY_PAGE_SIZE = 100
@@ -41,6 +42,19 @@ export function parseHistoryPage(params: URLSearchParams): HistoryPageRequest | 
 export interface HistoryPage {
   messages: unknown[]
   hasMore: boolean
+  /** The ids of the page's messages that were taken back (./taken-back.ts): left out above, and a client holding one drops it. */
+  takenBack: string[]
+}
+
+/** Stored rows as the chat reads them: each message with its row's time (message-time.ts: the day lines), and the ids of those taken back. */
+export function splitTakenBack(rows: ReadonlyArray<{ ui_message: unknown; created_at?: unknown }>): Pick<HistoryPage, 'messages' | 'takenBack'> {
+  return {
+    messages: rows.filter((r) => !isTakenBack(r.ui_message)).map((r) => withCreatedAt(r.ui_message, r.created_at)),
+    takenBack: rows.flatMap((r) => {
+      const id = isTakenBack(r.ui_message) ? (r.ui_message as { id?: unknown }).id : null
+      return typeof id === 'string' ? [id] : []
+    }),
+  }
 }
 
 /**
@@ -63,7 +77,7 @@ export async function readHistoryPage(
       .eq('ui_message_id', args.before)
       .maybeSingle<{ id: string; created_at: string }>()
     if (error) throw new Error(`history cursor read failed: ${error.message}`)
-    if (!data) return { messages: [], hasMore: false }
+    if (!data) return { messages: [], hasMore: false, takenBack: [] }
     cursor = data
   }
   let q = supabase
@@ -82,6 +96,5 @@ export async function readHistoryPage(
   if (error) throw new Error(`history page read failed: ${error.message}`)
   const rows = (data as Array<{ ui_message: unknown; created_at?: unknown }> | null) ?? []
   const hasMore = rows.length > args.limit
-  // Each message carries its row's time (message-time.ts): the chat's day lines.
-  return { messages: rows.slice(0, args.limit).reverse().map((r) => withCreatedAt(r.ui_message, r.created_at)), hasMore }
+  return { ...splitTakenBack(rows.slice(0, args.limit).reverse()), hasMore }
 }

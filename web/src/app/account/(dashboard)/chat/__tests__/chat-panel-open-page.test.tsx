@@ -103,7 +103,10 @@ vi.mock('@/lib/supabase/client', () => ({
       getSession: async () => ({ data: { session: { access_token: 'tok' } } }),
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
     },
-    channel: () => ({ on: () => ({ subscribe: () => ({}) }), subscribe: () => ({}) }),
+    channel: () => {
+      const channel = { on: () => channel, subscribe: () => ({}) }
+      return channel
+    },
     removeChannel: () => {},
   }),
 }))

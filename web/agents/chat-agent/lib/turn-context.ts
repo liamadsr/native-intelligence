@@ -141,8 +141,10 @@ const NEVER_CLEARED = new Set(['away', 'product-facts'])
  * marked cleared: a call that ran stays ran after the spec stops listing it.
  * A guest's note to the owner (`guest-note-<12 hex of its id>`,
  * src/lib/guests/guest-notes.ts) likewise: what they said stays said.
+ * A message the person took back (`taken-back-<12 hex of its id>`,
+ * src/lib/chat/taken-back.ts) too: it stays taken back.
  */
-const NEVER_CLEARED_PREFIXES = ['approval-', 'guest-note-'] as const
+const NEVER_CLEARED_PREFIXES = ['approval-', 'guest-note-', 'taken-back-'] as const
 
 /** Whether a turn without `key` leaves it standing, rather than marking it cleared. */
 function neverCleared(key: string): boolean {

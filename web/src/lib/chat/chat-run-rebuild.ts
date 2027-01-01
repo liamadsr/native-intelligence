@@ -298,6 +298,8 @@ import { WEBSITE_TOOL_NAMES } from '@/lib/website/types'
 import { buildRecentSection } from '@/lib/chat/recent-section'
 import { buildAwaySection } from '@/lib/agent-events/away-section'
 import { buildApprovalOutcomeSections, isApprovalSectionKey } from '@/lib/safety/approval-results'
+import { buildTakenBackSections } from './taken-back-server'
+import { isTakenBackSectionKey } from './taken-back'
 import { buildGuestNoteSections, isGuestNoteSectionKey, READ_GUEST_CONVERSATION_TOOL } from '@/lib/guests/guest-notes'
 import { isHomeConversation } from './home-thread'
 import { readMemberTimeZone, saveMemberTimeZone } from '@/lib/agent-events/member-time-zone'
@@ -813,6 +815,16 @@ export async function rebuildChatSpec(
       console.warn('[chat-spec] guest notes skipped:', err instanceof Error ? err.message : err)
       return []
     })
+  // The messages the person took back in the last day (Undo), one section each:
+  // the session still holds their words. The resolver sends each once, as it
+  // does an outcome. Best-effort, like the outcomes.
+  const takenBackLoad: Promise<ChatPromptSection[]> =
+    splitTurnContext && !isDevice && !checkIn
+      ? buildTakenBackSections(supabase, { conversationId: claims.conversationId, workspaceId: claims.workspaceId, userId: claims.userId }).catch((err) => {
+          console.warn('[chat-spec] messages taken back skipped:', err instanceof Error ? err.message : err)
+          return []
+        })
+      : Promise.resolve([])
   // The person's zone, for the 8:00 local digest (member.time_zone, A6):
   // saved off the turn's path when the browser's checked zone differs from the stored one.
   if (browserZone && !isDevice) {
@@ -1132,8 +1144,9 @@ export async function rebuildChatSpec(
   const website = await websiteLoad
   const approvalSections = await approvalsLoad
   const guestNoteSections = await guestNotesLoad
+  const takenBackSections = await takenBackLoad
   // Each joins in TURN_CONTEXT_KEYS order (withSection); a held call's
-  // outcome sections (GEN-1172) and a guest's notes last.
+  // outcome sections (GEN-1172), a guest's notes and the messages taken back last.
   const turnContext = [
     await logLoad,
     now.section,
@@ -1147,6 +1160,7 @@ export async function rebuildChatSpec(
     channelSection,
     ...approvalSections,
     ...guestNoteSections,
+    ...takenBackSections,
   ].reduce<ChatPromptSection[]>((sections, section) => withSection(sections, section), cardedTurnContext)
   const heldKeys: string[] = [
     ...turnContextHeld,
@@ -1753,7 +1767,7 @@ export async function settleJevTier(rules: ChatTurnRoute, jev: Promise<'fast' | 
  */
 function withSection(sections: ChatPromptSection[], section: ChatPromptSection | null): ChatPromptSection[] {
   if (!section) return sections
-  const rank = (key: string) => (TURN_CONTEXT_KEYS as readonly string[]).indexOf(isApprovalSectionKey(key) ? 'approvals' : isGuestNoteSectionKey(key) ? 'guest-notes' : key)
+  const rank = (key: string) => (TURN_CONTEXT_KEYS as readonly string[]).indexOf(isApprovalSectionKey(key) ? 'approvals' : isGuestNoteSectionKey(key) ? 'guest-notes' : isTakenBackSectionKey(key) ? 'taken-back' : key)
   return [...sections.filter((s) => s.key !== section.key), section].sort((a, b) => rank(a.key) - rank(b.key))
 }
 

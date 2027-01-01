@@ -329,11 +329,23 @@ describe('useLiveConversation — the home thread (scope server-turns, A4 slice 
     ui_message: { id: `teammate-report-${id}`, role: 'assistant', parts: [{ type: 'text', text: 'Quill finished it' }], metadata: { kind: 'teammate_report' } },
   })
 
+  it('takes out a message taken back elsewhere, and nothing else from an UPDATE', async () => {
+    const own = (id: string, role: 'user' | 'assistant') => ({ id, role, parts: [{ type: 'text', text: id }] }) as UIMessage
+    const hk = mount({ conversationId: 'home-1', status: 'ready', messages: [own('u1', 'user'), own('a1', 'assistant'), own('u2', 'user')], scope: 'server-turns', doubleUpdater: true })
+    await flush()
+    act(() => updated[0]?.({ new: { ui_message: { ...own('a1', 'assistant'), parts: [{ type: 'text', text: 'changed' }] } } }))
+    expect((hk.messages()[1].parts[0] as { text: string }).text).toBe('a1')
+    act(() => updated[0]?.({ new: { ui_message: { ...own('u2', 'user'), metadata: { takenBack: '2027-01-01T10:00:00.000Z' } } } }))
+    expect(hk.messages().map((m) => m.id)).toEqual(['u1', 'a1'])
+    // A late copy that is marked already never appears.
+    act(() => inserted[0]?.({ new: { ui_message: { ...own('a2', 'assistant'), metadata: { eve_provisional: true, takenBack: '2027-01-01T10:00:00.000Z' } } } }))
+    expect(hk.messages().map((m) => m.id)).toEqual(['u1', 'a1'])
+  })
+
   it('merges reports and server turns, on INSERT only, leaving the thread’s own turns alone', async () => {
     const own = { id: 'own-1', role: 'assistant', parts: [{ type: 'text', text: 'live' }] } as UIMessage
     const hk = mount({ conversationId: 'home-1', status: 'ready', messages: [own], scope: 'server-turns' })
     await flush()
-    expect(updated).toHaveLength(0)
     expect(opened[0]).toMatch(/^server-turns:home-1:[0-9a-f-]{36}$/)
     act(() => inserted[0]?.({ new: row('own-1', 'stored copy') }))
     act(() => inserted[0]?.({ new: reportRow('run-1-needs_review') }))

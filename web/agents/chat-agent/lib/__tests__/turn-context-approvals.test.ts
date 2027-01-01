@@ -35,6 +35,18 @@ describe('renderTurnContext with a held call’s outcome', () => {
   })
 })
 
+// A message the person took back (src/lib/chat/taken-back.ts): it stays taken back.
+describe('renderTurnContext with a message taken back', () => {
+  const BACK = { key: 'taken-back-e63d52a49042', markdown: 'The person took back an earlier message' }
+
+  it('says it once, and never marks it cleared', () => {
+    const first = renderTurnContext([TIME, BACK, VIEW], new Map())!
+    expect(first).toContain('<section key="taken-back-e63d52a49042" v="')
+    expect(renderTurnContext([TIME, BACK, VIEW], lastSentSections([block(first)]))!).not.toContain('taken-back-')
+    expect(renderTurnContext([TIME], lastSentSections([block(first)]))!).not.toContain('taken-back-')
+  })
+})
+
 // A guest's note to the owner (src/lib/guests/guest-notes.ts): what they said stays said.
 describe('renderTurnContext with a guest’s note', () => {
   const NOTE = { key: 'guest-note-e63d52a49042', markdown: '## A note from Jess (Wife)' }

@@ -183,8 +183,9 @@ describe('ChatPanel — a teammate reports back in the open chat', () => {
     // The topic carries this panel's own suffix, so a second panel never shares it.
     expect(reports[0].name).toMatch(/^server-turns:conv-1:[0-9a-f-]{36}$/)
     // The main chat is the home thread (one chat): it takes the server-written
-    // rows ('server-turns'), only ever inserted, so no UPDATE listener.
-    expect(reports[0].handlers.map((h) => h.event)).toEqual(['INSERT'])
+    // rows ('server-turns') as they are inserted; an UPDATE only takes a message
+    // out (taken back elsewhere, lib/chat/taken-back.ts).
+    expect(reports[0].handlers.map((h) => h.event)).toEqual(['INSERT', 'UPDATE'])
 
     insertInto('server-turns:conv-1', reportRow)
     expect(chatMessages.map((m) => m.id)).toEqual(['u1', 'a1', 'teammate-report-run-1-needs_review'])
