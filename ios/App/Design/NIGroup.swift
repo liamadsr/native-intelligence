@@ -40,6 +40,10 @@ struct NIGroupRow: View {
     var detail: String?
     var value: String?
     var opens = true
+    @Environment(\.dynamicTypeSize) private var type
+
+    /// Large text has no room for both on one line.
+    private var below: Bool { type.isAccessibilitySize && value != nil }
 
     var body: some View {
         HStack(spacing: 13) {
@@ -47,14 +51,15 @@ struct NIGroupRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).ni(.bodyMedium)
                 if let detail { Text(detail).ni(.small).foregroundStyle(NI.quiet) }
+                if below, let value { Text(value).font(.ni(15)).foregroundStyle(NI.quiet) }
             }
             .multilineTextAlignment(.leading)
             .layoutPriority(1)
-            Spacer(minLength: 0)
             HStack(spacing: 6) {
-                if let value { Text(value).font(.ni(15)).foregroundStyle(NI.quiet).lineLimit(1).truncationMode(.middle) }
+                if !below, let value { Text(value).font(.ni(15)).foregroundStyle(NI.quiet).lineLimit(1).truncationMode(.middle) }
                 if opens { NIChevron() }
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .foregroundStyle(NI.foreground)
         .padding(.vertical, 9)

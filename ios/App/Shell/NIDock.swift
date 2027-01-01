@@ -9,6 +9,11 @@ struct NIDock: View {
     @ObservedObject private var recording = iOSRecordingService.shared
     @FocusState private var typing: Bool
 
+    /// A phone with a Home button keeps no space at the bottom.
+    private static var hasHomeIndicator: Bool {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first.map { $0.safeAreaInsets.bottom > 0 } ?? true
+    }
+
     var body: some View {
         VStack(spacing: 10) {
             iOSTeamCallBar()
@@ -29,7 +34,7 @@ struct NIDock: View {
         .onAppear { if ask?.talk == true { call.page = ask?.context } }
         .onChange(of: ask?.context) { _, now in if ask?.talk == true { call.page = now } }
         // The design's bar sits a little into the space iOS keeps for the home indicator.
-        .padding(.bottom, typing ? 8 : -8)
+        .padding(.bottom, typing || !Self.hasHomeIndicator ? 8 : -8)
         .background {
             LinearGradient(stops: [.init(color: NI.background.opacity(0), location: 0),
                                    .init(color: NI.background, location: call.isOn ? 0.25 : 0.14)],

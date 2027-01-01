@@ -50,7 +50,7 @@ struct AgentNowFace: View {
     @ObservedObject private var first = FirstTalk.shared
     @ObservedObject private var drafts = AskDrafts.shared
 
-    var body: some View { iOSAgentOrb(status: face, size: size) }
+    var body: some View { iOSAgentOrb(status: face, size: size, kept: counted) }
 
     private var face: iOSAgentOrb.Status {
         if first.isOn { return chat.isProcessing ? .working : .resting }
