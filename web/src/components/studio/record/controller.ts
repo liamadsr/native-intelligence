@@ -263,7 +263,7 @@ export class RecordingController {
         } else {
           const desktop = opened.recorder as DesktopRecorder; const store = nativeDraftStore(desktop.app as unknown as DraftBridge);
           this.filer = new Filer({ store, api: this.api, native: desktop.app, leases: desktop.leases, sleep, alive: live,
-            uploadTake: (take, whole, onFraction) => { if (whole) for (const file of take.files) { delete file.savedKey; delete file.uploadKey; delete file.pieces; file.whole = true; } return uploadTake(desktop, take, files => { const total = files.reduce((n, f) => n + f.bytes, 0) || 1; onFraction(files.reduce((n, f) => n + f.bytes * f.fraction, 0) / total); }); },
+            uploadTake: (take, whole, onFraction, ask) => { if (whole) for (const file of take.files) { delete file.savedKey; delete file.uploadKey; delete file.pieces; file.whole = true; } return uploadTake(desktop, take, files => { const total = files.reduce((n, f) => n + f.bytes, 0) || 1; onFraction(files.reduce((n, f) => n + f.bytes * f.fraction, 0) / total); }, ask); },
             sendUnfinished: () => desktop.sendUnfinished(),
             onState: (projectId, next) => { if (live()) this.set(s => { const copy = { ...s.filing }; if (next) copy[projectId] = next; else delete copy[projectId]; return { filing: copy }; }); },
             onFiled: (projectId) => { if (!live()) return; this.markFiled(projectId); if (!this.says.size) postRecordingNotice({ id: `filed:${projectId}`, text: 'Recording saved', tone: 'ok', videoId: projectId }); },
@@ -331,6 +331,8 @@ export class RecordingController {
   private markFiled(projectId: string) { this.set(s => ({ filed: s.filed.includes(projectId) ? s.filed : [...s.filed, projectId] })); }
   /** Try filing a take again (after it failed): this run's take is sent again whole; another is brought back from the Studio. */
   refile = async (projectId: string) => { await this.filer?.refile(projectId); };
+  /** A new video's recording has a file that was not saved: what to do about it. */
+  chooseFiling = (projectId: string, choice: SavingChoice) => this.filer?.choose(projectId, choice);
   /** The editor has carried on from the Studio's copies of a filed take. */
   adopted = (projectId: string) => this.set(s => ({ filed: s.filed.filter(item => item !== projectId) }));
   /** The editor has left a filed take's video: its files on this computer go once the Studio holds every byte of them. */

@@ -20,6 +20,7 @@ import type { ManualRecording, RecordingSession, RecordingStart } from './useMan
 import { plainStep } from './record-steps';
 import { studioRecorder } from '@/lib/tauri-bridge';
 import { Bar } from './ExportLocal';
+import { shortNames, unsavedLine } from './Unsaved';
 import type { PrompterHandoff } from '@/lib/studio/prompter/channel';
 import { recordingController } from '../record/controller';
 import { linesOf, type ScriptLine } from '@/lib/studio/prompter/follow';
@@ -152,15 +153,6 @@ type Upload = { role?: string; label?: string; device?: string; fraction?: numbe
 function fileWords(item: Upload, several: boolean): string {
   if (several && item.role?.startsWith('camera')) return [item.role === 'camera' ? 'Camera A' : item.label, item.device].filter(Boolean).join(', ');
   return FILE_WORDS[item.role ?? ''] ?? item.label ?? item.role ?? 'File';
-}
-
-const shortName = (item: Upload) => item.role?.startsWith('camera-') ? item.label ?? 'Camera' : item.role === 'camera' ? 'Camera A' : item.role === 'microphone' ? 'your voice' : 'the sound';
-const shortNames = (items: ReadonlyArray<Upload>) => items.map(shortName).join(' and ');
-/** What happens to files that were not saved: kept on a Mac, only in the open tab of a browser. */
-function unsavedLine(items: ReadonlyArray<Upload>, mac: boolean): string {
-  const names = shortNames(items), one = items.length === 1, it = one ? 'it' : 'them', start = `${names.charAt(0).toUpperCase()}${names.slice(1)} ${one ? 'is' : 'are'} still`;
-  return mac ? `${start} on this Mac, so nothing is lost. The video can be put together without ${it}, and you can add ${it} later.`
-    : `${start} in this tab. The video can be put together without ${it}, but ${one ? 'it' : 'they'} can’t be added later.`;
 }
 
 /** The window. `close` is the window's; the rest is the recorder's. */

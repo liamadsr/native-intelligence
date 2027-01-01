@@ -9,7 +9,7 @@
 // first one's place, and Try again on either sends that take. Its record lives beside the take (provisional.ts
 // DraftStore), so a reload, a restart or another window finds it; one page holds a take at a time (PageLeases).
 import { STUDIO_API } from '../studio-env'
-import { recordingRequest } from './finish'
+import { recordingRequest, type SavingChoice, type UploadProgress } from './finish'
 import { withWords, type DraftStore, type FilingState, type ProvisionalRecord } from './provisional'
 import { serverRole } from './live'
 import { trackLabel } from './media'
@@ -216,7 +216,7 @@ export type FilerDeps = {
   native: FilingNative
   leases: PageLeases
   /** Upload every file of a take (whole: never from what went up while it recorded); answers the keys by role. */
-  uploadTake: (take: FinishedTake, whole: boolean, onFraction: (fraction: number) => void) => Promise<Partial<Record<TakeRole, string>>>
+  uploadTake: (take: FinishedTake, whole: boolean, onFraction: (fraction: number) => void, ask: (failed: UploadProgress[]) => Promise<SavingChoice>) => Promise<Partial<Record<TakeRole, string>>>
   /** Send what reached no page (sendUnfinishedTakes, with this page's holds): before a take is brought back. */
   sendUnfinished: () => Promise<number>
   sleep: (ms: number) => Promise<void>
@@ -267,6 +267,7 @@ export class Filer {
   /** This run's takes, by video id: Try again sends the take itself. */
   private takes = new Map<string, { take: FinishedTake; title: string }>()
   private running = new Set<string>()
+  private asking = new Map<string, (choice: SavingChoice) => void>()
   private words = new Map<string, TakeWord[]>()
   private sendingWords = new Set<string>()
   /** Takes whose words this page stopped sending (their recording missing here): not waited for again by this page. */
@@ -282,6 +283,14 @@ export class Filer {
     const text = `This recording is kept on this computer, but it could not be filed: ${why.replace(/\.$/, '')}.`
     this.deps.onState(projectId, { projectId, fraction: 0, step: 'Not filed', failed: text })
     await this.records.update(projectId, (r) => ({ ...r, state: 'failed', failed: text })).catch(() => undefined)
+  }
+
+  /** What to do about the files that were not saved: send one again, or make the video without them (they go in later). */
+  choose(projectId: string, choice: SavingChoice): void {
+    const answer = this.asking.get(projectId)
+    this.asking.delete(projectId)
+    if (answer) this.deps.onState(projectId, { projectId, fraction: 0.85, step: 'Uploading the recording' })
+    answer?.(choice)
   }
 
   /** A take opened at Stop: kept for Try again, held by this page, and filed. */
@@ -306,7 +315,10 @@ export class Filer {
     const { take, title } = kept
     try {
       this.deps.onState(projectId, { projectId, fraction: 0, step: 'Uploading the recording' })
-      const keys = await this.deps.uploadTake(take, whole, (fraction) => this.deps.onState(projectId, { projectId, fraction: 0.85 * fraction, step: 'Uploading the recording' }))
+      const keys = await this.deps.uploadTake(take, whole, (fraction) => this.deps.onState(projectId, { projectId, fraction: 0.85 * fraction, step: 'Uploading the recording' }), (unsaved) => new Promise<SavingChoice>((resolve) => {
+        this.asking.set(projectId, resolve)
+        this.deps.onState(projectId, { projectId, fraction: 0.85, step: 'Part of the recording isn’t saved yet', unsaved })
+      }))
       const late = take.transcript?.words.length ? null : this.words.get(take.sessionId)
       const body = { ...recordingRequest(take, keys, { kind: 'new' }, title), projectId, ...(late?.length ? { transcript: wordsBody(late) } : {}) }
       const first = await this.deps.api.post<RecordingAnswer>(`${STUDIO_API}/recordings?wait=1`, body)

@@ -209,6 +209,7 @@
 .ni-studio .sx-props .st-select{height:32px;border-radius:10px;font-size:13px}
 .ni-studio .sx-notice{display:flex;align-items:center;gap:10px;width:100%;max-width:668px;margin:0 auto 8px;padding:8px 8px 8px 14px;border-radius:14px;background:var(--sx-fill);font-size:13px;line-height:19px;color:var(--sx-ink)}
 .ni-studio .sx-notice>.sx-main{min-width:0}
+.ni-studio .sx-notice.is-wrap{flex-wrap:wrap}.ni-studio .sx-notice.is-wrap>.sx-main{flex:1 1 300px}
 /* The tab row's right end, in the app's own row. */
 .sx-tabs-end{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none}
 @container studio (max-width:560px){.ni-studio .edit-body.is-overview>.edit-main{padding:6px 14px 24px}.ni-studio .sx-start{grid-template-columns:1fr}.ni-studio .sx-pair{grid-template-columns:1fr}.ni-studio .sx-li{flex-wrap:wrap}.ni-studio .sx-notice{flex-wrap:wrap}}

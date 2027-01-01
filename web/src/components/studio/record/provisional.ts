@@ -21,6 +21,7 @@
 import { EditorAssetSchema, EditorProjectSchema, TranscriptSchema, type EditorAsset, type EditorProject, type EditorTranscript } from '@/lib/studio/engine/contracts'
 import { buildTakeProject, voiceAsset, wordsOnVoiceClock, type TakeMedia } from '@/lib/studio/engine/take-project'
 import { EXTRA_CAMERA_ROLES, isExtraCamera, slotOfRole } from '@/lib/studio/take-cameras'
+import type { UploadProgress } from './finish'
 import { TAKE_ROLES, type FinishedTake, type TakeFile, type TakeRole, type TakeWord } from './types'
 
 /** What the app knows of a stopped take's files: their hashes and sizes, and the microphone's waveform. */
@@ -478,4 +479,5 @@ export const OWED_CHANGED = 'The video has changed since these edits were made, 
 export const OWED_UNKNOWN = 'The video is made, but your last edits may not have reached it, and this computer did not keep a copy of them beside the recording. Open the video to check them.'
 
 /** How far the filing is, for the editor's notices: 0 to 1, and a sentence. */
-export type FilingState = { projectId: string; fraction: number; step: string; failed?: string }
+/** `unsaved`: files that were not saved, waiting to hear what to do about them (Filer.choose). */
+export type FilingState = { projectId: string; fraction: number; step: string; failed?: string; unsaved?: UploadProgress[] }
