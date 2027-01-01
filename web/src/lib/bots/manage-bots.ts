@@ -206,12 +206,12 @@ function ruleFor(bot: ManagedBot, caller: BotCaller, reaches: boolean) {
 /**
  * Why the caller may not rename the agent, or null when they may. A built-in
  * teammate is never renamed here: the Assistant is the person's own agent,
- * whose name is in Settings → Preferences, and the area faces aren't drawn.
+ * whose name is in Settings → Name and model, and the area faces aren't drawn.
  */
 export async function renameRefusal(service: SupabaseClient, bot: ManagedBot, caller: BotCaller): Promise<string | null> {
   if (bot.is_system) {
     return bot.system_key === 'assistant'
-      ? 'That is the person’s own agent: its name is in Settings → Preferences.'
+      ? 'That is the person’s own agent: its name is in Settings → Name and model.'
       : `${plainName(bot.name)} is built in, so it isn't renamed here.`
   }
   const rule = ruleFor(bot, caller, await callerReaches(service, bot, caller))

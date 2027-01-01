@@ -338,7 +338,7 @@ export function autonomyLines(autonomy: ReadonlyArray<{ at: string; title: strin
   const sorted = [...autonomy].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
   const shown = sorted.slice(0, DIGEST_MAX_AUTONOMY_LINES).map((a) => `- ${fmt(a.at)} ${a.title}`.replace(/^- {2}/, '- '))
   if (sorted.length > shown.length) shown.push(`- …and ${sorted.length - shown.length} more`)
-  return ['Done on its own (kinds of work you handed over; Settings › Autonomy takes any back):', ...shown]
+  return ['Done on its own (kinds of work you handed over; Settings › What your agent can do takes any back):', ...shown]
 }
 
 /** The most doc-update lines the digest names (then "…and N more"). */

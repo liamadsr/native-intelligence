@@ -224,7 +224,7 @@ export interface ChatSystemContext {
    */
   voiceMode?: boolean
   /**
-   * The name the user gave their assistant on this device (Settings → Preferences;
+   * The name the user gave their assistant on this device (Settings → Name and model;
    * Interactive mode's wake word), sent only once they saved one. The main
    * chat goes by it (`## Who you are`); teammate chats ignore it.
    * Client-supplied: checked again (sanitizeAssistantName) before use.

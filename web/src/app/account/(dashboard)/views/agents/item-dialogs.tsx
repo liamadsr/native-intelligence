@@ -249,7 +249,7 @@ export function buildSubmitBody(form: EditorForm, isEditMode: boolean): Record<s
  *
  * Chat-native tools (start_helper, the relay to the bots) are not listed,
  * like ask_user: no skill run can call one, and whether chat may start
- * helpers is the workspace's Settings → Autonomy choice. They still follow their category's
+ * helpers is the workspace's Settings → What your agent can do choice. They still follow their category's
  * switch; picking single tools in an off category leaves them disabled.
  * Nor are a bot's attended-only tools (settle_card, revise_email_draft,
  * undo_extraction_pass): no skill run holds one, and a bot's chat gets one by

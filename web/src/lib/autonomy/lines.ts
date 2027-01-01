@@ -1,5 +1,5 @@
 /**
- * The words of Settings › Autonomy's "What the agent has earned" rows
+ * The words of Settings › What your agent can do's "What the agent has earned" rows
  * (docs/plans/earned-autonomy.md §6). Pure, so the list says what the rules
  * say and the tests read the same sentences.
  */

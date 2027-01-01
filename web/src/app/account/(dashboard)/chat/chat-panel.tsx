@@ -466,7 +466,7 @@ export interface SystemContext {
    *  conversation, and the reply is read aloud (src/lib/voice/voice-mode-prompt.ts).
    *  On those turns only. */
   voiceMode?: boolean
-  /** The name the user gave their assistant on this device (Settings → Preferences). */
+  /** The name the user gave their assistant on this device (Settings → Name and model). */
   assistantName?: string
   /** A call is going on: its capture (one-chat Slice 3). The main agent hears
    *  one line about it ("On a call now: …"), never the live meeting's context:

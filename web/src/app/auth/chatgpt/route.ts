@@ -21,7 +21,7 @@ import { createClient } from '@/lib/supabase/server'
  *   /auth/chatgpt?desktop=1&bind=<hex> the desktop's sign-in sheet; finishes
  *                                      on a dial8desktop:// deep link
  *   /auth/chatgpt?connect=1            connect the signed-in person's ChatGPT
- *                                      plan (Settings › Model providers);
+ *                                      plan (Settings › Models);
  *                                      signs no one in, back to that page
  */
 export async function GET(request: NextRequest) {

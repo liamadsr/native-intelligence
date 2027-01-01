@@ -101,6 +101,6 @@ describe('DictateAnywhereSection', () => {
       toggle()?.click()
     })
     expect(state.setEnabled).toHaveBeenCalledWith(true)
-    expect(container.textContent).toContain('tap the right ⌥ key')
+    expect(container.textContent).toContain('Tap the right ⌥ key')
   })
 })

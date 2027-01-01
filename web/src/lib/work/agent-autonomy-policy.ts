@@ -20,7 +20,7 @@
  * Read at runtime by the auto-attempt gate (Sequence step 3,
  * src/lib/work/auto-attempt.ts, under the AGENT_AUTO_ATTEMPT_ENABLED env kill
  * switch); `delegate_work` (step 13), the kill switch doors (agent-paused.ts)
- * and Settings → Autonomy are its other consumers. The kill switch's cancel
+ * and Settings → What your agent can do are its other consumers. The kill switch's cancel
  * fan-out (`workspace/autonomy.off`, src/lib/agent-run/cancel-workspace-runs.ts)
  * is what the settings write emits when `mode` flips to 'off'.
  */

@@ -101,7 +101,7 @@ async function errorOf(res: Response, fallback: string): Promise<string> {
 }
 
 export function PhoneSection({ compact = false, name: nameProp }: { compact?: boolean; name?: string }) {
-  // The agent's name (Settings → Preferences, or the agent panel's): "Text Joseph", "Hey Joseph!".
+  // The agent's name (Settings → Name and model, or the agent panel's): "Text Joseph", "Hey Joseph!".
   const savedName = useAssistantName().name
   const name = nameProp ?? savedName
   const [state, setState] = useState<PhoneState | null>(null)

@@ -58,7 +58,7 @@ describe('Run now: the kill switch', () => {
     expect(res.status).toBe(409)
     const body = await res.json()
     expect(body.code).toBe('AGENT_PAUSED')
-    expect(body.error).toMatch(/switched off.*Settings → Autonomy/)
+    expect(body.error).toMatch(/switched off.*Settings → What your agent can do/)
     expect(h.runFlow).not.toHaveBeenCalled()
   })
 })

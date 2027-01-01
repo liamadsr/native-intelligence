@@ -11,9 +11,10 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { copyTextToClipboard } from '@/lib/clipboard'
-import { Check, Copy, Cpu, Plus, X, AlertTriangle } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { SettingsGroup, SettingsPage, SettingsRow } from '../settings-parts'
 
 interface DeviceToken {
   id: string
@@ -93,137 +94,101 @@ export function DevicesSettingsView() {
   }
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-8 py-8">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm dark:bg-zinc-800">
-            <Cpu className="h-5 w-5 text-emerald-500" />
-          </div>
-          <div>
-            <h1 className="text-lg font-semibold">Devices</h1>
-            <p className="text-sm text-muted-foreground">
-              Generate access tokens for hardware devices that connect to your Native Intelligence workspace.
-            </p>
-          </div>
+    <SettingsPage
+      title="Devices"
+      line="Buttons, displays and other hardware that connect to this workspace with their own token."
+    >
+      <SettingsGroup
+        title="Add a device"
+        line="Name it, then paste the token into its configuration. The token can do everything you can in this workspace, so treat it like a password."
+      >
+        <div className="flex items-center gap-2.5 py-4">
+          <Input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleCreate()
+            }}
+            aria-label="Device name"
+            placeholder="e.g. XIAO on my desk"
+            maxLength={100}
+            disabled={creating}
+          />
+          <Button className="rounded-full" onClick={handleCreate} disabled={creating || !name.trim()}>
+            {creating ? 'Making…' : 'Make a token'}
+          </Button>
         </div>
+      </SettingsGroup>
+      {error && <p role="alert" className="st-foot !text-destructive">{error}</p>}
 
-        <div className="mt-8 space-y-8">
-          {/* Create */}
-          <section>
-            <h2 className="text-base font-semibold">Add a device</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Name a device, then paste the generated token into its configuration. The token has
-              the same access as your account in this workspace, so treat it like a password.
-            </p>
+      {/* One-time reveal of the freshly-minted token */}
+      {newToken && (
+        <div className="st-note is-warn !mt-5">
+          <p className="font-medium">Copy the token for “{newToken.name}” now</p>
+          <p className="text-[14px] leading-5">
+            It won’t be shown again. If you lose it, turn the device off and make a new one.
+          </p>
+          <div className="mt-3 flex items-center gap-2">
+            <pre className="min-w-0 flex-1 overflow-x-auto rounded-xl bg-background px-3 py-2 font-mono text-[13px]">
+              {newToken.token}
+            </pre>
+            <Button variant="secondary" size="sm" className="rounded-full" onClick={copyToken}>
+              {copied ? (
+                <>
+                  <Check className="mr-1 h-3.5 w-3.5" /> Copied
+                </>
+              ) : (
+                <>
+                  <Copy className="mr-1 h-3.5 w-3.5" /> Copy
+                </>
+              )}
+            </Button>
+          </div>
+          <Button variant="ghost" size="sm" className="-ml-3 mt-2 rounded-full" onClick={() => setNewToken(null)}>
+            I’ve saved it
+          </Button>
+        </div>
+      )}
 
-            <div className="mt-4 flex items-center gap-2">
-              <Input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleCreate()
-                }}
-                placeholder="e.g. XIAO on my desk"
-                maxLength={100}
-                disabled={creating}
-              />
-              <Button onClick={handleCreate} disabled={creating || !name.trim()}>
-                <Plus className="mr-1 h-4 w-4" />
-                {creating ? 'Generating…' : 'Generate token'}
+      <SettingsGroup title="Your devices">
+        {loading ? (
+          <SettingsRow label={<span className="font-normal">Loading…</span>} />
+        ) : tokens.length === 0 ? (
+          <SettingsRow label={<span className="font-normal">No devices yet.</span>} hint="Make a token above to connect one." />
+        ) : (
+          tokens.map((t) => (
+            <SettingsRow
+              key={t.id}
+              icon={
+                <span
+                  aria-hidden
+                  className={`inline-block h-2 w-2 shrink-0 rounded-full ${t.is_expired ? 'bg-red-400' : 'bg-emerald-400'}`}
+                />
+              }
+              label={t.name}
+              hint={
+                <>
+                  <span className="font-mono text-[13px]">{t.token_prefix}…</span>,{' '}
+                  {t.last_used_at ? `used ${formatRelative(t.last_used_at)}` : 'never used'}
+                  {t.is_expired && '. Expired.'}
+                </>
+              }
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => handleRevoke(t.id)}
+                disabled={revoking === t.id}
+                title="Turn off this device"
+                aria-label={`Turn off ${t.name}`}
+              >
+                Turn off
               </Button>
-            </div>
-            {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
-
-            {/* One-time reveal of the freshly-minted token */}
-            {newToken && (
-              <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4">
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium">
-                      Copy your token for “{newToken.name}” now
-                    </p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      This is the only time it will be shown. If you lose it, revoke it and
-                      generate a new one.
-                    </p>
-                    <div className="mt-3 flex items-center gap-2">
-                      <pre className="min-w-0 flex-1 overflow-x-auto rounded-md border bg-background p-2 text-xs font-mono">
-                        {newToken.token}
-                      </pre>
-                      <Button variant="outline" size="sm" onClick={copyToken}>
-                        {copied ? (
-                          <>
-                            <Check className="mr-1 h-3 w-3" /> Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="mr-1 h-3 w-3" /> Copy
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                    <button
-                      onClick={() => setNewToken(null)}
-                      className="mt-3 text-xs text-muted-foreground hover:text-foreground"
-                    >
-                      Done — I’ve saved it
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* List */}
-          <section>
-            <h3 className="text-sm font-medium">Your devices</h3>
-            {loading ? (
-              <p className="mt-2 text-sm text-muted-foreground">Loading…</p>
-            ) : tokens.length === 0 ? (
-              <p className="mt-2 text-sm text-muted-foreground">
-                No devices yet. Generate a token above to connect one.
-              </p>
-            ) : (
-              <div className="mt-2 space-y-1">
-                {tokens.map((t) => (
-                  <div
-                    key={t.id}
-                    className="group flex items-center gap-3 rounded-md border px-3 py-2"
-                  >
-                    <span
-                      className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-                        t.is_expired ? 'bg-red-400' : 'bg-emerald-400'
-                      }`}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm">{t.name}</p>
-                      <p className="truncate text-xs text-muted-foreground font-mono">
-                        {t.token_prefix}…
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {t.last_used_at
-                        ? `Used ${formatRelative(t.last_used_at)}`
-                        : 'Never used'}
-                    </span>
-                    <button
-                      onClick={() => handleRevoke(t.id)}
-                      disabled={revoking === t.id}
-                      className="shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
-                      title="Revoke this device"
-                      aria-label={`Revoke ${t.name}`}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
-      </div>
-    </div>
+            </SettingsRow>
+          ))
+        )}
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 

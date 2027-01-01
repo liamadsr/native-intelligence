@@ -1,13 +1,13 @@
 'use client'
 
 /**
- * Settings › Email & CRM › Mail: the person's lanes, when an unanswered email
+ * Settings › Email and CRM › Mail: the person's lanes, when an unanswered email
  * comes back, and what leaves the inbox by itself. Theirs in every workspace.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
+import { SettingsGroup, SettingsRow } from '@/app/account/settings/settings-parts'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
@@ -38,18 +38,6 @@ export function laneLine(lane: Pick<LaneLine, 'id' | 'rule'>, teamDomain: string
   if (lane.id === 'customers') return 'Anyone at a company in Contacts'
   if (lane.id === 'team') return teamDomain ? `Anyone at ${teamDomain}` : 'Everyone in your workspace'
   return lane.rule ?? ''
-}
-
-function Row({ title, line, children }: { title: string; line: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-      <div className="min-w-0">
-        <p className="text-sm font-medium">{title}</p>
-        <p className="text-sm text-muted-foreground">{line}</p>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
-    </div>
-  )
 }
 
 /** A new lane, or a change to one. Null `lane`: new. */
@@ -111,7 +99,7 @@ function LaneForm({ lane, onClose, onSaved }: { lane: LaneLine | null; onClose: 
   const from = who.length ? `, from ${who.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who.at(-1)}` : who[0]}` : ''
   return (
     <form
-      className="space-y-3 py-3"
+      className="st-line space-y-3 py-4 first:!border-t-0"
       data-lane-form=""
       onSubmit={(e) => {
         e.preventDefault()
@@ -193,80 +181,61 @@ export function MailSettings() {
     void load()
   }
 
-  if (failed && !data) return <p className="text-sm text-muted-foreground">Your mail settings didn’t load. Open the page again.</p>
+  if (failed && !data) return <p role="alert" className="st-note is-warn first:!mt-0">Your mail settings didn’t load. Open the page again.</p>
   if (!data) return null
   const shown = data.lanes.filter((l) => l.id !== 'other')
   return (
     <>
-      <div>
-        <h2 className="text-xl font-semibold">Mail</h2>
-        <p className="text-sm text-muted-foreground">Your lanes, and what happens to email you don’t need to see.</p>
-      </div>
-      <Card data-mail-settings="">
-        <CardHeader>
-          <CardTitle className="text-base">Lanes</CardTitle>
-        </CardHeader>
-        <CardContent className="divide-y divide-border">
+      <div data-mail-settings="" className="[&>.st-sec]:!mt-0">
+        <SettingsGroup title="Lanes" line="How new mail is sorted.">
           {shown.map((lane) =>
             editing === lane.id ? (
               <LaneForm key={lane.id} lane={lane} onClose={() => setEditing(null)} onSaved={saved} />
             ) : (
-              <Row key={lane.id} title={lane.name} line={laneLine(lane, data.team_domain)}>
+              <SettingsRow key={lane.id} label={lane.name} hint={laneLine(lane, data.team_domain)}>
                 {lane.id === 'needs' ? (
-                  <span className="text-sm text-muted-foreground">Always first</span>
+                  <span className="st-hint !mt-0">Always first</span>
                 ) : (
-                  <Button size="sm" variant="ghost" aria-label={`Change ${lane.name}`} onClick={() => setEditing(lane.id)}>
+                  <Button size="sm" variant="secondary" aria-label={`Change ${lane.name}`} onClick={() => setEditing(lane.id)}>
                     Change
                   </Button>
                 )}
-              </Row>
+              </SettingsRow>
             ),
           )}
           {editing === 'new' ? (
             <LaneForm lane={null} onClose={() => setEditing(null)} onSaved={saved} />
           ) : (
-            <div className="pt-3">
-              <Button size="sm" variant="secondary" onClick={() => setEditing('new')}>
+            <div className="st-line py-3.5">
+              <Button size="sm" variant="secondary" className="rounded-full" onClick={() => setEditing('new')}>
                 <Plus aria-hidden className="mr-1.5 h-4 w-4" />
                 Add a lane
               </Button>
             </div>
           )}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Following up</CardTitle>
-        </CardHeader>
-        <CardContent className="divide-y divide-border">
-          <Row title="Bring an email back if nobody answers" line="Only when you asked something. The follow-up is written for you">
-            <Select value={String(data.settings.followup_days ?? 0)} onValueChange={(v) => void change({ followup_days: Number(v) || null })}>
-              <SelectTrigger className="w-auto gap-2" aria-label="Bring an email back if nobody answers">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {[...new Set([1, 2, 3, 5, 7, data.settings.followup_days ?? 3])].sort((a, b) => a - b).map((n) => (
-                  <SelectItem key={n} value={String(n)}>{n === 7 ? 'After a week' : n === 1 ? 'After a day' : `After ${n} days`}</SelectItem>
-                ))}
-                <SelectItem value="0">Never</SelectItem>
-              </SelectContent>
-            </Select>
-          </Row>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Clearing the inbox</CardTitle>
-        </CardHeader>
-        <CardContent className="divide-y divide-border">
-          <Row title="Archive receipts and updates" line="You can undo it from Needs you">
-            <Switch aria-label="Archive receipts and updates" checked={data.settings.tidy} onCheckedChange={(v) => void change({ tidy: v })} />
-          </Row>
-          <Row title="Move junk to Spam" line="Junk stays there for 30 days, with the reason next to it">
-            <Switch aria-label="Move junk to Spam" checked={data.settings.junk} onCheckedChange={(v) => void change({ junk: v })} />
-          </Row>
-        </CardContent>
-      </Card>
+        </SettingsGroup>
+      </div>
+      <SettingsGroup title="Mail">
+        <SettingsRow label="Bring an email back if nobody answers" hint="Only when you asked something. The follow-up is written for you.">
+          <Select value={String(data.settings.followup_days ?? 0)} onValueChange={(v) => void change({ followup_days: Number(v) || null })}>
+            <SelectTrigger className="w-auto gap-2" aria-label="Bring an email back if nobody answers">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[...new Set([1, 2, 3, 5, 7, data.settings.followup_days ?? 3])].sort((a, b) => a - b).map((n) => (
+                <SelectItem key={n} value={String(n)}>{n === 7 ? 'After a week' : n === 1 ? 'After a day' : `After ${n} days`}</SelectItem>
+              ))}
+              <SelectItem value="0">Never</SelectItem>
+            </SelectContent>
+          </Select>
+        </SettingsRow>
+        <SettingsRow label="Archive receipts and updates" hint="You can undo it from Needs you.">
+          <Switch aria-label="Archive receipts and updates" checked={data.settings.tidy} onCheckedChange={(v) => void change({ tidy: v })} />
+        </SettingsRow>
+        <SettingsRow label="Move junk to Spam" hint="It stays there for 30 days, with the reason next to it.">
+          <Switch aria-label="Move junk to Spam" checked={data.settings.junk} onCheckedChange={(v) => void change({ junk: v })} />
+        </SettingsRow>
+      </SettingsGroup>
     </>
   )
 }

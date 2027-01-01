@@ -11,8 +11,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
 import { tauriBridge, type ReadSelectionHotkeyRefusal, type ReadSelectionStatus } from '@/lib/tauri-bridge'
+import { SettingsRow } from '../settings-parts'
 
 /** One short line for a refused recording; null when there's nothing to say. */
 function refusalMessage(rejection: unknown): string | null {
@@ -87,67 +87,63 @@ export function ShortcutField({
   const defaultId = status.hotkeys[0]?.id
   const isDefault = status.hotkey === defaultId
 
+  const problem = refusal ?? status.hotkeyError
+
   return (
-    <div className="space-y-1">
-      <div className="flex min-h-9 items-center justify-between gap-4">
-        <Label className="text-sm font-medium">Shortcut</Label>
-        {recording ? (
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-48 items-center rounded-lg border border-blue-500 bg-muted/60 px-3 text-sm ring-1 ring-blue-500/40">
-              Press shortcut
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="h-9 rounded-lg text-muted-foreground"
-              onClick={() => void tauriBridge.readSelectionCancelRecord()}
-            >
-              Cancel
-            </Button>
+    <SettingsRow label="Shortcut" hint={problem ? <span role="alert" className="text-destructive">{problem}</span> : undefined}>
+      {recording ? (
+        <>
+          <div className="flex h-9 w-48 items-center rounded-full bg-muted/60 px-4 text-sm ring-2 ring-[color:var(--st-focus)]">
+            Press shortcut
           </div>
-        ) : (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="text-muted-foreground"
+            onClick={() => void tauriBridge.readSelectionCancelRecord()}
+          >
+            Cancel
+          </Button>
+        </>
+      ) : (
+        <>
           <div className="flex items-center gap-1">
-            <div className="mr-2 flex items-center gap-1">
-              {keyChips(status.hotkeyLabel).map((key, i) => (
-                <kbd
-                  key={i}
-                  className="flex h-8 min-w-8 items-center justify-center rounded-full bg-muted px-3 font-sans text-sm text-foreground/80"
-                >
-                  {key}
-                </kbd>
-              ))}
-            </div>
+            {keyChips(status.hotkeyLabel).map((key, i) => (
+              <kbd
+                key={i}
+                className="flex h-8 min-w-8 items-center justify-center rounded-full bg-muted px-3 font-sans text-sm text-foreground/80"
+              >
+                {key}
+              </kbd>
+            ))}
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-[34px] w-[34px] text-muted-foreground"
+            aria-label="Change shortcut"
+            disabled={busy}
+            onClick={record}
+          >
+            <Pencil className="h-4 w-4" />
+          </Button>
+          {!isDefault && defaultId && (
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 text-muted-foreground"
-              aria-label="Change shortcut"
+              className="h-[34px] w-[34px] text-muted-foreground"
+              aria-label="Reset shortcut"
               disabled={busy}
-              onClick={record}
+              onClick={() => {
+                setRefusal(null)
+                void run(() => tauriBridge.readSelectionSetHotkey(defaultId))
+              }}
             >
-              <Pencil className="h-4 w-4" />
+              <Trash2 className="h-4 w-4" />
             </Button>
-            {!isDefault && defaultId && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 text-muted-foreground"
-                aria-label="Reset shortcut"
-                disabled={busy}
-                onClick={() => {
-                  setRefusal(null)
-                  void run(() => tauriBridge.readSelectionSetHotkey(defaultId))
-                }}
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-      {(refusal || status.hotkeyError) && (
-        <p className="text-right text-[11px] text-red-700 dark:text-red-400">{refusal ?? status.hotkeyError}</p>
+          )}
+        </>
       )}
-    </div>
+    </SettingsRow>
   )
 }

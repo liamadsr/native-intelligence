@@ -1,6 +1,6 @@
 /**
  * The person's own decisions on a kind (docs/plans/earned-autonomy.md §3 and
- * §6), from their click in Settings › Autonomy, never from a model:
+ * §6), from their click in Settings › What your agent can do, never from a model:
  *
  *   hand_over     ask → tell. Only while EARNED_AUTONOMY=graduate, only on a
  *                 kind the SERVER finds eligible now (the record re-read, the

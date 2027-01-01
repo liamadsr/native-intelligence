@@ -90,7 +90,7 @@ describe('rename_bot', () => {
 
   it('never renames the person’s own agent, and says where its name lives', async () => {
     const r = await run('rename_bot', { bot_id: 'tm-assistant', name: 'Jarvis' })
-    expect(r).toMatchObject({ success: false, code: 'NOT_ALLOWED', error: expect.stringMatching(/Settings → Preferences/) })
+    expect(r).toMatchObject({ success: false, code: 'NOT_ALLOWED', error: expect.stringMatching(/Settings → Name and model/) })
   })
 
   it('answers an unknown id with where the ids are', async () => {

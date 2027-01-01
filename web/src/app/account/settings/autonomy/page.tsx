@@ -1,7 +1,7 @@
 import { AutonomySettingsView } from './autonomy-settings-view'
 
 export const metadata = {
-  title: 'Autonomy – Settings',
+  title: 'What your agent can do – Settings',
 }
 
 export default function AutonomySettingsPage() {

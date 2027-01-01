@@ -39,7 +39,7 @@ import { NextResponse, type NextRequest } from 'next/server'
  * (replace_ai_member_skills, migration 305: whole, at most five, under a lock
  * on the bot), on the service client, after the caller's own write of the row
  * has passed RLS. The limits columns aren't written here at all: they are
- * Settings → Autonomy's, owners' and admins' only (the database holds that
+ * Settings → What your agent can do's, owners' and admins' only (the database holds that
  * too).
  *
  * The editor may not be able to read everything the teammate has: another
