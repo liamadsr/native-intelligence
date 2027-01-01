@@ -9,6 +9,10 @@ enum SettingsRoute: Hashable {
     case talking
     case notifications
     case connected
+    /// Adding an MCP server by its address.
+    case newServer
+    /// One MCP server and what it may do.
+    case server(id: String, name: String)
     /// What this app may use on the phone, and its version.
     case phone
     /// Starting a talk with the Action button.
@@ -27,6 +31,8 @@ struct SettingsPages: View {
         case .notifications: NotificationsPage()
         case .me: MePage()
         case .connected: ConnectedPage()
+        case .newServer: NewServerPage()
+        case .server(let id, let name): ServerPage(id: id, name: name)
         case .phone: PhoneSettingsPage()
         case .side: SideButtonPage()
         case .speech: iOSSTTSettingsView()

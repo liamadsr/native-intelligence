@@ -7,8 +7,12 @@ struct Connection: Identifiable, Equatable {
     let name: String
     let detail: String
     var state: State
-    /// Set where the server lets a person turn it on and off: a connected app.
-    var switchID: String?
+    /// "google", "slack": the service it is an account of.
+    var provider: String?
+    /// Whether signing in again can happen in this app: mail and calendars of Google and Microsoft.
+    var signsInHere = false
+    /// Set for an MCP server, which has a page of its own and can be turned off.
+    var server: ConnectorServer?
 }
 
 /// Something the person let the agent do by itself.
@@ -48,10 +52,6 @@ enum SettingsAPI {
         /// The spaces it is used in.
         let workspaceIds: [String]?
     }
-    private struct Servers: Decodable {
-        let servers: [Server]?
-        struct Server: Decodable { let id: String; let displayName: String?; let serverUrl: String?; let isEnabled: Bool?; let reauthRequiredAt: String? }
-    }
     private struct Slack: Decodable {
         let installations: [Team]?
         struct Team: Decodable { let teamId: String?; let teamName: String?; let tokenStored: Bool? }
@@ -86,7 +86,7 @@ enum SettingsAPI {
     /// Mail and calendar accounts must load; the others say so when they couldn't be checked.
     static func connections() async throws -> [Connection] {
         async let accounts: Accounts = AppAPI.call("GET", "/api/oauth/status")
-        async let servers = ask("/api/account/mcp-servers", Servers.self)
+        async let servers = ask(ConnectorsAPI.path, ConnectorsAPI.Servers.self)
         async let slack = ask("/api/account/integrations/slack", Slack.self)
         async let payments = ask("/api/account/payments", Payments.self)
         async let site = ask("/api/account/website/keep", Site.self)
@@ -99,27 +99,24 @@ enum SettingsAPI {
         for key in byLogin.keys.sorted() {
             guard let same = byLogin[key], let first = same.first else { continue }
             let what = SettingsRules.reach(same.compactMap(\.capability))
+            let expired = same.filter { $0.reauthRequiredAt != nil }
             found.append(Connection(id: key, name: SettingsRules.provider(first.provider ?? "Account"),
                                     detail: [what, first.accountEmail ?? ""].filter { !$0.isEmpty }.joined(separator: ", "),
-                                    state: same.contains { $0.reauthRequiredAt != nil } ? .signInAgain : same.contains { $0.isEnabled != false } ? .on : .off))
+                                    state: !expired.isEmpty ? .signInAgain : same.contains { $0.isEnabled != false } ? .on : .off, provider: first.provider,
+                                    signsInHere: ConnectAccount.Kind(rawValue: first.provider ?? "") != nil && expired.allSatisfy { ["email", "calendar"].contains($0.capability) }))
         }
         if stripe?.connected == true {
             found.append(Connection(id: "stripe", name: "Stripe", detail: stripe?.chargesEnabled == false ? "Not ready to take payments yet" : "Invoices and payments", state: .on))
         }
-        for team in teams?.installations ?? [] { found.append(Connection(id: "slack\(team.teamId ?? "")", name: "Slack", detail: team.teamName ?? "", state: team.tokenStored == false ? .signInAgain : .on)) }
+        for team in teams?.installations ?? [] { found.append(Connection(id: "slack\(team.teamId ?? "")", name: "Slack", detail: team.teamName ?? "", state: team.tokenStored == false ? .signInAgain : .on, provider: "slack")) }
         if let host = website?.site?.host { found.append(Connection(id: "site", name: "Your website", detail: host, state: .on)) }
         for app in apps?.servers ?? [] {
-            found.append(Connection(id: "app\(app.id)", name: app.displayName ?? "An app", detail: app.serverUrl.flatMap { URL(string: $0)?.host() } ?? "",
-                                    state: app.reauthRequiredAt != nil ? .signInAgain : app.isEnabled == false ? .off : .on, switchID: app.id))
+            found.append(Connection(id: "app\(app.id)", name: app.name, detail: app.about, state: app.needsSignIn ? .signInAgain : app.isOn ? .on : .off, server: app))
         }
         for (name, asked) in [("Stripe", askedStripe), ("Slack", askedTeams), ("Your website", askedSite), ("Added apps", askedApps)] where !asked {
             found.append(Connection(id: "unknown \(name)", name: name, detail: "Couldn’t be checked", state: .unknown))
         }
         return found
-    }
-
-    static func turn(_ app: String, on: Bool) async throws {
-        let _: AppAPI.Done = try await AppAPI.call("PATCH", "/api/account/mcp-servers/\(AppAPI.segment(app))", body: ["is_enabled": on])
     }
 
     /// Where everything but mail and calendars is connected.

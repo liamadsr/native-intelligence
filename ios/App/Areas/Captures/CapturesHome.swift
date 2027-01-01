@@ -49,11 +49,14 @@ struct CapturesHome: View {
 struct FindField: View {
     let prompt: String
     @Binding var words: String
+    /// Said by VoiceOver, where the prompt alone doesn't say what is searched.
+    var label: String?
 
     var body: some View {
         HStack(spacing: 10) {
             NIIcon("search", size: 18).foregroundStyle(NI.quiet)
-            TextField(prompt, text: $words).font(.ni(16)).autocorrectionDisabled().submitLabel(.search)
+            TextField("", text: $words, prompt: Text(prompt).foregroundStyle(NI.quiet)).font(.ni(16)).autocorrectionDisabled().submitLabel(.search)
+                .accessibilityLabel(label ?? prompt)
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 48)

@@ -17,11 +17,11 @@ struct NIGroup<Content: View>: View {
             if let title {
                 Text(title).font(.ni(14, .semibold)).foregroundStyle(NI.quiet).padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
             }
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 Group(subviews: content) { rows in
                     ForEach(rows) { row in
                         if row.id != rows.first?.id { NI.line.frame(height: 1).padding(.leading, inset) }
-                        row
+                        row.frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                     }
                 }
             }
