@@ -174,10 +174,10 @@ struct AgentThreadPage: View {
     }
 
     private var ask: NIAsk {
-        var ask = NIAsk(placeholder: "Give it a job", talk: false, plus: false)
+        var ask = NIAsk(placeholder: "Give it a job", talk: false, plus: false, reply: chat.replying, chat: chat)
         ask.submit = { words in
             guard let seat else { Toasts.shared.show("One moment, still loading."); return false }
-            do { try await AgentThreads.open(seat).say(words); return true } catch { Toasts.shared.show(AppAPI.words(error)); return false }
+            do { try await AgentThreads.open(seat).say(words, reply: chat.replying); return true } catch { Toasts.shared.show(AppAPI.words(error)); return false }
         }
         return ask
     }

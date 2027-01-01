@@ -108,10 +108,43 @@ extension iOSEveChatViewModel {
         if page == "PhChatAsk" { lines = [(.user, [.text("Put the spring flowers on the website")])] }
         if ["PhBrowSmall", "PhBrowAway"].contains(page) { lines = [(.user, [.text("What does Hollis Farm charge for 400 stems?")]), (.assistant, [.text("I’m on their website now. You can watch.")])] }
         if page.hasPrefix("PhCard") { lines = PreviewServer.cardLines(page) }
+        if page.hasPrefix("PhAct") {
+            lines = [(.user, [.text("What did we sell on Saturday?")]), (.assistant, [.text("$1,140 at Elm Street and $690 at Harbor Road. The tulips went first.")]),
+                     (.assistant, [.text("Peonies cost $4.10 a stem this week, up 60 cents. Should I ask Hollis Farm for a price?")])]
+            if ["PhActSent", "PhActMine", "PhActJump", "PhActFail"].contains(page) { lines.append((.user, [.text("How many tulips do we have left?")])) }
+            if page == "PhActJump" { lines.append((.assistant, [.text("Two buckets at Elm Street, about 140 stems. Harbor Road is out.")])) }
+        }
         setPreview(lines)
         setPreview(state: page)
+        if page.hasPrefix("PhAct") {
+            if page == "PhActOff" { Signal.shared.setPreview(online: false) }
+            setPreview(acts: page)
+            if page == "PhActBack" {
+                AskDrafts.shared.returned = .init(words: "How many tulips do we have left?", chat: ObjectIdentifier(self))
+                Toasts.shared.show("Taken back. \(agentName) stopped.")
+            }
+            if page == "PhActFail" { Toasts.shared.show("Your reaction didn’t save. Try again in a moment.") }
+        }
         if page == "PhAfter", let last = messages.last {
             AgentCall.shared.setPreview(past: PastTalk(id: UUID(), conversation: nil, after: last.id, startedAt: .now.addingTimeInterval(-240), endedAt: .now, done: ["Quote sent to Nora"]))
+        }
+    }
+}
+
+extension ChatHold {
+    /// The sheets of the held message, and the ring a quote leads to.
+    func showPreview(_ chat: iOSEveChatViewModel) async {
+        guard PreviewServer.on, let page = PreviewServer.value("-previewPage"), page.hasPrefix("PhAct") else { return }
+        try? await Task.sleep(for: .milliseconds(900))
+        let answers = chat.messages.filter { $0.role == .assistant }
+        guard let sales = answers.first, let bubble = chat.drawn(sales).first?.first else { return }
+        switch page {
+        case "PhActHold": held = Held(message: sales, bubble: bubble)
+        case "PhActPart": held = Held(message: sales, bubble: bubble, step: .part)
+        case "PhActWrong": held = Held(message: answers[1], bubble: chat.drawn(answers[1]).first?.first, step: .wrong)
+        case "PhActMine": if let mine = chat.messages.last(where: { $0.role == .user }) { held = Held(message: mine, bubble: nil) }
+        case "PhActJump": if let reply = chat.quotes.values.first { jump(to: reply, in: chat) }
+        default: break
         }
     }
 }

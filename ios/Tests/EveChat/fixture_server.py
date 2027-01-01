@@ -1,6 +1,7 @@
 """Deterministic local Eve contract server. Never connects to a real service."""
 import json
 import threading
+import time
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -38,7 +39,9 @@ class Handler(BaseHTTPRequestHandler):
                                'historyPrimer':'Earlier discussion'})
         if path.endswith('/eve-persist'): return self.reply({'written':True})
         if path == '/eve/chat-agent/v1/session': return self.reply({'sessionId':'fixture-session'},202)
-        if path.endswith('/cancel'): return self.reply({'ok':True},202)
+        if path.endswith('/cancel'):
+            state['cancelled'] = True
+            return self.reply({'ok':True},202)
         if path.endswith('/stream'):
             state['streams'] += 1
             query = parse_qs(urlparse(self.path).query)
@@ -57,6 +60,16 @@ class Handler(BaseHTTPRequestHandler):
                 current_turn = 'turn_'+str(turn)
                 event('turn.started', {})
                 event('message.received', {'kind':'user', 'message':'Hi'})
+                if scenario == 'takeback':
+                    # The agent has the message and is still thinking when the person takes it back.
+                    if state['streams'] > 1:
+                        for _ in range(100):
+                            if state.get('cancelled'): break
+                            time.sleep(0.05)
+                        event('actions.requested', {'actions':[{'callId':'tool-1','toolName':'get_deal','input':{}}]})
+                        event('turn.cancelled', {})
+                        event('session.waiting', {})
+                    continue
                 event('message.appended', {'messageDelta':'Hello '})
                 event('message.appended', {'messageDelta':'world'})
                 event('message.completed', {'message':'Hello world'})

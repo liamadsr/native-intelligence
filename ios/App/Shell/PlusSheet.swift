@@ -146,6 +146,16 @@ final class ChatTray: ObservableObject {
 
     func forget() { items = [] }
 
+    /// A message was taken back: what went with it waits again.
+    func putBack(_ files: [ChatFile]) {
+        for file in files where !items.contains(where: { $0.file == file }) {
+            let item = Item(name: file.name, file: file)
+            items.append(item)
+            guard file.mime.hasPrefix("image/"), let url = URL(string: file.url) else { continue }
+            Task { if let (data, _) = try? await URLSession.shared.data(from: url), let image = UIImage(data: data) { change(item.id) { $0.image = image } } }
+        }
+    }
+
     func add(meeting id: UUID, title: String) {
         guard !items.contains(where: { $0.meeting == id }) else { return }
         items.append(Item(name: title, meeting: id))

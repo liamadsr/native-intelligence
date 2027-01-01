@@ -10,6 +10,12 @@ The iOS conversation UI uses `iOSEveChatViewModel` and `EveChatSession`. Existin
 4. Read the NDJSON stream by event index, filter by accepted delivery ID, and project text, reasoning, tools, and input requests. Versions 21–26 are supported (`EveTurnProjection.supportedStreamVersions`); newer versions require an explicit client update. In v26 a question inside a turn pauses it with `turn.waiting` instead of ending it: the client stops reading there only while a question is pending (`turn.waiting` also fires while a turn waits on its own tasks), and the answer resumes the same turn. A tool that runs as a task answers with a receipt, and its result arrives in `task.settled`.
 5. Save accepted user input promptly, then save the completed reply through `/api/account/chat/eve-persist`. Stable UI message IDs let the backend deduplicate these writes.
 
+### Replies, reactions and Undo
+
+- A reply goes as `systemContext.replyTo` and, for the history Eve keeps, as one line after the words (`MessageReply.note`). Only the person’s own words are saved, with `metadata.replyTo`.
+- Reactions are saved through `/api/account/chat/reactions` and go with the next message as `systemContext.reactions`. One that answers the agent’s question becomes a turn of its own after 2.5 seconds, saved with `metadata.kind: "reaction"` and never drawn.
+- Undo stops the turn (`EveChatSession.discard()`, which saves nothing of the answer) and then marks the message through `/api/account/chat/take-back`. A message with `metadata.takenBack` is never drawn.
+
 Stream reconnects retry reads only. An ambiguous send acknowledgment is reconciled against the durable stream before allowing another send. Stop targets the observed turn ID. Approvals use the exact server option/request IDs; `ask_user` text is also carried in `clientContext`, as required by Eve's tool-approval protocol.
 
 Each session is bound to its original account. Workspace/sign-out changes reset native conversation state. Restoring an existing conversation reads a bounded durable snapshot before attaching to live events, so unanswered requests survive relaunch.

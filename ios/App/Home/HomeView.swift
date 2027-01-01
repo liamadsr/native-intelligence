@@ -10,7 +10,7 @@ struct HomeView: View {
     @ObservedObject private var first = FirstTalk.shared
 
     var body: some View {
-        NIPageFrame(leading: first.isOn && call.isOn ? .none : .menu, ask: NIAsk(placeholder: chat.justChanged && !call.isOn ? "What else should change?" : "Message"), tabs: !first.isOn) {
+        NIPageFrame(leading: first.isOn && call.isOn ? .none : .menu, ask: NIAsk(placeholder: chat.justChanged && !call.isOn ? "What else should change?" : "Message", reply: chat.replying, chat: chat), tabs: !first.isOn) {
             if first.isOn, call.isOn {
                 EmptyView()
             } else if let since = call.startedAt {
@@ -73,6 +73,7 @@ struct Conversation: View {
     @StateObject private var empty = EmptySpaceCheck()
     @ObservedObject private var space = WorkspaceService.shared
     @ObservedObject private var first = FirstTalk.shared
+    @StateObject private var hold = ChatHold()
 
     private var split: Int {
         guard today else { return 0 }
@@ -121,6 +122,25 @@ struct Conversation: View {
                 guard let last = chat.messages.last, (chat.pieces[last.id] ?? []).contains(where: { if case .card(.drafts) = $0 { true } else { false } }) else { return }
                 withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) }
             }
+            .onChange(of: hold.going) { _, spot in
+                guard let spot else { return }
+                hold.going = nil
+                withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(spot, anchor: .center) }
+            }
+            // The message being answered stays in sight, over the keyboard.
+            .task(id: chat.replying) {
+                guard let reply = chat.replying, let spot = ChatHold.spot(of: reply, in: chat) else { return }
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(spot, anchor: .bottom) } }
+            }
+            // Under the last message: the line that says what an emoji is taken for.
+            .onChange(of: chat.answering) { _, spot in if spot != nil { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } } }
+            .sheet(item: $hold.held) { ChatHoldSheet(held: $0, chat: chat) }
+            .task { await TakeBackServer.shared.look() }
+            .onDisappear { ReadAloud.shared.stop() }
+            #if DEBUG
+            .task { await hold.showPreview(chat) }
+            #endif
             .task(id: call.isOn) {
                 guard call.isOn else { return }
                 // The bar under it has grown by now.
@@ -133,7 +153,7 @@ struct Conversation: View {
     @ViewBuilder
     private func lines(_ messages: [AgentMessage]) -> some View {
         ForEach(messages) { message in
-            MessageView(message: message, pieces: chat.pieces[message.id] ?? [], photos: chat.photos[message.id] ?? [], asked: message.role == .assistant ? asked(before: message) : nil)
+            MessageView(message: message, asked: message.role == .assistant ? asked(before: message) : nil, chat: chat, hold: hold)
             ForEach(talks(after: message)) { TalkFold(talk: $0) }
         }
     }
@@ -148,10 +168,19 @@ struct Conversation: View {
         today ? call.past.filter { $0.after == message.id } : []
     }
 
+    private var waits: String {
+        switch (outbox.hasReactions, outbox.mine.contains { $0.reply != nil }) {
+        case (true, true): "Your reaction and your reply go out when you’re back."
+        case (true, false): "Your reaction goes out when you’re back."
+        case (false, true): "Your reply goes out when you’re back."
+        case (false, false): "You can still record, and read what’s here. The rest goes out when you’re back."
+        }
+    }
+
     /// Everything under the last message: the reply being written, a question, the person's words as they say them.
     @ViewBuilder private var tail: some View {
         if !chat.streamingPieces.isEmpty || !(chat.streamingContent ?? "").isEmpty {
-            PiecesView(pieces: chat.streamingPieces.isEmpty ? [.text(chat.streamingContent ?? "")] : chat.streamingPieces, streaming: true)
+            PiecesView(pieces: chat.streamingPieces.isEmpty ? [.text(chat.streamingContent ?? "")] : chat.streamingPieces)
         } else if chat.isProcessing {
             HStack(spacing: 8) {
                 if !call.isOn { iOSAgentOrb(status: .working, size: 20) }
@@ -177,17 +206,11 @@ struct Conversation: View {
             .padding(.top, 4)
         }
         if today, !signal.online {
-            NIFold(icon: "cloud-off", title: "No signal", detail: "You can still record, and read what’s here. The rest goes out when you’re back.")
+            NIFold(icon: "cloud-off", title: "No signal", detail: waits)
                 .padding(.top, 4)
         }
         if today {
-            ForEach(outbox.mine) { question in
-                VStack(alignment: .trailing, spacing: 4) {
-                    HStack { Spacer(minLength: 40); MyWords(text: question.words) }.opacity(0.7)
-                    Text("Waiting to send").ni(.caption).foregroundStyle(NI.quiet)
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
+            ForEach(outbox.mine) { WaitingMessage(waiting: $0) }
         }
         if today, first.isOn { FirstTalkTail(chat: chat) }
         if call.isOn {
@@ -479,9 +502,9 @@ struct EarlierChatPage: View {
     var body: some View {
         NIPageFrame(leading: .back, ask: NIAsk(placeholder: !chat.inputRequests.isEmpty ? "Or say it your way" : chat.justChanged ? "What else should change?" : "Message",
                                                 context: (id ?? chat.currentSessionId).map { "The person has the earlier chat “\(title)” (conversation \($0.uuidString.lowercased())) open." }, submit: { words in
-            do { try await chat.say(words, about: ChatTray.shared.context(nil), files: ChatTray.shared.ready); return true }
+            do { try await chat.say(words, about: ChatTray.shared.context(nil), files: ChatTray.shared.ready, reply: chat.replying); return true }
             catch { Toasts.shared.show(AppAPI.words(error)); return false }
-        }, takesFiles: true)) { NIBarTitle(title) } trailing: { EmptyView() } content: {
+        }, takesFiles: true, reply: chat.replying, chat: chat)) { NIBarTitle(title) } trailing: { EmptyView() } content: {
             if id == nil, chat.messages.isEmpty {
                 VStack(spacing: 20) {
                     iOSAgentOrb(status: .resting, size: 56).accessibilityHidden(true)

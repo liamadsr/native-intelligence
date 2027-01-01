@@ -84,6 +84,7 @@ struct NIAskBox: View {
                 Text(problem).ni(.caption).foregroundStyle(NI.quiet).padding(.horizontal, 16)
             }
             VStack(alignment: .leading, spacing: 0) {
+            if let reply = ask.reply { ReplyingRow(reply: reply, name: ask.chat?.agentName ?? "") { ask.chat?.replying = nil } }
             if !files.isEmpty { TrayRow(items: files).padding(.top, 10).padding(.horizontal, 8) }
             if dictation.isListening { heard } else {
             HStack(alignment: .bottom, spacing: 0) {
@@ -110,6 +111,7 @@ struct NIAskBox: View {
             .padding(.trailing, 6)
             .frame(minHeight: 54)
             .niRaised(RoundedRectangle(cornerRadius: 27, style: .continuous))
+            .animation(.easeOut(duration: 0.2), value: ask.reply)
             .overlay { if typing.wrappedValue { RoundedRectangle(cornerRadius: 28, style: .continuous).inset(by: -1).stroke(NI.agent, lineWidth: 2) } }
         }
         .onAppear {
@@ -123,6 +125,14 @@ struct NIAskBox: View {
             guard let offered else { return }
             text = offered
             drafts.offered = nil
+            typing.wrappedValue = true
+        }
+        .onChange(of: ask.reply) { _, now in if now != nil { typing.wrappedValue = true } }
+        .onChange(of: drafts.returned) { _, back in
+            guard let back, let chat = ask.chat, back.chat == ObjectIdentifier(chat) else { return }
+            drafts.returned = nil
+            // What was typed meanwhile stays, after it.
+            text = words.isEmpty ? back.words : back.words + "\n" + text
             typing.wrappedValue = true
         }
         .sheet(isPresented: $showingPlus) { PlusSheet() }
@@ -221,12 +231,36 @@ struct NIAskBox: View {
         Task {
             let took: Bool
             if let submit = ask.submit { took = await submit(words) }
-            else { took = await AskAnywhere.shared.send(words, context: inCall ? ask.context : tray.context(ask.context), files: going) }
+            else { took = await AskAnywhere.shared.send(words, context: inCall ? ask.context : tray.context(ask.context), files: going, reply: ask.reply) }
             // During a call the call takes the files itself, with the words.
             // What was typed meanwhile stays.
             if took { if text == sent { text = "" }; if ask.submit == nil || ask.takesFiles { tray.sent(going) } }
             sending = false
         }
+    }
+}
+
+/// The message being answered, on the box.
+private struct ReplyingRow: View {
+    let reply: MessageReply
+    let name: String
+    let off: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            NIIcon("reply", size: 18).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Replying to \(name)").ni(.caption)
+                Text(reply.selected == true ? "“\(reply.quote)”" : reply.quote).ni(.sub).foregroundStyle(NI.foreground).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            Button(action: off) { NIIcon("x", size: 19).foregroundStyle(NI.foreground).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                .buttonStyle(.niPress).padding(.top, -8).padding(.bottom, -6)
+                .accessibilityLabel("Don’t reply to it")
+        }
+        .foregroundStyle(NI.quiet)
+        .padding(.top, 12).padding(.leading, 12)
     }
 }
 
@@ -305,6 +339,9 @@ struct RecordingBar: View {
 final class AskDrafts: ObservableObject {
     static let shared = AskDrafts()
     @Published var offered: String?
+    /// Words taken back from a conversation, for that conversation's own box.
+    struct Returned: Equatable { let words: String; let chat: ObjectIdentifier }
+    @Published var returned: Returned?
     /// While words are dictated into the box, the agent on Home listens.
     @Published var dictating = false
     private init() {}

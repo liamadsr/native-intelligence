@@ -230,6 +230,7 @@ class iOSRecordingService: ObservableObject {
     // MARK: - Recording Lifecycle
 
     func startRecording() throws {
+        ReadAloud.shared.stop(handingOver: true)
         guard state == .idle else { return }
 
         // On-device transcription is the ONLY path. Without an installed model

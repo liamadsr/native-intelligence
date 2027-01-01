@@ -35,6 +35,10 @@ a new feature there before building it: the links and the rule are in "One desig
 - `Scripts/test-connectors.sh` runs the rules of connected apps (`Core/Models/Connectors/`: what a server's
   tool may do, worked out as `web/src/lib/mcp-client` does it, and the list of apps to add).
 - `Scripts/test-chats.sh` runs the days and the search of the Chats page (`App/Home/ChatRules.swift`).
+- `Scripts/test-chat-acts.sh` runs the rules of reacting, replying and Undo in the agent chat (`Core/Models/ChatActs/`).
+  A reaction is saved by the place of its bubble as the WEBSITE counts them: `ReplySplit.swift` is its
+  `split-long-reply.ts` in Swift, compared with it over `Tests/ChatActs/bubbles.json`. When that file changes, change both
+  and run `node Tests/ChatActs/make-bubbles.mjs`.
 - `Scripts/test-browser.sh` runs the rules of the agent's browser on the phone (`Core/Models/Browser/`: which
   address its picture may come from, when the small window comes and goes, the keys it is sent).
 - `Scripts/test-widget.sh` runs the rules of the Home Screen and Lock Screen widgets (`Shared/Widget/WidgetDay.swift`:
@@ -53,6 +57,8 @@ a new feature there before building it: the links and the rule are in "One desig
   Made for you, is still in the code: `chosen` in `App/Shell/NIBar.swift` picks.
 - A card in the chat: `Core/Models/AgentCall/ChatCard.swift` decides which ones an answer brings, `App/Home/RecordReader.swift`
   reads one record into a `CardFace`, `App/Home/RecordCards.swift` draws it. A fact the server doesn't have is left out.
+- A held, swiped or quoted message: `App/Home/ChatBubbles.swift` draws it, `App/Services/ChatActs.swift` saves it. Undo is only
+  offered once the server answers for `/api/account/chat/take-back`; an older one has no such route.
 - Screens read and write through `AppAPI` (the website's own routes). "Send it" said out loud sends only
   what `SendByVoice` allows; everything else waits for a press.
 

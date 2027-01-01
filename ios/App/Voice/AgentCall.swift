@@ -61,6 +61,7 @@ final class AgentCall: ObservableObject {
             Toasts.shared.show("You’re on a call. End it to talk with your agent.")
             return
         }
+        ReadAloud.shared.stop(handingOver: true)
         page = about
         told = nil
         let mine = UUID()
@@ -232,7 +233,7 @@ final class AgentCall: ObservableObject {
         for _ in 0..<100 where ChatTray.shared.uploading { try? await Task.sleep(for: .milliseconds(100)) }
         let files = ChatTray.shared.ready
         do {
-            try await chat.say(words, spoken: spoken, about: context, files: files)
+            try await chat.say(words, spoken: spoken, about: context, files: files, reply: AppRouter.shared.homeShowing ? chat.replying : nil)
             ChatTray.shared.sent(files)
             if let problem = chat.lastError, !chat.isProcessing, isOn { speak([problem]) }
             return true
@@ -370,7 +371,7 @@ struct AgentCallBar: View {
             HStack(alignment: .bottom, spacing: 8) {
                 NIAskBox(ask: NIAsk(placeholder: ask.placeholder, context: ask.context, talk: false, plus: ask.plus, submit: { words in
                     await call.typed(words, about: ask.context)
-                }), typing: typing, inCall: true)
+                }, reply: ask.reply, chat: ask.chat), typing: typing, inCall: true)
                 NIRoundButton(icon: call.muted ? "mic-off" : "mic", label: call.muted ? "Unmute" : "Mute", size: 54,
                               fill: call.muted ? NI.foreground : nil, ink: call.muted ? NI.background : NI.foreground) { call.toggleMute() }
                 NIRoundButton(icon: "x", label: "End the call", size: 54) { call.stop() }

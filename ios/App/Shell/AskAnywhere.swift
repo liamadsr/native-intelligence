@@ -16,17 +16,18 @@ final class AskAnywhere: ObservableObject {
     private init() {}
 
     /// Whether the words are on their way; false leaves them in the box.
-    func send(_ words: String, context: String?, files: [ChatFile] = []) async -> Bool {
+    func send(_ words: String, context: String?, files: [ChatFile] = [], reply: MessageReply? = nil) async -> Bool {
         guard Signal.shared.online else {
             // It goes when the signal is back; a file can't wait, so it stays in the box.
             guard files.isEmpty else { Toasts.shared.show("No signal. The file goes when you’re back."); return false }
-            Outbox.shared.hold(words, context: context)
+            Outbox.shared.hold(words, context: context, reply: reply)
+            if reply != nil { ChatSessionStore.shared.general.replying = nil }
             if !AppRouter.shared.homeShowing { Toasts.shared.show("No signal. It goes when you’re back.") }
             return true
         }
         let away = !AppRouter.shared.homeShowing && !AgentCall.shared.isOn
         do {
-            try await ChatSessionStore.shared.general.say(words, about: context, files: files)
+            try await ChatSessionStore.shared.general.say(words, about: context, files: files, reply: reply)
             if away { answer = Question(words: words, context: context) }
             return true
         } catch {

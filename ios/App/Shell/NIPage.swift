@@ -14,6 +14,10 @@ struct NIAsk {
     var submit: (@MainActor (String) async -> Bool)?
     /// Whether `submit` also takes the photos, files and meetings on the box.
     var takesFiles = false
+    /// The message the next words answer, on the box until it is taken off.
+    var reply: MessageReply?
+    /// The conversation the box belongs to, where words taken back from it return.
+    var chat: iOSEveChatViewModel?
 }
 
 /// The top bar: something round at its start, a title or the agent's face, round buttons at its end.

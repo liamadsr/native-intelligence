@@ -19,20 +19,23 @@ struct NICardFrame<Content: View>: View {
 /// The person's words.
 struct MyWords: View {
     let text: String
+    @Environment(\.bubbleLit) private var lit
 
     var body: some View {
         Text(text).ni(.body)
             .foregroundStyle(NI.foreground)
-            .textSelection(.enabled)
             .padding(.horizontal, 16)
             .padding(.vertical, 11)
             .background(NI.ownWords, in: NIBubbleShape(mine: true))
+            .overlay { if lit { NIBubbleShape(mine: true).stroke(NI.agent, lineWidth: 2) } }
+            .animation(.easeOut(duration: 0.2), value: lit)
             .accessibilityLabel("You: \(text)")
     }
 }
 
 /// The agent's words, in their grey bubble.
 struct AgentWords<Content: View>: View {
+    @Environment(\.bubbleLit) private var lit
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -41,6 +44,8 @@ struct AgentWords<Content: View>: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 11)
             .background(NI.muted, in: NIBubbleShape(mine: false))
+            .overlay { if lit { NIBubbleShape(mine: false).stroke(NI.agent, lineWidth: 2) } }
+            .animation(.easeOut(duration: 0.2), value: lit)
             .padding(.trailing, 36)
     }
 }
@@ -71,57 +76,38 @@ struct ReplyWords: View {
             .markdownBlockStyle(\.heading2) { heading($0) }
             .markdownBlockStyle(\.heading3) { heading($0) }
             .todoMarks()
-            .textSelection(.enabled)
+            .modifier(PickWords(on: lead))
     }
+}
+
+/// On a page of its own the words can be picked out. In the conversation a press and hold opens the message's sheet.
+private struct PickWords: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View { if on { content.textSelection(.enabled) } else { content } }
 }
 
 struct MessageView: View {
     let message: AgentMessage
-    let pieces: [ChatPiece]
-    var photos: [URL] = []
     var asked: String?
+    let chat: iOSEveChatViewModel
+    let hold: ChatHold
 
     var body: some View {
-        if message.role == .user {
-            VStack(alignment: .trailing, spacing: 8) {
-                ForEach(photos, id: \.self) { url in
-                    AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { NI.muted.frame(width: 226, height: 150) }
-                        .frame(maxWidth: 226, maxHeight: 300)
-                        .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
-                        .padding(5)
-                        .background(NI.ownWords, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                        .accessibilityLabel("Your photo")
-                }
-                if photos.isEmpty || message.content != ChatFile.wordless(photos.count) { HStack { Spacer(minLength: 40); MyWords(text: message.content) } }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        } else {
-            PiecesView(pieces: pieces.isEmpty ? [.text(message.content)] : pieces, asked: asked, at: message.timestamp)
-                .contextMenu {
-                    if !message.content.isEmpty {
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = ChatReplyText.strippingComments(message.content) }
-                    }
-                }
-        }
+        if message.role == .user { MyMessage(message: message, chat: chat, hold: hold) }
+        else { AnswerView(message: message, asked: asked, chat: chat, hold: hold) }
     }
 }
 
-/// A reply, in the order it came: words, then a card, then more words.
+/// A reply while it is being written, in the order it comes: words, then a card, then more words.
 struct PiecesView: View {
     let pieces: [ChatPiece]
-    var streaming = false
-    var asked: String?
-    var at = Date()
 
     var body: some View {
         ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
             switch piece {
             case .text(let text):
-                let shown = ChatReplyText.strippingComments(text, streaming: streaming && index == pieces.count - 1).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !streaming, let long = LongAnswer(shown, asked: asked) {
-                    if let opening = long.opening { AgentWords { ReplyWords(text: opening) } }
-                    LongAnswerCard(answer: long, at: at)
-                } else if !shown.isEmpty { AgentWords { ReplyWords(text: shown) } }
+                let shown = ChatReplyText.strippingComments(text, streaming: index == pieces.count - 1).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !shown.isEmpty { AgentWords { ReplyWords(text: shown) } }
             case .card(let card):
                 ChatCardView(card: card, words: pieces.said).padding(.vertical, 4)
             }
@@ -130,13 +116,17 @@ struct PiecesView: View {
 }
 
 /// The start of a long answer. A press opens all of it.
-private struct LongAnswerCard: View {
+struct LongAnswerCard: View {
     let answer: LongAnswer
     let at: Date
+    let held: () -> Void
+    @Environment(\.bubbleLit) private var lit
+
+    private func open() { AppRouter.shared.open(.answer(answer, at: at)) }
 
     var body: some View {
-        Button { AppRouter.shared.open(.answer(answer, at: at)) } label: {
-            ReplyWords(text: answer.rest)
+        // Not a button: letting go after holding it would open it too.
+        ReplyWords(text: answer.rest)
                 .allowsHitTesting(false)
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -151,13 +141,16 @@ private struct LongAnswerCard: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                 .niRaised(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        }
-        .buttonStyle(.niPress)
+                .overlay { if lit { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(NI.agent, lineWidth: 2) } }
+                .contentShape(Rectangle())
+                .onTapGesture(perform: open)
+                .onLongPressGesture(minimumDuration: 0.35, perform: held)
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(answer.title). A long answer.")
         .accessibilityHint("Opens all of it")
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, open)
     }
 }
 
