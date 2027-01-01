@@ -276,6 +276,15 @@
 .ni-studio .sx-side .sx-seg button{padding:0 9px}
 .ni-studio .sx-side .sx-switch>span:first-child{width:auto}
 
+/* What a clip or a scene can show, as pictures (SourcePictures.tsx). */
+.ni-studio .sx-angles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 8px}
+.ni-studio .sx-angle{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0;border:0;background:none;text-align:left;font-size:12.5px;line-height:18px;font-weight:400;color:var(--sx-ink);white-space:normal}
+.ni-studio .sx-angle .sx-pic{width:100%;border-radius:10px;background-color:var(--sx-fill2)}
+.ni-studio .sx-angle :is(canvas,img){position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ni-studio .sx-angle canvas:not([data-drawn]){visibility:hidden}
+.ni-studio .sx-angle[aria-pressed=true]{font-weight:500}
+.ni-studio .sx-angle[aria-pressed=true] .sx-pic{box-shadow:0 0 0 2px var(--sx-page),0 0 0 4px var(--sx-pick)}
+
 /* The dialogs. */
 .ni-studio .sx-props{flex:1;min-height:0;height:auto}
 .ni-studio .sx-ta{width:100%;border-radius:10px;border:1px solid var(--sx-line);background:var(--sx-page);padding:8px 10px;font-size:13px;line-height:19px;color:var(--sx-ink);resize:vertical;min-height:58px}

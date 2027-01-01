@@ -73,3 +73,9 @@ export function showPicture(project: EditorProject, clips: readonly string[] | '
   const set = setShotForClips(project, ids, patch)
   return clips === 'all' ? coverGaps(mergeShotClips(set)) : coverGaps(set, ids)
 }
+
+/** The same for a stretch of the video, such as a recorded scene (frames of the video). */
+export function showPictureBetween(project: EditorProject, from: number, to: number, source: ShotSource): EditorProject {
+  const set = setShotRange(project, from, to, { main: source, layout: undefined, reason: undefined, ...(source === 'camera' ? { bubble: false } : {}) })
+  return coverGaps(set, scheduleProject(set).filter((s) => s.startFrame >= from && s.startFrame < to).map((s) => s.clip.id))
+}

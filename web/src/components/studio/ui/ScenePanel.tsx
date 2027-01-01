@@ -10,6 +10,7 @@ import { seconds } from './clip-edits';
 import { StudioSelect } from './controls';
 import { Icon } from './icons';
 import { capital, inWords } from './plain-words';
+import { ScenePicture } from './SourcePictures';
 import { sourceLabel } from './source-label';
 
 type Change = (fn: (p: EditorProject) => EditorProject) => void;
@@ -51,7 +52,7 @@ export function ScenePanel(props: ScenePanelProps) {
     <section className="sx-sec"><h3 className="sx-h">Scene</h3>
       <label className="sx-lab"><span>Name</span><input className="sx-in" maxLength={80} placeholder={sourceLabel(beat.source)} value={beat.label ?? ''} onChange={e => patch({ label: e.target.value || undefined })} /></label>
       <label className="sx-lab"><span>Length in seconds</span><input className="sx-in" type="number" min={0.2} step={0.1} disabled={beat.status !== 'planned'} value={+(beat.durationFrames / fps).toFixed(2)} onChange={e => lengthen(Number(e.target.value))} />{beat.status !== 'planned' ? <span className="sx-s">It comes from the {beat.takes?.length ? 'take' : 'clip'}.</span> : null}</label>
-      <div className="sx-lab"><span>Picture</span><StudioSelect size="normal" aria-label="Picture" value={beat.source} onChange={v => patch({ source: v as BeatSource })}>{pictureSources.map(s => <option key={s} value={s}>{sourceLabel(s)}</option>)}{cameraSlots.map(slot => <option key={slot} value={`camera:${slot}`}>{`Camera ${slot}, ${board.inputs?.cameras?.[slot]?.name ?? 'not used'}`}</option>)}</StudioSelect></div>
+      <ScenePicture project={project} beat={beat} change={change} fallback={<div className="sx-lab"><span>Picture</span><StudioSelect size="normal" aria-label="Picture" value={beat.source} onChange={v => patch({ source: v as BeatSource })}>{pictureSources.map(s => <option key={s} value={s}>{sourceLabel(s)}</option>)}{cameraSlots.map(slot => <option key={slot} value={`camera:${slot}`}>{`Camera ${slot}, ${board.inputs?.cameras?.[slot]?.name ?? 'not used'}`}</option>)}</StudioSelect></div>} />
       <label className="sx-lab"><span>What’s on screen</span><textarea className="sx-ta" rows={2} value={beat.shot ?? ''} onChange={e => patch({ shot: e.target.value || undefined })} /></label>
       <label className="sx-f sx-switch"><span className="sx-main">Keep my agent from changing it</span><input className="toggle" type="checkbox" role="switch" checked={!!beat.locked} onChange={e => patch({ locked: e.target.checked || undefined })} /></label></section>
     {beat.takes?.length ? <section className="sx-sec"><h3 className="sx-h">Takes</h3>{beat.takes.map((take, i) => { const active = (beat.activeTake ?? beat.takes!.at(-1)!.sessionId) === take.sessionId, last = i === beat.takes!.length - 1;
