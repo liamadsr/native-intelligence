@@ -5,11 +5,9 @@ import SwiftUI
 struct HomeView: View {
     @ObservedObject private var chat = ChatSessionStore.shared.general
     @ObservedObject private var call = AgentCall.shared
-    @ObservedObject private var needs = NeedsYou.shared
     @ObservedObject private var account = SupabaseManager.shared
     @ObservedObject private var cards = CardActions.shared
     @ObservedObject private var first = FirstTalk.shared
-    @ObservedObject private var drafts = AskDrafts.shared
 
     var body: some View {
         NIPageFrame(leading: first.isOn && call.isOn ? .none : .menu, ask: NIAsk(placeholder: chat.justChanged && !call.isOn ? "What else should change?" : "Message"), tabs: !first.isOn) {
@@ -18,9 +16,11 @@ struct HomeView: View {
             } else if let since = call.startedAt {
                 // In the middle, clear of the two buttons beside it at any text size.
                 TalkClock(since: since).lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 44)
+            } else if NIBar.used == .agent, !first.isOn {
+                DayButton(inBar: true)
             } else {
                 Button { AppRouter.shared.open(.agents(.mine)) } label: {
-                    iOSAgentOrb(status: face, size: 40).frame(width: 52, height: 48)
+                    AgentNowFace(size: 40).frame(width: 52, height: 48)
                 }
                 .buttonStyle(.niPress)
                 .accessibilityLabel("Your agent")
@@ -32,8 +32,23 @@ struct HomeView: View {
             }
         } content: {
             Conversation(chat: chat, today: true)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    // The day stays in sight while the words go by. A talk has its clock instead.
+                    if NIBar.used == .lists, !first.isOn, !call.isOn { DayButton(inBar: false) }
+                }
         }
     }
+}
+
+/// The agent as it is at this moment: in the top bar of Home, or in the bottom bar.
+struct AgentNowFace: View {
+    let size: CGFloat
+    @ObservedObject private var chat = ChatSessionStore.shared.general
+    @ObservedObject private var needs = NeedsYou.shared
+    @ObservedObject private var first = FirstTalk.shared
+    @ObservedObject private var drafts = AskDrafts.shared
+
+    var body: some View { iOSAgentOrb(status: face, size: size) }
 
     private var face: iOSAgentOrb.Status {
         if first.isOn { return chat.isProcessing ? .working : .resting }
@@ -174,7 +189,7 @@ struct Conversation: View {
     }
 }
 
-/// The day, a good morning with how much needs the person, those things, and when they are next expected.
+/// A good morning with how much needs the person, those things, and when they are next expected.
 /// Written on the phone from what the server says; nothing here is the agent's own words.
 struct TodayStart: View {
     @ObservedObject private var needs = NeedsYou.shared
@@ -183,23 +198,19 @@ struct TodayStart: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .ni(.sub).foregroundStyle(NI.quiet)
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, 2)
             AgentWords { Text(greeting).ni(.body) }
             if !needs.items.isEmpty {
                 NICardFrame(vertical: 4) {
-                    ForEach(Array(needs.items.prefix(3).enumerated()), id: \.element.id) { index, item in
+                    ForEach(Array(needs.items.prefix(4).enumerated()), id: \.element.id) { index, item in
                         Button { AppRouter.shared.open(.todo(.needs(id: item.id))) } label: {
                             NIRow(title: item.title, detail: Text(item.detail ?? item.status), minHeight: 72,
-                                  line: index < min(needs.items.count, 3) - 1, lead: { NISectionIcon(item.section, size: 22) }) { NIChevron() }
+                                  line: index < min(needs.items.count, 4) - 1, lead: { NISectionIcon(item.section, size: 22) }) { NIChevron() }
                         }
                         .buttonStyle(.niPress)
                     }
                 }
                 .padding(.top, 4)
-                if needs.items.count > 3 {
+                if needs.items.count > 4 {
                     Button { AppRouter.shared.go(to: .todo) } label: {
                         Text("See all \(needs.items.count)").ni(.sub).foregroundStyle(NI.selectedInk).frame(minHeight: 44)
                     }
@@ -219,8 +230,7 @@ struct TodayStart: View {
         if !needs.loaded { much = needs.problem == nil ? "" : " I couldn’t check what needs you." }
         else if needs.count == 0 { much = " Nothing needs you." }
         else {
-            let words = ["One thing needs", "Two things need", "Three things need", "Four things need", "Five things need", "Six things need", "Seven things need", "Eight things need", "Nine things need"]
-            much = " " + (needs.count <= 9 ? words[needs.count - 1] : "\(needs.count) things need") + " you."
+            much = " " + AgentsRules.needYou(needs.count) + "."
         }
         return "\(hello)\(name).\(much)"
     }

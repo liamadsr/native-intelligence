@@ -50,7 +50,7 @@ struct CalendarDayPage: View {
 }
 
 /// Monday to Sunday. A swipe goes to the next week or the last.
-private struct CalendarWeek: View {
+struct CalendarWeek: View {
     @Binding var day: Date
 
     var body: some View {

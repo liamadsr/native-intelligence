@@ -304,18 +304,27 @@ final class AskDrafts: ObservableObject {
     private init() {}
 }
 
-/// The three places and the record button: bigger icons, no names. VoiceOver reads the name and the count.
+/// The places and the record button: bigger icons, no names. VoiceOver reads the name and the count.
 struct NITabBar: View {
     @ObservedObject private var router = AppRouter.shared
     @ObservedObject private var needs = NeedsYou.shared
     @ObservedObject private var recording = iOSRecordingService.shared
+    @ObservedObject private var team = TeamChatStore.shared
+    @ObservedObject private var own = OwnAgent.shared
 
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 0) {
-                place(.home, "message-circle", "Home")
-                place(.todo, "list-checks", "To do", count: needs.count)
-                place(.made, "files", "Made for you")
+                switch NIBar.used {
+                case .agent:
+                    place(.home, "house", "Home")
+                    place(.team, "messages-square", "Team chat", count: TeamChatUnread.badge(team.channels), says: "unread")
+                    place(.agent, nil, own.name, count: needs.count)
+                case .lists:
+                    place(.home, "message-circle", "Home")
+                    place(.todo, "list-checks", "To do", count: needs.count)
+                    place(.made, "files", "Made for you")
+                }
             }
             .padding(4)
             .frame(height: 60)
@@ -332,10 +341,11 @@ struct NITabBar: View {
         }
     }
 
-    private func place(_ place: AppRouter.Place, _ icon: String, _ name: String, count: Int = 0) -> some View {
+    /// Without an icon it is the agent itself.
+    private func place(_ place: AppRouter.Place, _ icon: String?, _ name: String, count: Int = 0, says: String = "need you") -> some View {
         let on = router.place == place
         return Button { router.go(to: place) } label: {
-            NIIcon(icon, size: 28)
+            Group { if let icon { NIIcon(icon, size: 28) } else { AgentNowFace(size: 28) } }
                 .foregroundStyle(on ? NI.foreground : NI.quiet)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background { if on { Capsule().fill(NI.tintActive) } }
@@ -355,7 +365,7 @@ struct NITabBar: View {
         }
         .buttonStyle(.niPress)
         .accessibilityLabel(name)
-        .accessibilityValue(count > 0 ? "\(count) need you" : "")
+        .accessibilityValue(count > 0 ? "\(count) \(says)" : "")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

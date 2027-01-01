@@ -1,56 +1,173 @@
+import AVFoundation
+import Supabase
 import SwiftUI
 import UIKit
 import UserNotifications
 
-/// Every setting is on one page, and this one only says which. No switches, no values.
+/// Every setting is on one page, and this one says which, in groups, with what each is now.
 struct SettingsPage: View {
     @ObservedObject private var account = SupabaseManager.shared
     @ObservedObject private var own = OwnAgent.shared
+    @ObservedObject private var models = ClaudeConfiguration.shared
+    @ObservedObject private var push = PushNotificationService.shared
+    @ObservedObject private var workspace = WorkspaceService.shared
+    @AppStorage("selectedLanguage") private var language = "en"
     @StateObject private var connected = KeptLoad { try await SettingsAPI.connections() }
+    @StateObject private var notes = KeptLoad { try await AgentsAPI.remembered() }
+    @StateObject private var plan = KeptLoad { try await SettingsAPI.billing() }
+    @Environment(\.scenePhase) private var phase
+    @State private var mic = AVAudioApplication.shared.recordPermission
+    @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
+    @State private var asked = ""
+    @State private var switching = false
+    #if DEVELOPMENT
+    @State private var environment: SupabaseConfig.Environment?
+    #endif
+
+    private struct Line: Identifiable {
+        let icon: String, title: String
+        var detail: String?, value: String?
+        /// What is on the page behind it, for the search.
+        var words = ""
+        /// Nil for what can only be read here.
+        var open: (() -> Void)?
+        var id: String { title }
+    }
+
+    private var groups: [(title: String, lines: [Line])] {
+        func to(_ route: AppRoute) -> () -> Void { { AppRouter.shared.open(route) } }
+        var all: [(String, [Line])] = [
+            ("You", [Line(icon: "user", title: "Profile", value: MePage.email, words: "you name email sign out log out account", open: to(.settings(.me)))]),
+            (own.name, [
+                Line(icon: "bot", title: "Name and model", value: models.selectedModel.displayName, words: "voice color hat look ai agent", open: to(.agents(.name))),
+                Line(icon: "shield-check", title: "What \(own.name) can do", words: "send pay approve without asking allowed money", open: to(.settings(.allowed))),
+                Line(icon: "notebook-pen", title: "Memory", value: notes.value.map { "\($0.count)" }, words: "notes remembers forget", open: to(.agents(.knows))),
+            ]),
+            ("Connected apps", [Line(icon: "plug", title: "Connectors", detail: "Apps and MCP servers", value: connected.value.map { "\($0.filter { $0.state != .unknown }.count)" },
+                                     words: "google stripe slack notion microsoft mail calendar plugin add custom connect disconnect", open: to(.settings(.connected)))]),
+            ("Talking and recording", [Line(icon: "mic", title: "Recording", value: SpokenLanguage.name(language), words: "speech language writing down meeting", open: to(.settings(.speech)))]),
+            ("This iPhone", [
+                Line(icon: "bell", title: "Notifications", value: push.authorization == .notDetermined ? "Asks first" : push.authorization.isOn ? "On" : "Off", words: "quiet hours interrupt focus", open: to(.settings(.notifications))),
+                Line(icon: "audio-lines", title: "Talking", words: "side action button voice", open: to(.settings(.talking))),
+                Line(icon: "camera", title: "Microphone and camera", value: devices, words: "permission allow photos", open: to(.settings(.phone))),
+            ]),
+        ]
+        var space: [Line] = []
+        if let name = spaceName { space.append(Line(icon: "building-2", title: "General", value: name, words: "workspace switch space") { switching = true }) }
+        space.append(Line(icon: "credit-card", title: "Billing", detail: "Change it on your computer", value: plan.value?.name, words: "plan pay price"))
+        all.append(("Workspace", space))
+        let words = asked.lowercased().split(separator: " ")
+        guard !words.isEmpty else { return all }
+        return all.compactMap { title, lines in
+            let found = lines.filter { line in
+                let text = [title, line.title, line.detail ?? "", line.words].joined(separator: " ").lowercased()
+                return words.allSatisfy { text.contains($0) }
+            }
+            return found.isEmpty ? nil : (title, found)
+        }
+    }
+
+    private var devices: String {
+        let states = [mic == .undetermined ? nil : mic == .granted, camera == .notDetermined ? nil : camera == .authorized]
+        if states.allSatisfy({ $0 == nil }) { return "Asks first" }
+        if states.contains(false) { return states.contains(true) ? "One is off" : "Off" }
+        return "On"
+    }
+
+    /// Only where there is another one to go to.
+    private var spaceName: String? {
+        #if DEBUG
+        if PreviewServer.on { return "Fernhill Flower Shop" }
+        #endif
+        return workspace.workspaces.count > 1 ? workspace.activeWorkspace?.name ?? "Pick a workspace" : nil
+    }
 
     var body: some View {
         NIPage("Settings", refresh: { await load() }) {
-            area(account.personName, "Your details, plan and workspace", .settings(.me)) { NIAvatar(name: account.personName, size: 48) }
-                .padding(.bottom, 14)
-            area(own.name, "Name, voice, look and AI model", .agents(.mine)) { iOSAgentOrb(status: .resting, size: 28) }
-            area("What \(own.name) can do", "What goes ahead without asking", .settings(.allowed)) { NIIcon("shield-check", size: 24) }
-            area("Talking and recording", "Side button, language", .settings(.talking)) { NIIcon("audio-lines", size: 24) }
-            area("Notifications", "When to interrupt you, quiet hours", .settings(.notifications)) { NIIcon("bell", size: 24) }
-            area("Connected apps", apps, .settings(.connected)) { NIIcon("plug", size: 24) }
-            area("This iPhone", "Microphone, camera, app version", .settings(.phone)) { NIIcon("smartphone", size: 24) }
+            HStack(spacing: 9) {
+                NIIcon("search", size: 18).foregroundStyle(NI.quiet)
+                TextField("", text: $asked, prompt: Text("Search settings").foregroundStyle(NI.quiet))
+                    .font(.ni(16)).foregroundStyle(NI.foreground).autocorrectionDisabled().submitLabel(.search)
+                    .accessibilityLabel("Search settings")
+                if !asked.isEmpty {
+                    Button { asked = "" } label: { NIIcon("x", size: 17).frame(width: 44, height: 44) }.buttonStyle(.niPress).foregroundStyle(NI.quiet).accessibilityLabel("Clear")
+                        .padding(.trailing, -14)
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 46)
+            .background(NI.muted, in: Capsule())
+            .padding(.top, 4)
+            let groups = groups
+            ForEach(groups, id: \.title) { group in
+                NIGroup(group.title, inset: 37) {
+                    ForEach(group.lines) { line in
+                        if let open = line.open { Button(action: open) { row(line) }.buttonStyle(.niPress) } else { row(line) }
+                    }
+                }
+            }
+            if groups.isEmpty { NIEmpty(title: "No setting like that.") }
+            else if asked.isEmpty {
+                Text("Native Intelligence \(Self.version)").ni(.small).foregroundStyle(NI.quiet).frame(maxWidth: .infinity).padding(.top, 22).padding(.bottom, 8)
+                #if DEVELOPMENT
+                NIGroup("Environment") {
+                    ForEach([SupabaseConfig.Environment.development, .production], id: \.rawValue) { one in
+                        Button { if one != account.activeEnvironment { environment = one } } label: {
+                            HStack {
+                                NIGroupRow(title: one.description, opens: false)
+                                if one == account.activeEnvironment { NIIcon("check", size: 20).foregroundStyle(NI.foreground) }
+                            }
+                        }
+                        .buttonStyle(.niPress)
+                    }
+                }
+                #endif
+            }
         }
         .task { await load() }
+        .sheet(isPresented: $switching) { SpacesSheet() }
+        // Coming back from iPhone Settings.
+        .onChange(of: phase) { _, now in
+            guard now == .active else { return }
+            mic = AVAudioApplication.shared.recordPermission
+            camera = AVCaptureDevice.authorizationStatus(for: .video)
+        }
+        #if DEVELOPMENT
+        .confirmationDialog("Switch environment", isPresented: Binding(get: { environment != nil }, set: { if !$0 { environment = nil } }), presenting: environment) { one in
+            Button("Switch and sign out", role: .destructive) {
+                AgentCall.shared.stop()
+                Task { await account.switchEnvironment(one) }
+            }
+        } message: { Text("Switch to \($0.description)? This signs you out.") }
+        #endif
+        #if DEBUG
+        .task {
+            if PreviewServer.value("-previewPage") == "PhSpacesMe" { switching = true }
+            asked = PreviewServer.value("-previewSearch") ?? ""
+        }
+        #endif
     }
 
-    private var apps: String {
-        connected.value.map { SettingsRules.summary($0.filter { $0.state != .unknown }.map(\.name)) } ?? "Mail, calendar and the rest"
+    private func row(_ line: Line) -> some View {
+        HStack(spacing: 13) {
+            if line.title == "Profile" {
+                NIAvatar(name: account.personName, size: 28).frame(width: 28).accessibilityHidden(true)
+                NIGroupRow(title: line.title, value: line.value)
+            } else { NIGroupRow(icon: line.icon, title: line.title, detail: line.detail, value: line.value, opens: line.open != nil) }
+        }
     }
 
     private func load() async {
         async let name: Void = own.refresh()
         async let all: Void = connected.refresh()
-        _ = await (name, all)
+        async let known: Void = notes.refresh()
+        async let paid: Void = plan.refresh()
+        _ = await (name, all, known, paid)
     }
 
-    private func area(_ title: String, _ inside: String, _ page: AppRoute, @ViewBuilder icon: () -> some View) -> some View {
-        Button { AppRouter.shared.open(page) } label: {
-            NIRow(title: title, detail: Text(inside), minHeight: 72, lead: { icon().frame(width: 48) }) { NIChevron() }
-        }
-        .buttonStyle(.niPress)
-    }
-}
-
-/// A setting that opens, with what it is now.
-struct SettingRow: View {
-    let title: String
-    var value: String?
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            NIRow(title: title, trail: { if let value { Text(value) } else { NIChevron() } })
-        }
-        .buttonStyle(.niPress)
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
     }
 }
 
@@ -66,41 +183,6 @@ func openPhoneSettings() {
 private struct SheetTitle: View {
     let text: String
     var body: some View { Text(text).font(.ni(20, .semibold)).padding(.bottom, 8).accessibilityAddTraits(.isHeader) }
-}
-
-/// The server keeps no choice between everything and some things: what is real is the iPhone's own switch.
-struct InterruptSheet: View {
-    @ObservedObject private var own = OwnAgent.shared
-    @ObservedObject private var push = PushNotificationService.shared
-
-    var body: some View {
-        NISheet {
-            SheetTitle(text: "When should \(own.name) interrupt?")
-            NIRow(title: "Notifications", detail: Text(push.authorization.isOn ? "Messages and team chat reach you here" : "Nothing from here reaches this phone"),
-                  trail: { Text(push.authorization.isOn ? "On" : "Off") })
-            Text("You can’t pick what comes through yet. It is all or nothing, in your iPhone’s settings.")
-                .ni(.small).foregroundStyle(NI.quiet).padding(.vertical, 14)
-            if push.authorization == .notDetermined {
-                Button("Allow notifications") { Task { await push.askIfUndecided() } }.buttonStyle(.niPrimary)
-            } else {
-                Button("Open iPhone Settings", action: openPhoneSettings).buttonStyle(.niPrimary)
-            }
-        }
-    }
-}
-
-struct QuietSheet: View {
-    @ObservedObject private var own = OwnAgent.shared
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NISheet {
-            SheetTitle(text: "No calls or notes from \(own.name)")
-            Text("Quiet hours aren’t in this app yet. Your iPhone can do it: in Settings, open Focus, pick Sleep or Do Not Disturb, and set the hours.")
-                .ni(.body).foregroundStyle(NI.quiet).padding(.bottom, 16)
-            Button("Close") { dismiss() }.buttonStyle(.niSecond)
-        }
-    }
 }
 
 struct SignOutSheet: View {

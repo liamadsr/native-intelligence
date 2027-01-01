@@ -94,6 +94,11 @@ final class NeedsYou: ObservableObject {
     }
 
     var count: Int { items.count }
+    /// The person's own agent's jobs: what no other agent holds.
+    var workingOwn: [WorkRow] {
+        let others = Set(roster.filter { $0.isSystem != true }.map(\.id))
+        return working.filter { job in job.aiTeamMemberId.map { !others.contains($0) } ?? true }
+    }
 
     private init() {}
 

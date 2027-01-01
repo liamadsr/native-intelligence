@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Every page that opens over one of the three places at the bottom. Each part of the app keeps its
+/// Every page that opens over one of the places at the bottom. Each part of the app keeps its
 /// own list of pages (`MailRoute`, `TodoRoute`, …) next to its screens.
 enum AppRoute: Hashable {
     case menu
@@ -11,6 +11,8 @@ enum AppRoute: Hashable {
     case answer(LongAnswer, at: Date)
     case agents(AgentsRoute)
     case todo(TodoRoute)
+    /// Made for you, where the bar has no place for it.
+    case made
     case captures(CapturesRoute)
     case projects(ProjectsRoute)
     case mail(MailRoute)
@@ -25,12 +27,13 @@ enum AppRoute: Hashable {
     case team(TeamChatRoute)
 }
 
-/// Where the person is: one of three places, the pages over it, and what is up over everything.
+/// Where the person is: one of the bar's places, the pages over it, and what is up over everything.
 @MainActor
 final class AppRouter: ObservableObject {
     static let shared = AppRouter()
 
-    enum Place: Hashable { case home, todo, made }
+    /// `todo` and `made` stand in one of the two bars, `team` and `agent` in the other (`NIBar`).
+    enum Place: Hashable { case home, todo, made, team, agent }
 
     /// What can cover the whole app. One at a time: a new one takes the old one's place, so a press
     /// of the Action Button is never lost behind something that is already up.
@@ -46,7 +49,11 @@ final class AppRouter: ObservableObject {
 
     private init() {}
 
-    func open(_ route: AppRoute) { path.append(route) }
+    func open(_ route: AppRoute) {
+        // The agent's page is a place of its own in this bar.
+        if NIBar.used == .agent, route == .agents(.mine) { return go(to: .agent) }
+        path.append(route)
+    }
     func back() { if !path.isEmpty { path.removeLast() } }
     /// Opens something over everything, from outside the app too: an answer's sheet goes down first.
     func bring(_ cover: Cover) {
@@ -80,8 +87,9 @@ final class AppRouter: ObservableObject {
     /// Back after some work, unless the person has already gone somewhere else meanwhile.
     func back(from here: [AppRoute]) { if path == here { back() } }
     func go(to place: Place) {
-        path = []
-        self.place = place
+        guard NIBar.used == .agent else { path = []; self.place = place; return }
+        path = place == .made ? [.made] : []
+        self.place = place == .todo || place == .made ? .agent : place
     }
 
     /// Whether the conversation with the agent is what the person is looking at.

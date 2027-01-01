@@ -242,7 +242,8 @@ final class SpacePeople: ObservableObject {
 extension NeedsYou {
     /// The agent a page speaks of when nothing says which one: the workspace's own.
     var agent: Teammate? { roster.first { $0.isSystem == true } ?? roster.first }
-    var agentCalled: String { agent?.name ?? "Your agent" }
+    /// The person’s own agent goes by the name they gave it.
+    var agentCalled: String { agent.map { $0.isSystem == true ? OwnAgent.shared.name : $0.name } ?? "Your agent" }
 
-    func name(of id: String?) -> String { roster.first { $0.id == id }?.name ?? agentCalled }
+    func name(of id: String?) -> String { roster.first { $0.id == id && $0.isSystem != true }?.name ?? agentCalled }
 }

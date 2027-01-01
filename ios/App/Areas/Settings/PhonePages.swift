@@ -33,35 +33,19 @@ struct SideButtonPage: View {
     }
 }
 
-/// This iPhone: what it lets the app use (the switches themselves are in iPhone Settings), and the app's version.
+/// What the iPhone lets the app use. The switches themselves are in iPhone Settings.
 struct PhoneSettingsPage: View {
     @Environment(\.scenePhase) private var phase
     @State private var mic = AVAudioApplication.shared.recordPermission
     @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
-    #if DEVELOPMENT
-    @ObservedObject private var account = SupabaseManager.shared
-    @State private var environment: SupabaseConfig.Environment?
-    #endif
 
     var body: some View {
-        NIPage("This iPhone") {
-            NIListHead("What this app may use").firstOnPage()
-            row("mic", "Microphone", mic == .undetermined ? "Asks first" : mic == .granted ? "On" : "Off")
-            row("camera", "Camera", camera == .notDetermined ? "Asks first" : camera == .authorized ? "On" : "Off")
-            Button("Change these in iPhone Settings", action: openPhoneSettings).buttonStyle(.niSecond).padding(.top, 18)
-            NIListHead("About the app")
-            NIRow(title: "Version", trail: { Text(Self.version) })
-            #if DEVELOPMENT
-            NIListHead("Environment")
-            ForEach([SupabaseConfig.Environment.development, .production], id: \.rawValue) { one in
-                Button { if one != account.activeEnvironment { environment = one } } label: {
-                    NIRow(title: one.description, detail: Text(one.projectURL), trail: {
-                        if one == account.activeEnvironment { NIIcon("check", size: 20).foregroundStyle(NI.foreground) }
-                    })
-                }
-                .buttonStyle(.niPress)
+        NIPage("Microphone and camera") {
+            NIGroup(inset: 37) {
+                NIGroupRow(icon: "mic", title: "Microphone", value: mic == .undetermined ? "Asks first" : mic == .granted ? "On" : "Off", opens: false)
+                NIGroupRow(icon: "camera", title: "Camera", value: camera == .notDetermined ? "Asks first" : camera == .authorized ? "On" : "Off", opens: false)
             }
-            #endif
+            Button("Change these in iPhone Settings", action: openPhoneSettings).buttonStyle(.niSecond).padding(.top, 18)
         }
         // Coming back from iPhone Settings.
         .onChange(of: phase) { _, now in
@@ -69,22 +53,5 @@ struct PhoneSettingsPage: View {
             mic = AVAudioApplication.shared.recordPermission
             camera = AVCaptureDevice.authorizationStatus(for: .video)
         }
-        #if DEVELOPMENT
-        .confirmationDialog("Switch environment", isPresented: Binding(get: { environment != nil }, set: { if !$0 { environment = nil } }), presenting: environment) { one in
-            Button("Switch and sign out", role: .destructive) {
-                AgentCall.shared.stop()
-                Task { await account.switchEnvironment(one) }
-            }
-        } message: { Text("Switch to \($0.description)? This signs you out.") }
-        #endif
-    }
-
-    private func row(_ icon: String, _ name: String, _ value: String) -> some View {
-        NIRow(title: name, lead: { NIIcon(icon, size: 22) }) { Text(value) }
-    }
-
-    static var version: String {
-        let info = Bundle.main.infoDictionary
-        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
     }
 }

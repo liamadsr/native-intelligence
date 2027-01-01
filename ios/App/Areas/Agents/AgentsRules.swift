@@ -50,6 +50,20 @@ enum AgentsRules {
         }
     }
 
+    /// "One", "Two", and digits from ten on.
+    private static func number(_ count: Int) -> String {
+        let words = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
+        return words.indices.contains(count) ? words[count] : "\(count)"
+    }
+
+    /// "Four things need you".
+    static func needYou(_ count: Int) -> String { "\(number(count)) \(count == 1 ? "thing needs" : "things need") you" }
+
+    /// "On two things now", or "Free right now".
+    static func onNow(_ count: Int) -> String {
+        count == 0 ? "Free right now" : "On \(number(count).lowercased()) \(count == 1 ? "thing" : "things") now"
+    }
+
     /// How many things were finished yesterday, or nil when the list may not reach back that far.
     static func doneYesterday(finished: [Date], oldest: Date?, limit: Int, count: Int, now: Date, calendar: Calendar = .current) -> Int? {
         let today = calendar.startOfDay(for: now)

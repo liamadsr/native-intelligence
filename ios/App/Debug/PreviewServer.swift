@@ -82,6 +82,9 @@ struct AppPreview: View {
             if page == "PhCamera" { AppRouter.shared.cover = .camera }
             if page == "PhTodo" || page.hasPrefix("PhInc") { AppRouter.shared.place = .todo }
             if page.hasPrefix("PhMade") { AppRouter.shared.place = .made }
+            if page.hasPrefix("PhVar") { TeamChatFixture.fillShop() }
+            if page == "PhVarTeam" { AppRouter.shared.place = .team }
+            if ["PhVarAgent", "PhVarNotes", "PhVarDone"].contains(page) { AppRouter.shared.place = .agent }
             if page == "PhRecord" { AppRouter.shared.cover = .recording }
             ChatSessionStore.shared.general.showPreview(page)
             AgentCall.shared.showPreview(page)

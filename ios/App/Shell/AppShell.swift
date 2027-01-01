@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The signed-in app: one of three places, the pages over it, and what covers everything.
+/// The signed-in app: one of the bar's places, the pages over it, and what covers everything.
 struct AppShell: View {
     @ObservedObject private var router = AppRouter.shared
     @ObservedObject private var first = FirstTalk.shared
@@ -16,6 +16,8 @@ struct AppShell: View {
                 case .home: HomeView()
                 case .todo: TodoHome()
                 case .made: MadeHome()
+                case .team: iOSTeamChatListView(place: true)
+                case .agent: AgentHome(place: true)
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -51,6 +53,7 @@ struct AppShell: View {
             ChatSessionStore.shared.prewarm()
             Task {
                 await NeedsYou.shared.refresh()
+                if NIBar.used == .agent { await TeamChatStore.shared.refresh() }
                 await ChatSessionStore.shared.general.catchUp()
                 await Outbox.shared.go()
             }
@@ -71,7 +74,10 @@ struct AppShell: View {
             newPassword = NewPassword.wanted != nil
             Task { await FirstTalk.shared.check() }
             Task { await Outbox.shared.go() }
+            Task { await OwnAgent.shared.refresh() }
             _ = HeldCaptures.shared
+            // The bar counts what is unread.
+            if NIBar.used == .agent { Task { await TeamChatStore.shared.refresh() } }
             // The Action Button on a cold launch: the request was parked, because nothing was listening yet.
             if PendingCaptureStart.consume() { router.cover = .recording }
             await NeedsYou.shared.keepFresh()
@@ -79,7 +85,7 @@ struct AppShell: View {
     }
 }
 
-/// Every page over the three places.
+/// Every page over the bar's places.
 struct AppPages: View {
     let route: AppRoute
 
@@ -91,6 +97,7 @@ struct AppPages: View {
         case .answer(let answer, let at): AnswerPage(answer: answer, at: at)
         case .agents(let route): AgentsPages(route: route)
         case .todo(let route): TodoPages(route: route)
+        case .made: MadeHome(place: false)
         case .captures(let route): CapturesPages(route: route)
         case .projects(let route): ProjectsPages(route: route)
         case .mail(let route): MailPages(route: route)

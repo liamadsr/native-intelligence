@@ -17,13 +17,24 @@ extension PreviewServer {
         func job(_ id: String, _ who: String, _ title: String, _ status: String, _ rest: String = "") -> String {
             #"{"id":"\#(id)","workspace_id":"\#(space)","kind":"work","title":"\#(title)","status":"\#(status)","ai_team_member_id":"\#(who)","created_at":"\#(at(7))"\#(rest)}"#
         }
-        let done = (0..<31).map { job("d\($0)", t0, "Filed an email", "done", #","finished_at":"\#(at(11, $0, day: -1))""#) } + [job("dold", t0, "Filed an email", "done", #","finished_at":"\#(at(11, day: -3))""#)]
+        func did(_ id: String, _ kind: String, _ title: String, _ about: String, _ hour: Int, _ minute: Int, day: Int = 0) -> String {
+            #"{"id":"\#(id)","workspace_id":"\#(space)","kind":"\#(kind)","title":"\#(title)","status":"done","result_summary":"\#(about)","ai_team_member_id":"\#(t0)","created_at":"\#(at(hour, minute, day: day))","finished_at":"\#(at(hour, minute, day: day))"}"#
+        }
+        let done = [did("n1", "triage_reconcile", "Filed 26 emails", "Receipts, updates and two newsletters", 0, 3), did("n2", "email_drafts", "Wrote Nora’s quote", "From yesterday’s meeting", 0, 2),
+                    did("n3", "email_drafts", "Wrote to Harbor & Pine", "It waits for your press", 0, 1), did("y1", "work_run", "Answered Victor Hale", "12 tables for Friday", 19, 40, day: -1),
+                    did("y2", "work_run", "Nora, flower plan", "A doc", 17, 40, day: -1), did("y3", "work_run", "Valentine’s week, day by day", "A doc", 16, 12, day: -1),
+                    did("y4", "work_run", "Checked your place on Google", "4th for “flower delivery elm street”", 14, 30, day: -1)]
+            + (0..<27).map { did("d\($0)", "triage_reconcile", "Filed an email", "", 11, $0, day: -1) } + [did("dold", "triage_reconcile", "Filed an email", "", 11, 0, day: -3)]
+        let working = page == "PhMyFree" ? "" : """
+            {"id":"w1","workspace_id":"\(space)","kind":"work","title":"Compare peony prices for June","status":"running","current_step":"2 of 3 growers have answered","ai_team_member_id":"\(t0)","created_at":"\(at(7))"},
+            {"id":"w2","workspace_id":"\(space)","kind":"work","title":"Get invoice 1042 paid","status":"running","current_step":"Harbor & Pine, $1,850. Second reminder is out.","ai_team_member_id":"\(t0)","created_at":"\(at(7))"},
+            """
         return [
             Answer("GET", "/api/account/agent-work?light=1*", """
-            {"light":true,"items":[\(job("w1", t0, "Peony prices", "running")),\(job("w2", t0, "Invoice 1042", "running")),\(job("w3", t1, "Making photos smaller on three pages", "running"))],
+            {"light":true,"items":[\(working)\(job("w3", t1, "Making photos smaller on three pages", "running"))],
             "roster":[\(joseph),\(website),\(phone),\(books)]}
             """),
-            Answer("GET", "/api/account/agent-work?teammate=\(t0)", #"{"teammate":\#(joseph),"items":[\#(done.joined(separator: ","))]}"#),
+            Answer("GET", "/api/account/agent-work?teammate=\(t0)", #"{"teammate":\#(joseph),"loops":[{"id":"f1","name":"Order for the week"}],"items":[\#(done.joined(separator: ","))]}"#),
             Answer("GET", "/api/account/agent-work?teammate=\(t1)", """
             {"teammate":\(website),"items":[\(job("w3", t1, "Making photos smaller on three pages", "running", #","progress":{"done":2,"total":3}"#)),
             \(job("w4", t1, "Made the order form work on small phones", "needs_review")),\(job("w5", t1, "Put the spring prices up", "done", #","finished_at":"2026-12-15T16:00:00Z""#))]}
@@ -52,7 +63,7 @@ extension PreviewServer {
     }()
 
     static let agentsPages: [String: [AppRoute]] = [
-        "PhAgents": [.agents(.list)], "PhNewAgent": [.agents(.new)], "PhAgent": [.agents(.mine)], "PhName": [.agents(.name)],
+        "PhAgents": [.agents(.list)], "PhNewAgent": [.agents(.new)], "PhAgent": [.agents(.name)], "PhMyAgent": [.agents(.mine)], "PhMyDone": [.agents(.mine)], "PhMyFree": [.agents(.mine)], "PhVarAgent": [], "PhVarNotes": [], "PhVarDone": [], "PhName": [.agents(.name)],
         "PhVoice": [.agents(.voice)], "PhLook": [.agents(.look)], "PhKnows": [.agents(.knows)],
         "PhAgentWeb": [.agents(.agent(id: t1))], "PhAgentMore": [.agents(.agent(id: t1))], "PhFlow": [.agents(.flow(id: "f1"))],
     ]

@@ -15,36 +15,33 @@ struct AllowedPage: View {
 
     var body: some View {
         NIPage("What \(own.name) can do", refresh: { await earned.refresh() }) {
-            NIListHead("Without asking").firstOnPage()
-            NIRow(title: "Send to people you already write to", detail: Text("When you say “send it”. You get a minute to undo."))
-            ForEach(kinds) { kind in
-                Toggle(isOn: Binding(get: { isOn(kind) }, set: { turn(kind, on: $0) })) {
-                    NIRow(title: kind.label ?? "Something you allowed", detail: kind.level == "tell" ? Text("It tells you each time") : nil, line: false)
+            NIGroup("Without asking") {
+                NIGroupRow(title: "Send to people you already write to", detail: "When you say “send it”. You get a minute to undo.", opens: false)
+                ForEach(kinds) { kind in
+                    Toggle(isOn: Binding(get: { isOn(kind) }, set: { turn(kind, on: $0) })) {
+                        NIGroupRow(title: kind.label ?? "Something you allowed", detail: kind.level == "tell" ? "It tells you each time" : nil, opens: false)
+                    }
+                    .toggleStyle(NISwitchStyle())
+                    .disabled(busy.contains(kind.key))
                 }
-                .toggleStyle(NISwitchStyle())
-                .disabled(busy.contains(kind.key))
-                .overlay(alignment: .bottom) { NI.line.frame(height: 1) }
             }
             if let problem = earned.problem {
-                Text("What you allowed couldn’t be loaded. \(AppAPI.words(problem))").ni(.small).foregroundStyle(NI.quiet).padding(.top, 10)
+                Text("What you allowed couldn’t be loaded. \(AppAPI.words(problem))").ni(.small).foregroundStyle(NI.quiet).padding(.horizontal, 16).padding(.top, 12)
             } else if earned.value != nil, kinds.isEmpty {
                 Text("Nothing else yet. When \(own.name) has done one kind of work right enough times, you can let it go ahead, and the switch shows up here.")
-                    .ni(.small).foregroundStyle(NI.quiet).padding(.top, 10)
+                    .ni(.small).foregroundStyle(NI.quiet).padding(.horizontal, 16).padding(.top, 12)
             }
-            NIListHead("Always waits for your press")
-            waits("Writing to someone new")
-            waits("Anything with money in it")
-            waits("Paying", "It asks for Face ID too")
+            NIGroup("Always waits for your press", inset: 37) {
+                NIGroupRow(icon: "hand", title: "Writing to someone new", opens: false)
+                NIGroupRow(icon: "hand", title: "Anything with money in it", opens: false)
+                NIGroupRow(icon: "hand", title: "Paying", detail: "It asks for Face ID too", opens: false)
+            }
         }
         .task { await own.refresh() }
         .task { await earned.refresh() }
     }
 
     private func isOn(_ kind: EarnedKind) -> Bool { earned.value?.allowed.contains { $0.key == kind.key } ?? false }
-
-    private func waits(_ title: String, _ detail: String? = nil) -> some View {
-        NIRow(title: title, detail: detail.map(Text.init)) { NIIcon("hand", size: 22) }
-    }
 
     private func turn(_ kind: EarnedKind, on: Bool) {
         busy.insert(kind.key)

@@ -39,6 +39,7 @@ struct AgentSeat: Decodable, Identifiable, Hashable {
 struct AgentJob: Decodable, Identifiable, Hashable {
     let id: String
     let workspaceId: String?
+    let kind: String?
     let title: String?
     let status: String
     let currentStep: String?
@@ -54,6 +55,20 @@ struct AgentJob: Decodable, Identifiable, Hashable {
     }
 
     var isWorking: Bool { ["queued", "running", "waiting_on_child"].contains(status) }
+
+    /// A small picture of the kind of work it was.
+    var icon: String {
+        switch kind {
+        case "email_drafts", "email_import", "sequence_enrolment": "mail"
+        case "triage_reconcile": "archive"
+        case "flow_run", "skill_run": "repeat"
+        case "coding_run", "local_agent": "code"
+        case "prospecting", "crm_enrichment", "crm_import", "onboarding_research": "users"
+        case "extraction": "audio-lines"
+        case "studio_export": "video"
+        default: "check"
+        }
+    }
 
     /// The quiet line under it.
     var line: String {
@@ -185,7 +200,13 @@ enum AgentsAPI {
     }
 
     private struct Work: Decodable { let items: [AgentJob]; let roster: [AgentSeat]? }
-    struct One: Decodable { var items: [AgentJob]; let teammate: AgentSeat? }
+    struct One: Decodable {
+        struct Loop: Decodable { let id: String }
+        var items: [AgentJob]
+        let teammate: AgentSeat?
+        /// What it does on a schedule.
+        let loops: [Loop]?
+    }
     private struct Flows: Decodable { let flows: [AgentFlow] }
     private struct Runs: Decodable { let runs: [AgentFlowRun]; let ownerOnly: Bool? }
     private struct Facts: Decodable { let facts: [Fact] }

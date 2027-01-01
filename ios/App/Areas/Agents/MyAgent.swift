@@ -1,74 +1,47 @@
 import AVFoundation
 import SwiftUI
-import WebKit
 
-/// The person's own agent: its name, its voice, how it looks and what it remembers.
-struct MyAgentPage: View {
+/// Name and model: what the agent is called, how it sounds and looks, and which AI model it uses.
+struct AgentNamePage: View {
     @ObservedObject private var own = OwnAgent.shared
-    @StateObject private var load = KeptLoad { try await Self.today() }
-    @State var naming = false
     @ObservedObject private var models = ClaudeConfiguration.shared
+    @State private var naming = false
     @State private var choosing = false
 
-    struct Today { let doing: String?; let yesterday: Int? }
-
-    private static func today() async throws -> Today {
-        let all = try await AgentsAPI.everyone()
-        guard let seat = all.roster.first(where: \.isOwn) else { return Today(doing: nil, yesterday: nil) }
-        let doing = all.jobs(of: seat).first?.title
-        guard let past = try? await AgentsAPI.one(seat.id) else { return Today(doing: doing, yesterday: nil) }
-        let done = past.items.filter { $0.status == "done" || $0.status == "succeeded" }.compactMap { AppAPI.date($0.finishedAt) }
-        let count = AgentsRules.doneYesterday(finished: done, oldest: past.items.compactMap { AppAPI.date($0.finishedAt) }.min(), limit: 300, count: past.items.count, now: .now)
-        return Today(doing: doing, yesterday: count)
-    }
-
-    private var line: String? {
-        guard let today = load.value else { return nil }
-        let now = today.doing.map { "On it: \($0)." } ?? "Free right now."
-        guard let count = today.yesterday, count > 0 else { return now }
-        return "\(now) Did \(count) \(count == 1 ? "thing" : "things") yesterday."
-    }
-
     var body: some View {
-        NIPage("Your agent", ask: NIAsk(placeholder: "Ask \(own.name) anything", context: "The person is on your own page: your name (\(own.name)), voice, look and what you remember."),
-               refresh: { await own.refresh(); await load.refresh() }) {
-            NIRoundButton(icon: "settings", label: "All settings") { toSettings() }
-        } content: {
+        NIPage("Name and model", ask: NIAsk(placeholder: "Ask \(own.name) anything", context: "The person is on the page with your name (\(own.name)), voice, look and AI model."),
+               refresh: { await own.refresh() }) {
             VStack(spacing: 0) {
-                iOSAgentOrb(status: load.value?.doing == nil ? .resting : .working, size: 112)
-                Text(own.name).ni(.title).padding(.top, 34).accessibilityAddTraits(.isHeader)
-                Text(line ?? " ").ni(.sub).foregroundStyle(NI.quiet).multilineTextAlignment(.center).padding(.top, 4)
+                iOSAgentOrb(status: .resting, size: 112)
+                Text(own.name).ni(.title).foregroundStyle(NI.foreground).padding(.top, 34).accessibilityAddTraits(.isHeader)
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, 34).padding(.bottom, 22)
-            row("Name", own.name) { naming = true }
-            row("Voice", AgentVoice.current?.name ?? "") { AppRouter.shared.open(.agents(.voice)) }
-            row("Color and hat", own.look.words) { AppRouter.shared.open(.agents(.look)) }
-            row("Which AI model it uses", models.selectedModel.displayName) { choosing = true }
-            row("What \(own.name) remembers about you", nil) { AppRouter.shared.open(.agents(.knows)) }
+            .padding(.top, 24).padding(.bottom, 6)
+            NIGroup(inset: 37) {
+                row("pencil", "Name", own.name) { naming = true }
+                row("audio-lines", "Voice", AgentVoice.current?.name) { AppRouter.shared.open(.agents(.voice)) }
+                row("palette", "Color and hat", own.look.words) { AppRouter.shared.open(.agents(.look)) }
+            }
+            NIGroup(inset: 37) { row("cpu", "AI model", models.selectedModel.displayName) { choosing = true } }
         }
         .task { await own.refresh() }
-        .task { await load.refresh() }
         .sheet(isPresented: $choosing) { ModelSheet() }
-        #if DEBUG
-        .task { if PreviewServer.value("-previewPage") == "PhModel" { choosing = true } }
-        #endif
         .sheet(isPresented: $naming) {
             RenameSheet(question: "What should it be called?", detail: "It answers to this name when you talk.", name: own.name) { try await own.rename($0) }
         }
-    }
-
-    /// Back where it was opened from, when that is Settings.
-    private func toSettings() {
-        let path = AppRouter.shared.path
-        if path.dropLast().last == .settings(.main) { AppRouter.shared.back() } else { AppRouter.shared.open(.settings(.main)) }
-    }
-
-    private func row(_ title: String, _ value: String?, _ open: @escaping () -> Void) -> some View {
-        Button(action: open) {
-            NIRow(title: title, trail: { if let value { Text(value) } else { NIChevron() } })
+        #if DEBUG
+        .task {
+            switch PreviewServer.value("-previewPage") {
+            case "PhModel": choosing = true
+            case "PhName": naming = true
+            default: break
+            }
         }
-        .buttonStyle(.niPress)
+        #endif
+    }
+
+    private func row(_ icon: String, _ title: String, _ value: String?, _ open: @escaping () -> Void) -> some View {
+        Button(action: open) { NIGroupRow(icon: icon, title: title, value: value) }.buttonStyle(.niPress)
     }
 }
 
@@ -230,59 +203,5 @@ struct AgentLookPage: View {
         change(&look)
         guard look != own.look else { return }
         Task { do { try await own.wear(look) } catch { Toasts.shared.show(AppAPI.words(error)) } }
-    }
-}
-
-
-struct AgentKnowsPage: View {
-    @ObservedObject private var own = OwnAgent.shared
-    @StateObject private var load = KeptLoad { try await AgentsAPI.remembered() }
-
-    var body: some View {
-        NIPage("What \(own.name) remembers", ask: NIAsk(placeholder: "“Remember that…”", context: context), refresh: { await load.refresh() }) {
-            KeptContent(load) { things in
-                if things.isEmpty { NIEmpty(title: "Nothing yet.", detail: "Tell \(own.name) what to remember, and it shows here.") }
-                section("About the shop", things.filter { !$0.isMine })
-                section("About you", things.filter(\.isMine))
-            }
-        }
-        .task { await own.refresh() }
-    }
-
-    @ViewBuilder private func section(_ title: String, _ things: [Remembered]) -> some View {
-        if !things.isEmpty {
-            NIListHead(title, count: things.count).firstOnPage(title == "About the shop" || load.value?.contains { !$0.isMine } != true)
-            ForEach(things) { thing in
-                HStack(spacing: 0) {
-                    NIRow(title: thing.text, detail: thing.from.isEmpty ? nil : Text(thing.from), line: false)
-                    Button("Forget") { forget(thing) }
-                        .font(.ni(13)).foregroundStyle(NI.quiet)
-                        .padding(.leading, 14).frame(minHeight: 44).contentShape(Rectangle())
-                        .accessibilityLabel("Forget: \(thing.text)")
-                }
-                .overlay(alignment: .bottom) { NI.line.frame(height: 1) }
-            }
-        }
-    }
-
-    private func forget(_ thing: Remembered) {
-        let before = load.value
-        load.value?.removeAll { $0.id == thing.id }
-        Task {
-            do {
-                try await AgentsAPI.forget(thing)
-                Toasts.shared.show("Forgotten") {
-                    do { try await AgentsAPI.remember(thing) } catch { Toasts.shared.show(AppAPI.words(error)) }
-                    await load.refresh()
-                }
-            } catch {
-                load.value = before
-                Toasts.shared.show(AppAPI.words(error))
-            }
-        }
-    }
-
-    private var context: String {
-        "The person is on the page of what you remember about them and their work. If they say what to remember or forget, do that."
     }
 }

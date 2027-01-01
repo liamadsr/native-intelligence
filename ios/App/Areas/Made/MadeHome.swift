@@ -3,6 +3,9 @@ import SwiftUI
 /// Made for you: the docs and pages the agents made, newest first, then what changed lately. Nothing
 /// that waits for the person is here; that is on To do.
 struct MadeHome: View {
+    /// One of the bar's places, or a page over another.
+    var place = true
+
     private enum Shown: Hashable { case all, docs, pages }
 
     @ObservedObject private var store = MadeStore.shared
@@ -14,7 +17,7 @@ struct MadeHome: View {
     private var rows: [MadeStore.Row] { shown == .all ? store.recent : shown == .docs ? store.docs : store.pages }
 
     var body: some View {
-        NIPage("Made for you", leading: .menu, ask: NIAsk(placeholder: "“Make a price list”", context: "The person is on Made for you: the docs and pages that were made for them."), tabs: true,
+        NIPage("Made for you", leading: place ? .menu : .back, ask: NIAsk(placeholder: "“Make a price list”", context: "The person is on Made for you: the docs and pages that were made for them."), tabs: place,
                refresh: { await store.load() }) {
             NISearchAndMe(name: account.personName)
         } content: {

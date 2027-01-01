@@ -2,9 +2,10 @@ import SwiftUI
 
 enum AgentsRoute: Hashable {
     case list
-    /// The person's own agent.
-    case mine
-    case name, look, voice, knows
+    /// The person's own agent: its work, and what it remembers.
+    case mine, knows
+    /// Name and model, and the pages it opens.
+    case name, look, voice
     case agent(id: String)
     /// The conversation with one agent, where its jobs go.
     case thread(id: String)
@@ -20,11 +21,11 @@ struct AgentsPages: View {
         switch route {
         case .list: AgentsListPage()
         case .new: AgentsListPage(adding: true)
-        case .mine: MyAgentPage()
-        case .name: MyAgentPage(naming: true)
+        case .mine: AgentHome()
+        case .name: AgentNamePage()
         case .look: AgentLookPage()
         case .voice: AgentVoicePage()
-        case .knows: AgentKnowsPage()
+        case .knows: AgentHome(part: .notes)
         case .agent(let id): AgentPage(id: id)
         case .thread(let id): AgentThreadPage(id: id)
         case .flow(let id): FlowPage(id: id)

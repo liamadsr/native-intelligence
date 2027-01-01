@@ -3,13 +3,63 @@ import SwiftUI
 /// Everything there is to do, by who has to move: the person, their agents, or the person by hand.
 struct TodoHome: View {
     @ObservedObject private var needs = NeedsYou.shared
-    @ObservedObject private var todos = MyTodos.shared
-    @ObservedObject private var projects = ProjectStore.shared
-    @ObservedObject private var incoming = Incoming.shared
     @ObservedObject private var call = AgentCall.shared
 
     @State private var show = TodoRules.Show.everything
     @State private var choosing = false
+
+    var body: some View {
+        NIPage("To do", leading: .menu, ask: ask, tabs: true, refresh: TodoLists.refresh) {
+            NIRoundButton(icon: "list-filter", label: "Show only some") { choosing = true }
+        } content: {
+            if show != .everything {
+                HStack(spacing: 4) {
+                    Text(show.title).ni(.sub).foregroundStyle(NI.quiet)
+                    Spacer()
+                    Button("Show everything") { show = .everything }.buttonStyle(.niSmall(.plain))
+                }
+            }
+            TodoLists(show: show)
+        }
+        .sheet(isPresented: $choosing) {
+            NISheet {
+                ChoiceTitle("What do you want to see?")
+                ForEach(TodoRules.Show.allCases, id: \.self) { choice in ChoiceRow(title: choice.title, detail: about(choice), on: show == choice) { show = choice } }
+            }
+        }
+        .task {
+            if previewOpens("PhTodoShow") { choosing = true }
+            await TodoLists.refresh()
+        }
+    }
+
+    private var ask: NIAsk {
+        var ask = NIAsk(placeholder: "Add something to do", context: "The person is on their To do page.")
+        // During a talk the words belong to the talk.
+        if !call.isOn { ask.submit = { words in await MyTodos.shared.add(words) } }
+        return ask
+    }
+
+    private func about(_ choice: TodoRules.Show) -> String {
+        switch choice {
+        case .everything: TodoRules.waiting(needs.count)
+        case .mine: "What you do by hand"
+        case .today: "Due today or late"
+        case .important: "What costs money or goes to a customer on top"
+        }
+    }
+}
+
+/// The lists themselves: on To do, and on the agent's page in the bar that has one.
+struct TodoLists: View {
+    var show = TodoRules.Show.everything
+    /// On the agent's page: what was made for the person is here too, and team messages have their own place.
+    var onAgent = false
+    @ObservedObject private var needs = NeedsYou.shared
+    @ObservedObject private var todos = MyTodos.shared
+    @ObservedObject private var projects = ProjectStore.shared
+    @ObservedObject private var incoming = Incoming.shared
+    @ObservedObject private var made = MadeStore.shared
 
     private var mine: [Action] {
         let all = todos.mine(without: needs.working)
@@ -31,7 +81,7 @@ struct TodoHome: View {
             }.map(\.element)
         }
     }
-    private var came: [IncomingItem] { incoming.items(needs: needs) }
+    private var came: [IncomingItem] { incoming.items(needs: needs).filter { !onAgent || $0.type != "team_chat_message" } }
     private var ready: Bool { needs.loaded && todos.loaded }
     /// Agents at work, a heading for each.
     private var byAgent: [(name: String, jobs: [NeedsYou.WorkRow])] {
@@ -39,60 +89,24 @@ struct TodoHome: View {
     }
 
     var body: some View {
-        NIPage("To do", leading: .menu, ask: ask, tabs: true, refresh: refresh) {
-            NIRoundButton(icon: "list-filter", label: "Show only some") { choosing = true }
-        } content: {
-            if show != .everything {
-                HStack(spacing: 4) {
-                    Text(show.title).ni(.sub).foregroundStyle(NI.quiet)
-                    Spacer()
-                    Button("Show everything") { show = .everything }.buttonStyle(.niSmall(.plain))
-                }
-            }
-            if ready, show == .everything, needs.items.isEmpty, mine.isEmpty, came.isEmpty { everything } else { lists }
-        }
-        .sheet(isPresented: $choosing) {
-            NISheet {
-                ChoiceTitle("What do you want to see?")
-                ForEach(TodoRules.Show.allCases, id: \.self) { choice in ChoiceRow(title: choice.title, detail: about(choice), on: show == choice) { show = choice } }
-            }
-        }
-        .task {
-            if previewOpens("PhTodoShow") { choosing = true }
-            await refresh()
-        }
+        if !onAgent, ready, show == .everything, needs.items.isEmpty, mine.isEmpty, came.isEmpty { everything } else { lists }
     }
 
-    private var ask: NIAsk {
-        var ask = NIAsk(placeholder: "Add something to do", context: "The person is on their To do page.")
-        // During a talk the words belong to the talk.
-        if !call.isOn { ask.submit = { words in await MyTodos.shared.add(words) } }
-        return ask
-    }
-
-    private func about(_ choice: TodoRules.Show) -> String {
-        switch choice {
-        case .everything: TodoRules.waiting(needs.count)
-        case .mine: "What you do by hand"
-        case .today: "Due today or late"
-        case .important: "What costs money or goes to a customer on top"
-        }
-    }
-
-    private func refresh() async {
-        async let cards: Void = needs.refresh()
-        async let list: Void = todos.refresh()
-        async let names: Void = projects.refresh()
-        async let came: Void = incoming.load()
-        _ = await (cards, list, names, came)
+    static func refresh() async {
+        async let cards: Void = NeedsYou.shared.refresh()
+        async let list: Void = MyTodos.shared.refresh()
+        async let names: Void = ProjectStore.shared.refresh()
+        async let came: Void = Incoming.shared.load()
+        async let made: Void = NIBar.used == .agent ? MadeStore.shared.load() : ()
+        _ = await (cards, list, names, came, made)
     }
 
     // MARK: - The lists
 
     @ViewBuilder private var lists: some View {
         if !waiting.isEmpty {
-            AgentCard(status: .needs, title: "Go through them together", detail: TodoRules.together(needs.count), action: together) { NIWave() }
-                .padding(.top, 2)
+            if !onAgent { AgentCard(status: .needs, title: "Go through them together", detail: TodoRules.together(needs.count), action: together) { NIWave() }
+                .padding(.top, 2) }
             NIListHead("Needs you", count: needs.count)
             ForEach(waiting) { item in
                 Button { AppRouter.shared.open(.todo(.needs(id: item.id))) } label: {
@@ -101,9 +115,18 @@ struct TodoHome: View {
                 .buttonStyle(.niPress)
             }
         }
-        if let problem = needs.problem, !needs.loaded { NILoadFailed(message: problem) { Task { await refresh() } } }
-        else if let problem = todos.problem, !todos.loaded { NILoadFailed(message: problem) { Task { await refresh() } } }
+        if let problem = needs.problem, !needs.loaded { NILoadFailed(message: problem) { Task { await Self.refresh() } } }
+        else if let problem = todos.problem, !todos.loaded { NILoadFailed(message: problem) { Task { await Self.refresh() } } }
         else if !ready { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
+        if onAgent, !made.new.isEmpty {
+            NIListHead("Ready to look at", count: made.new.count, actionLabel: "See all") { AppRouter.shared.go(to: .made) }
+            ForEach(made.new.prefix(3)) { card in
+                Button { made.open(card) } label: {
+                    NIRow(title: card.title, detail: Text(card.line)) { DriveIcon(kind: .document) }
+                }
+                .buttonStyle(.niPress)
+            }
+        }
         if show == .everything, !came.isEmpty {
             NIListHead("Incoming", count: came.count, actionLabel: "See all") { AppRouter.shared.open(.todo(.incoming)) }
             ForEach(came.prefix(3)) { IncomingRow(item: $0) }

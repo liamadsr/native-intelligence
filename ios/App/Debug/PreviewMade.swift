@@ -9,7 +9,7 @@ extension PreviewServer {
     static let valentine = #"{"id":"valentine","title":"Valentine’s week, day by day","content_preview":" ## Monday\n\nTulips and roses land at 6 AM. Lena strips and buckets them.\n\n## Tuesday\n\nThe 40 small bouquets for Harbor Road, and the ribbon.\n\n## Wednesday\n\nPhone orders close at noon.","created_by_name":"Joseph","created_at":"\#(at(9, day: -1))","updated_at":"\#(at(9, day: -1))"},"#
 
     static var made: [Answer] {
-        guard let page = value("-previewPage"), page.hasPrefix("PhMade") else { return [] }
+        guard let page = value("-previewPage"), page.hasPrefix("PhMade") || page == "PhVarAgent" else { return [] }
         if page == "PhMadeNone" {
             return [Answer("GET", "/api/account/documents*", #"{"documents":[]}"#), Answer("GET", "/api/account/spreadsheets*", #"{"spreadsheets":[]}"#),
                     Answer("GET", "/api/account/feed*", #"{"entries":[]}"#), Answer("GET", "/api/account/website/keep*", #"{"site":null,"changed":[]}"#)]
@@ -27,7 +27,7 @@ extension PreviewServer {
 
     static var incoming: [Answer] {
         let page = value("-previewPage") ?? ""
-        guard page.hasPrefix("PhInc") || page == "PhTodo" || page == "PhTodoFour" else { return [Answer("GET", "/api/account/inbox", #"{"items":[],"held":[],"mail":[]}"#)] }
+        guard page.hasPrefix("PhInc") || page == "PhVarAgent" || page == "PhTodo" || page == "PhTodoFour" else { return [Answer("GET", "/api/account/inbox", #"{"items":[],"held":[],"mail":[]}"#)] }
         func chat(_ id: Int, _ who: String, _ words: String, _ at: String, place: String?, reason: String) -> String {
             let place = place.map { #""\#($0)""# } ?? "null"
             return #"{"key":"n:c\#(id)","source":"notification","category":"messages","at":"\#(at)","title":"\#(who)","body":"\#(words)","unread":true,"count":1,"notificationIds":["\#(made(300 + id))"],"actor":{"id":"m\#(id)","name":"\#(who)","avatarUrl":null},"open":{"kind":"team_chat","channelId":"c\#(id)","messageId":"msg\#(id)","threadRootId":null},"type":"team_chat_message","row":{"id":"\#(made(300 + id))","target_type":"team_chat_message","target_id":"msg\#(id)","metadata":{"channel_kind":"\#(place == "null" ? "dm" : "channel")","reason":"\#(reason)","author_name":"\#(who)","place":\#(place)}}}"#

@@ -15,8 +15,11 @@ struct iOSTeamChatListView: View {
     @State private var adding: TeamChatNewSheet.Step?
     @State private var bell: TeamChatChannel?
     @State private var showsClosed = false
+    /// One of the bar's places, or a page over another.
+    private let place: Bool
 
-    @MainActor init(store: TeamChatStore? = nil) {
+    @MainActor init(store: TeamChatStore? = nil, place: Bool = false) {
+        self.place = place
         #if DEBUG
         if PreviewServer.on { TeamChatFixture.fillShop() }
         #endif
@@ -27,7 +30,7 @@ struct iOSTeamChatListView: View {
     private var dms: [TeamChatChannel] { store.channels.filter { $0.kind == .dm } }
 
     var body: some View {
-        NIPage("Team chat", ask: NIAsk(placeholder: "Tell someone", context: context), refresh: { await load() }) {
+        NIPage("Team chat", leading: place ? .menu : .back, ask: NIAsk(placeholder: "Tell someone", context: context), tabs: place, refresh: { await load() }) {
             NIRoundButton(icon: "square-pen", label: "New message") { adding = .who }
         } content: {
             if !store.hasLoaded {

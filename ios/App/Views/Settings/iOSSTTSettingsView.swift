@@ -34,7 +34,7 @@ struct iOSSTTSettingsView: View {
     private var canChoose: Bool { if case .unsupportedDevice = state { false } else { true } }
 
     var body: some View {
-        NIPage("Writing down speech") {
+        NIPage("Recording") {
             VStack(spacing: 5) {
                 mark.frame(height: 32).padding(.bottom, 9)
                 Text(title).ni(.title).foregroundStyle(NI.foreground).accessibilityAddTraits(.isHeader)
