@@ -10,6 +10,8 @@ final class HeldDraft: ObservableObject {
     @Published private(set) var from: Mailbox?
     @Published private(set) var problem: String?
     @Published private(set) var sending = false
+    /// It was sent or thrown away somewhere else, so there is nothing left to send.
+    @Published private(set) var gone = false
     private var row: Row?
     /// It was sent and nobody knows whether the website heard: looked up before it is sent again.
     private var unsure = false
@@ -61,10 +63,23 @@ final class HeldDraft: ObservableObject {
                 index == 0 && !address.contains("<") ? name.map { "\($0) <\(address)>" } ?? address : address
             }
             card = EmailDraftCard(draftID: inMailbox ? row.providerDraftId ?? row.id : row.id, threadID: row.providerThreadId ?? "", subject: row.subject ?? "", to: to,
-                                  cc: row.ccEmails ?? [], bcc: [], body: row.bodyText ?? Self.plain(row.bodyHtml), isReply: row.isReply ?? !(row.providerThreadId ?? "").isEmpty)
+                                  cc: row.ccEmails ?? [], bcc: [], body: row.bodyText ?? Self.plain(row.bodyHtml), isReply: row.isReply ?? !(row.providerThreadId ?? "").isEmpty, rowID: row.id)
             problem = nil
+            gone = !["pending_review", "edited"].contains(row.status ?? "pending_review")
             if !inMailbox { await findMailbox() }
+            if let now = card { await DraftFacts.shared.load(now) }
+            // The draft holds addresses alone; its conversation may know who they are.
+            if let names = card.flatMap({ DraftFacts.shared.of($0)?.names }) {
+                func named(_ list: [String]) -> [String] { list.map { one in one.contains("<") ? one : names[one.lowercased()].map { "\($0) <\(one)>" } ?? one } }
+                card?.to = named(card?.to ?? [])
+                card?.cc = named(card?.cc ?? [])
+            }
         } catch is CancellationError {
+        } catch let error as URLError where error.code == .cancelled {
+        } catch let error as EveHTTPError where error.status == 404 || error.message.contains("single JSON object") || error.message.contains("no) rows") {
+            // The website deletes a draft once it is sent or put away, and then answers that there is no such row.
+            gone = true
+            problem = card == nil ? "This draft was sent or put away." : nil
         } catch { problem = AppAPI.words(error) }
     }
 
@@ -88,6 +103,7 @@ final class HeldDraft: ObservableObject {
     /// Sends it in a minute. True when it is on its way.
     func send() async -> Bool {
         guard let card, !sending else { return false }
+        guard !gone, CardActions.shared.state(of: card) == .waiting else { Toasts.shared.show("This one isn’t waiting any more."); return false }
         sending = true
         defer { sending = false }
         if inMailbox {
@@ -103,7 +119,8 @@ final class HeldDraft: ObservableObject {
         }
         let shown = CardActions.shared.shown(card)
         guard !shown.to.isEmpty else { Toasts.shared.show("It has nobody to go to yet."); return false }
-        var body: [String: Any] = ["send_at": Date().addingTimeInterval(SendByVoice.undoSeconds).formatted(.iso8601), "account_id": from.id,
+        let at = Date().addingTimeInterval(SendByVoice.undoSeconds)
+        var body: [String: Any] = ["send_at": at.formatted(.iso8601), "account_id": from.id,
                                    "to": shown.to.map { EmailDraftCard.split($0).address }, "cc": shown.cc.map { EmailDraftCard.split($0).address },
                                    "subject": shown.subject, "body_html": Self.html(shown.body)]
         if let thread = row?.providerThreadId, let answers = row?.inReplyToMessageId, !thread.isEmpty, !answers.isEmpty {
@@ -115,16 +132,17 @@ final class HeldDraft: ObservableObject {
             let kept = row?.id
             if let kept { await Self.mark(kept, "approved") }
             let back = takenBack
-            let name = shown.toName
-            AgentCall.shared.note("The email “\(shown.subject)” to \(name) was sent")
-            Toasts.shared.show("Going to \(name) in a minute", seconds: 10) {
-                do {
-                    let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/email/scheduled/\(AppAPI.segment(id))/cancel")
-                    if let kept { await Self.mark(kept, "pending_review") }
-                    back?()
-                    Toasts.shared.show(kept == nil ? "Taken back" : "Taken back. It’s still a draft.")
-                } catch let error as EveHTTPError where error.status == 409 { Toasts.shared.show("It has already gone.") }
-                catch { Toasts.shared.show(AppAPI.words(error)) }
+            CardActions.shared.took(card, as: id, at: at)
+            CardActions.shared.onTakenBack[card.draftID] = {
+                if let kept { Task { await Self.mark(kept, "pending_review") } }
+                back?()
+            }
+            if let kept {
+                // One that failed after all waits again.
+                Task {
+                    await CardActions.shared.settle(card)
+                    if CardActions.shared.state(of: card) == .waiting { await Self.mark(kept, "pending_review") }
+                }
             }
             return true
         } catch { Toasts.shared.show(AppAPI.words(error)); return false }

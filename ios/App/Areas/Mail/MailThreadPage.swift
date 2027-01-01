@@ -86,7 +86,7 @@ struct MailThreadPage: View {
             }
         }
         if let draft = model.draft {
-            MailDraftCard(original: draft, head: draft.isReply ? "Your reply, ready" : "Ready to send", addressed: !draft.isReply) {
+            EmailCardView(original: draft, head: draft.isReply ? "Your reply, ready" : "Ready to send", addressed: !draft.isReply) {
                 Task { await store.load() }
                 AppRouter.shared.back()
             }

@@ -68,7 +68,7 @@ struct AskedSheet: View {
             .padding(.top, 14)
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
-                    if case .card(let card) = piece { ChatCardView(card: card) }
+                    if case .card(let card) = piece { ChatCardView(card: card, words: pieces.said) }
                 }
                 ForEach(chat.inputRequests) { AskedQuestion(request: $0) }
             }

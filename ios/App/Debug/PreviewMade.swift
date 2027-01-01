@@ -27,7 +27,7 @@ extension PreviewServer {
 
     static var incoming: [Answer] {
         let page = value("-previewPage") ?? ""
-        guard page.hasPrefix("PhInc") || page == "PhTodo" else { return [Answer("GET", "/api/account/inbox", #"{"items":[],"held":[],"mail":[]}"#)] }
+        guard page.hasPrefix("PhInc") || page == "PhTodo" || page == "PhTodoFour" else { return [Answer("GET", "/api/account/inbox", #"{"items":[],"held":[],"mail":[]}"#)] }
         func chat(_ id: Int, _ who: String, _ words: String, _ at: String, place: String?, reason: String) -> String {
             let place = place.map { #""\#($0)""# } ?? "null"
             return #"{"key":"n:c\#(id)","source":"notification","category":"messages","at":"\#(at)","title":"\#(who)","body":"\#(words)","unread":true,"count":1,"notificationIds":["\#(made(300 + id))"],"actor":{"id":"m\#(id)","name":"\#(who)","avatarUrl":null},"open":{"kind":"team_chat","channelId":"c\#(id)","messageId":"msg\#(id)","threadRootId":null},"type":"team_chat_message","row":{"id":"\#(made(300 + id))","target_type":"team_chat_message","target_id":"msg\#(id)","metadata":{"channel_kind":"\#(place == "null" ? "dm" : "channel")","reason":"\#(reason)","author_name":"\#(who)","place":\#(place)}}}"#

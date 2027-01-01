@@ -233,7 +233,15 @@ final class iOSEveChatViewModel: ObservableObject {
         var said = messages.filter { !localIDs.contains($0.id) }[...]
         func draft(in message: AgentMessage?) -> EmailDraftCard? {
             guard let message, message.role == .assistant else { return nil }
-            let cards = (pieces[message.id] ?? []).compactMap { if case .card(.email(let draft)) = $0 { draft } else { nil } }
+            let all = pieces[message.id] ?? []
+            let cards = all.compactMap { piece -> EmailDraftCard? in
+                switch piece {
+                // What the website has now, so what goes is what the card shows.
+                case .card(.email(let draft)): draft.rowID.flatMap { WaitingDrafts.shared.held($0).card } ?? draft
+                case .card(.drafts(let refs)): WaitingDrafts.shared.meant(refs, all.said)
+                default: nil
+                }
+            }
             // Two at once: which one can't be told.
             return cards.count == 1 ? cards[0] : nil
         }
@@ -242,8 +250,15 @@ final class iOSEveChatViewModel: ObservableObject {
             said.removeLast()
             if let asked = said.popLast(), asked.role == .user, spokenWords(asked.content).contains("read") { found = draft(in: said.last) }
         }
-        guard let found, CardActions.shared.state(of: found) == .waiting else { return nil }
+        guard let found, CardActions.shared.state(of: found) == .waiting, DraftFacts.shared.of(found)?.gone != true,
+              found.rowID.map({ WaitingDrafts.shared.held($0).gone }) != true else { return nil }
         return found
+    }
+
+    /// The last answer is a draft the agent changed, and it still waits.
+    var justChanged: Bool {
+        guard !isProcessing, let last = messages.last, last.role == .assistant else { return false }
+        return (pieces[last.id] ?? []).contains { if case .card(.email(let draft)) = $0 { draft.was != nil && CardActions.shared.state(of: draft) == .waiting } else { false } }
     }
 
     /// A message that didn't get there, whole.
@@ -345,6 +360,7 @@ final class iOSEveChatViewModel: ObservableObject {
                             pieces[reply.id] = left
                         }
                     }
+                    settleDrafts()
                     streamingPieces = []
                     streamingToolCalls = []
                     streamingContent = nil
@@ -353,9 +369,15 @@ final class iOSEveChatViewModel: ObservableObject {
         }
     }
 
+    /// A draft the agent changed stands only where it was last written.
+    private func settleDrafts() {
+        for (message, now) in zip(messages, ChatPieces.settled(messages.map { pieces[$0.id] ?? [] })) where pieces[message.id] != nil { pieces[message.id] = now }
+    }
+
     private func apply(_ turn: EveTurnProjection) {
         streamingContent = turn.text
-        streamingPieces = ChatPieces.from(turn.parts)
+        // With what came before it, so a changed draft knows its conversation and its old words.
+        streamingPieces = ChatPieces.settled(messages.map { pieces[$0.id] ?? [] } + [ChatPieces.from(turn.parts)]).last ?? []
         inputRequests = turn.requests
         streamingToolCalls = turn.tools.map { tool in
             let id = toolIDs[tool.id] ?? UUID()
@@ -502,6 +524,7 @@ final class iOSEveChatViewModel: ObservableObject {
                 return AgentMessage(id: messageID, threadId: id, role: role, content: text, timestamp: AppAPI.date(row["created_at"] as? String) ?? Date())
             }
             pieces = cards
+            settleDrafts()
             photos = pictures
             currentSessionId = id
             if selectedAgent == nil, let personaID = UserDefaults.standard.string(forKey: "dial8.chat.persona.\(owner).\(id)").flatMap(UUID.init(uuidString:)) {
@@ -571,6 +594,7 @@ extension iOSEveChatViewModel {
             messages.append(line)
             pieces[line.id] = parts
         }
+        settleDrafts()
     }
 }
 #endif

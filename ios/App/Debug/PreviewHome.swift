@@ -25,6 +25,9 @@ extension PreviewServer {
     Deliveries from 7 AM, two vans, 38 stops.
     """
 
+    static let quote = "Hi Nora,\n\nHere’s the quote for June 12: $4,800 for the arch, 14 tables and the bouquets, with delivery. A $1,200 deposit holds the date.\n\nAlex"
+    static let warmer = quote.replacingOccurrences(of: "Here’s the", with: "I loved the barn, and I keep thinking about flowers along that back wall. Here’s the")
+
     static var home: [Answer] {
         let space = workspace.uuidString.lowercased()
         return [
@@ -46,6 +49,11 @@ extension PreviewServer {
             "capture":[{"kind":"capture","score":0.7,"capture":{"id":"00000000-0000-4000-8000-0000000000c1","title":"Nora, wedding flowers"}}],
             "spreadsheet":[{"kind":"spreadsheet","score":0.5,"id":"s1","title":"Spring price list"}]}}
             """),
+            // The two emails that wait, and the conversations they are in.
+            Answer("GET", "/api/account/email/drafts/d4", #"{"draft":{"id":"d4","subject":"Re: Invoice 1042","to_emails":["hannah@harborandpine.example"],"cc_emails":[],"status":"pending_review","provider_draft_id":"md4","provider_thread_id":"t4","is_reply":true,"body_text":"Hi Hannah, sorry about that. Invoice 1042 is attached, $1,850, due January 15."}}"#),
+            Answer("GET", "/api/account/email/threads/t4", #"{"threadId":"t4","accountId":"m1","mailboxEmail":"alex@fernhillflowers.example","subject":"Invoice 1042","messages":[{"id":"m41","from":{"name":"Hannah Cole","email":"hannah@harborandpine.example"},"to":[{"name":"Alex Rivera","email":"alex@fernhillflowers.example"}],"date":"\#(at(16, 0, day: -1))","isDraft":false,"bodyText":"I don’t think we ever got invoice 1042. Can you send it to me?","attachments":[]},{"id":"md4","to":[{"name":null,"email":"hannah@harborandpine.example"}],"isDraft":true,"bodyText":"Hi Hannah","attachments":[{"name":"Invoice 1042.pdf","size":51200}]}]}"#),
+            Answer("GET", "/api/account/email/threads/tq", #"{"threadId":"tq","accountId":"m1","mailboxEmail":"alex@fernhillflowers.example","subject":"Your wedding flowers, June 12","messages":[{"id":"d1","to":[{"name":"Nora Whitfield","email":"nora@whitfield.example"}],"isDraft":true,"bodyText":"Hi Nora","attachments":[]}]}"#),
+            Answer("GET", "/api/account/email/threads/t20", #"{"threadId":"t20","accountId":"m1","mailboxEmail":"alex@fernhillflowers.example","subject":"400 tulips a week","messages":[{"id":"d2","to":[{"name":"Priya Shah","email":"priya@tidewater.example"}],"isDraft":true,"bodyText":"Hi Priya","attachments":[]}]}"#),
             Answer("GET", "/api/account/workspace/features", #"{"edition":"full","effectiveFeatures":"all"}"#),
             Answer("GET", "/api/calendar/events*", """
             {"events":[{"id":"e1","title":"Amara from The Alder Hotel","start":"\(at(23, 30))","end":"\(at(23, 59))","isAllDay":false}]}
@@ -58,10 +66,16 @@ extension iOSEveChatViewModel {
     /// The conversation as it stands at each of the design's talk screens.
     func showPreview(_ page: String) {
         func email(_ body: String) -> ChatPiece {
-            .card(.email(EmailDraftCard(draftID: "d1", threadID: "t1", subject: "Your wedding flowers, June 12", to: ["Nora Whitfield <nora@whitfield.example>"], cc: [], bcc: [],
+            .card(.email(EmailDraftCard(draftID: "d1", threadID: "tq", subject: "Your wedding flowers, June 12", to: ["Nora Whitfield <nora@whitfield.example>"], cc: [], bcc: [],
                                         body: body, isReply: false)))
         }
+        let warmer = ChatPiece.card(.email(EmailDraftCard(draftID: "md1b", threadID: "", subject: "Your wedding flowers, June 12", to: ["nora@whitfield.example"], cc: [], bcc: [],
+                                                          body: PreviewServer.warmer, isReply: false, replaces: "d1")))
+        let waiting = ChatPiece.card(.drafts([DraftRef(id: "d1"), DraftRef(id: "d4")]))
         var lines: [(AgentMessageRole, [ChatPiece])] = []
+        if page == "PhChatReady" { lines = [(.user, [.text("What’s ready to send?")]), (.assistant, [.text("Two emails. Nora’s quote is first."), waiting])] }
+        if page == "PhChatReply" { lines = [(.user, [.text("Show me the reply to Harbor & Pine")]), (.assistant, [.text("Hannah says invoice 1042 never came. This sends it again."), .card(.drafts([DraftRef(id: "d4")]))])] }
+        if page == "PhChatRevised" { lines = [(.assistant, [email(PreviewServer.quote)]), (.user, [.text("Say I loved the barn")]), (.assistant, [.text("Added."), warmer])] }
         if page.hasPrefix("PhTalk") {
             lines.append((.user, [.text("What needs me this morning?")]))
             if page != "PhTalk" { lines.append((.assistant, [.text("Three things. Nora’s quote is written, so let’s start there.")])) }
@@ -71,7 +85,11 @@ extension iOSEveChatViewModel {
             if ["PhTalkMail", "PhTalkWarm"].contains(page) {
                 lines.append((.user, [.text("Read it to me.")]))
                 lines.append((.assistant, [.text("It’s $4,800, the same as you told Nora yesterday. Anything to change?"),
-                                           email("Hi Nora,\n\nHere’s the quote for June 12: $4,800 for the arch, 14 tables and the bouquets, with delivery. A $1,200 deposit holds the date.\n\nAlex")]))
+                                           email(PreviewServer.quote)]))
+            }
+            if page == "PhTalkWarm" { lines += [(.user, [.text("Say I loved the barn.")]), (.assistant, [.text("Added. Send it to Nora?"), warmer])] }
+            if page == "PhTalkHarbor" {
+                lines += [(.user, [.text("What about Harbor & Pine?")]), (.assistant, [.text("Hannah never got invoice 1042. I wrote this, with the invoice in it."), waiting])]
             }
         }
         if ["PhConnect", "PhConnectType", "PhReading"].contains(page) {

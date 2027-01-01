@@ -7,6 +7,9 @@ struct NeedsPage: View {
     @ObservedObject private var asked = AskAnywhere.shared
     @ObservedObject private var actions = CardActions.shared
     @StateObject private var draft = HeldDraft()
+    @ObservedObject private var mailFacts = DraftFacts.shared
+    /// Why the email waits for a press.
+    @State private var why: SendByVoice.Reason?
     /// Kept, so the page doesn't empty while its answer is on the way.
     @State private var item: NeedItem?
     @State private var place: (at: Int, of: Int)?
@@ -97,7 +100,9 @@ struct NeedsPage: View {
 
     @ViewBuilder private var email: some View {
         if let card = draft.card, draft.written {
-            MailWords(draft: actions.shown(card), from: draft.from?.accountEmail).padding(.top, 18)
+            EmailPaper(draft: actions.shown(card), from: draft.from?.accountEmail).padding(.top, 18)
+                .task(id: [card.draftID, actions.shown(card).body, mailFacts.of(card)?.files.joined() ?? ""]) { why = await actions.needsPress(card) }
+            if let why { PressWhy(reason: why) }
         } else if draftID != nil, draft.problem == nil, draft.card == nil {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         } else if let problem = draft.problem {
@@ -370,28 +375,4 @@ struct NeedsPage: View {
 
 private extension Array {
     subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
-}
-
-/// An email as it will go: its subject, who gets it, and the words.
-struct MailWords: View {
-    let draft: EmailDraftCard
-    var from: String?
-
-    var body: some View {
-        NICardFrame {
-            NICardHead(section: .mail, text: draft.isReply ? "Reply" : "Email")
-            if !draft.subject.isEmpty { Text(draft.subject).ni(.card).padding(.top, 2) }
-            Rectangle().fill(NI.line).frame(height: 1).padding(.top, 10)
-            line("To", draft.to)
-            if !draft.cc.isEmpty { line("Copy to", draft.cc) }
-            if let from { line("From", [from]) }
-            Text(draft.body).ni(.body).textSelection(.enabled).padding(.top, 12)
-        }
-    }
-
-    @ViewBuilder private func line(_ name: String, _ people: [String]) -> some View {
-        let who = people.map { let who = EmailDraftCard.split($0); return who.name.map { "\($0), \(who.address)" } ?? who.address }.joined(separator: "; ")
-        Text("\(Text(name + "  ").foregroundStyle(NI.quiet))\(who.isEmpty ? "Nobody yet" : who)").ni(.small).padding(.vertical, 9)
-        Rectangle().fill(NI.line).frame(height: 1)
-    }
 }

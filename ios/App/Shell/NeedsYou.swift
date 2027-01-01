@@ -232,7 +232,7 @@ final class NeedsYou: ObservableObject {
             let kept = writtenHere
             found = found.map { item in var item = item; item.threadID = item.draftID.flatMap { threads[$0] }; return item }
             let carded = Set((kept + found).compactMap(\.draftID))
-            found += drafts.filter { $0.waits && !carded.contains($0.id) && !carded.contains($0.providerDraftId ?? "") && !CardActions.shared.isAway($0.providerDraftId) && !leaving.contains($0.id) }.map(Self.item)
+            found += drafts.filter { $0.waits && !carded.contains($0.id) && !carded.contains($0.providerDraftId ?? "") && !CardActions.shared.isAway($0.providerDraftId) && !CardActions.shared.isAway($0.id) && !leaving.contains($0.id) }.map(Self.item)
             // A card can come in both lists.
             var seen: Set<String> = []
             items = (kept + found).filter { seen.insert($0.id).inserted }.sorted { ($0.at ?? .distantPast) > ($1.at ?? .distantPast) }

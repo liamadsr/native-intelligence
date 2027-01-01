@@ -123,7 +123,7 @@ struct PiecesView: View {
                     LongAnswerCard(answer: long, at: at)
                 } else if !shown.isEmpty { AgentWords { ReplyWords(text: shown) } }
             case .card(let card):
-                ChatCardView(card: card).padding(.vertical, 4)
+                ChatCardView(card: card, words: pieces.said).padding(.vertical, 4)
             }
         }
     }
@@ -163,83 +163,16 @@ private struct LongAnswerCard: View {
 
 struct ChatCardView: View {
     let card: ChatCard
+    /// What the agent said with it.
+    var words = ""
 
     var body: some View {
         switch card {
         case .email(let draft): EmailCardView(original: draft)
+        case .drafts(let refs): WaitingDraftsCard(refs: refs, words: words)
         case .list(let list): ListCardView(list: list)
         case .approval(let id, let message): ApprovalCardView(id: id, message: message)
         }
-    }
-}
-
-/// A message the agent wrote. Send holds it a minute, so it can be taken back.
-struct EmailCardView: View {
-    let original: EmailDraftCard
-    @ObservedObject private var actions = CardActions.shared
-    @State private var why: SendByVoice.Reason?
-    @State private var editing = false
-
-    private var draft: EmailDraftCard { actions.shown(original) }
-
-    var body: some View {
-        switch actions.state(of: original) {
-        case .waiting: open
-        case .going(_, let at):
-            TimelineView(.periodic(from: .now, by: 1)) { time in
-                HStack(spacing: 12) {
-                    NIFold(icon: "check", title: "Going to \(draft.toName)",
-                           detail: time.date < at ? "Undo until \(at.formatted(date: .omitted, time: .shortened))" : draft.subject)
-                        .overlay(alignment: .trailing) {
-                            if time.date < at {
-                                Button("Undo") { Task { await actions.undo(original) } }
-                                    .font(.ni(15, .semibold)).foregroundStyle(NI.foreground).frame(minHeight: 44).padding(.trailing, 16)
-                            }
-                        }
-                }
-            }
-            .task { await actions.settle(original) }
-        case .sent(let at): NIFold(icon: "check", title: "Sent to \(draft.toName)", detail: at.formatted(date: .omitted, time: .shortened))
-        case .discarded: NIFold(icon: "trash-2", title: "Put away", detail: draft.subject)
-        }
-    }
-
-    private var open: some View {
-        NICardFrame {
-            NICardHead(section: .mail, text: draft.isReply ? "Reply" : "Email")
-            if !draft.subject.isEmpty { Text(draft.subject).ni(.card).padding(.top, 2) }
-            Rectangle().fill(NI.line).frame(height: 1).padding(.top, 10)
-            if !draft.to.isEmpty {
-                (Text("To  ").foregroundStyle(NI.quiet) + Text(draft.to.map { let who = EmailDraftCard.split($0); return who.name.map { "\($0), \(who.address)" } ?? who.address }.joined(separator: "; ")))
-                    .ni(.small).padding(.vertical, 9)
-                Rectangle().fill(NI.line).frame(height: 1)
-            }
-            ForEach([("Cc", draft.cc), ("Bcc", draft.bcc)].filter { !$0.1.isEmpty }, id: \.0) { word, people in
-                (Text(word + "  ").foregroundStyle(NI.quiet) + Text(people.map { let who = EmailDraftCard.split($0); return who.name.map { "\($0), \(who.address)" } ?? who.address }.joined(separator: "; ")))
-                    .ni(.small).padding(.vertical, 9)
-                Rectangle().fill(NI.line).frame(height: 1)
-            }
-            Text(draft.body).ni(.body).textSelection(.enabled).padding(.top, 12)
-            HStack(spacing: 8) {
-                Button("Edit") { editing = true }.buttonStyle(.niCard(.second))
-                Button("Send") {
-                    Task { if let problem = await actions.send(original) { Toasts.shared.show(problem) } }
-                }
-                .buttonStyle(.niCard(.primary))
-                .disabled(actions.busy.contains(original.draftID))
-            }
-            .padding(.top, 14)
-            if let why {
-                HStack(spacing: 8) {
-                    NIIcon("hand", size: 17)
-                    Text(why.why).ni(.small)
-                }
-                .foregroundStyle(NI.quiet)
-                .padding(.top, 12)
-            }
-        }
-        .task(id: draft) { why = await actions.needsPress(original) }
-        .sheet(isPresented: $editing) { DraftEditor(draft: draft) }
     }
 }
 
@@ -260,7 +193,7 @@ struct DraftEditor: View {
         VStack(spacing: 0) {
             NITopBar(leading: .close) { NIBarTitle("Edit") } trailing: {
                 NIRoundButton(icon: "check", label: "Keep the changes", fill: NI.primary, ink: NI.onPrimary) {
-                    CardActions.shared.edit(EmailDraftCard(draftID: draft.draftID, threadID: draft.threadID, subject: subject, to: draft.to, cc: draft.cc, bcc: draft.bcc, body: words, isReply: draft.isReply))
+                    CardActions.shared.edit(draft.saying(subject, words))
                     dismiss()
                 }
             }

@@ -151,7 +151,7 @@ private struct DraftHere: View {
             if gone { NIFold(title: "On its way", detail: draft.card?.subject) }
             else if let card = draft.card {
                 VStack(spacing: 10) {
-                    MailWords(draft: actions.shown(card), from: draft.from?.accountEmail)
+                    EmailPaper(draft: actions.shown(card), from: draft.from?.accountEmail)
                     HStack(spacing: 8) {
                         Button("Edit") { editing = true }.buttonStyle(.niCard(.second))
                         Button("Send") { Task { gone = await draft.send() } }.buttonStyle(.niCard(.second)).disabled(draft.sending)

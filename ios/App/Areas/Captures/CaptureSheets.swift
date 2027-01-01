@@ -51,7 +51,7 @@ struct ShareCaptureSheet: View {
 
     /// Shown before it goes: it leaves the space, to somebody outside it.
     @ViewBuilder private func letter(_ card: EmailDraftCard) -> some View {
-        MailWords(draft: card, from: mail.from?.accountEmail)
+        EmailPaper(draft: card, from: mail.from?.accountEmail)
         if made?.hasWords == true {
             Text("These notes already have a link, and it also shows every word that was said.").ni(.sub).foregroundStyle(NI.Ink.amber).padding(.top, 12)
         }

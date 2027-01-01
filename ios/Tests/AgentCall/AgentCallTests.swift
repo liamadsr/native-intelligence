@@ -111,5 +111,52 @@ enum AgentCallTests {
         check(ChatPieces.from([["type": "dynamic-tool", "toolName": "mcp__other__pay", "state": "output-available", "output": held]]).isEmpty, "never a connected app’s own words")
         let list = ChatPieces.from([["type": "tool-show", "state": "output-available", "output": ["success": true, "card": ["kind": "list", "title": "Due"], "count": 12, "items": [["id": "a", "title": "Ribbon"]]]]])
         if case .card(.list(let card)) = list.first { check(card.count == 12 && card.rows.first?.title == "Ribbon", "a list") } else { check(false, "a saved list card") }
+        changes(draft)
+    }
+
+    static func changes(_ draft: (String, String) -> [String: Any]) {
+        func revise(_ old: String, _ now: String, row: String?, _ body: String) -> [String: Any] {
+            ["type": "tool-revise_email_draft", "state": "output-available", "input": ["draft_id": old, "body": body],
+             "output": ["success": true, "draft_row_id": row as Any? ?? NSNull(), "draft_id": now, "mailbox_updated": true, "subject": "Hi", "to": ["nora@whitfield.example"], "cc": [String]()] as [String: Any]]
+        }
+        func look(_ ids: [String]) -> [String: Any] {
+            ["type": "tool-get_email_drafts", "state": "output-available", "input": [String: Any](),
+             "output": ["success": true, "count": ids.count, "drafts": ids.map { ["id": $0, "status": "pending_review", "provider_draft_id": "m-" + $0, "body_text": "old " + $0] }] as [String: Any]]
+        }
+        func emails(_ pieces: [ChatPiece]) -> [EmailDraftCard] { pieces.compactMap { if case .card(.email(let card)) = $0 { card } else { nil } } }
+        func refs(_ pieces: [ChatPiece]) -> [String] { pieces.flatMap { if case .card(.drafts(let refs)) = $0 { refs.map(\.id) } else { [String]() } } }
+
+        let talk = ChatPieces.settled([ChatPieces.from([draft("d1", "one")]), ChatPieces.from([revise("d1", "d1b", row: "r1", "two")]), ChatPieces.from([revise("d1b", "d1c", row: "r1", "three")])])
+        check(emails(talk[0]).isEmpty && emails(talk[1]).isEmpty, "the old versions are gone, so they can’t be sent")
+        let last = emails(talk[2]).first
+        check(last?.draftID == "d1c" && last?.threadID == "t1" && last?.rowID == "r1" && last?.toName == "Nora Whitfield", "a change keeps the conversation and the name")
+        check(last?.was?.body == "two", "and the words just before it")
+        check(ChatPieces.settled(talk) == talk, "settling twice changes nothing")
+        let same = ChatPieces.settled([ChatPieces.from([draft("d1", "one")]), ChatPieces.from([revise("d1", "d1", row: "r1", "two")])])
+        check(emails(same[0]).isEmpty && emails(same[1]).first?.body == "two", "a mailbox that keeps the id")
+        let found = ChatPieces.from([look(["r1", "r2"]), revise("r1", "m9", row: "r1", "new")])
+        check(refs(found).isEmpty && emails(found).first?.was?.body == "old r1", "looked up only to change it")
+        let later = ChatPieces.settled([ChatPieces.from([look(["r1", "r2"])]), ChatPieces.from([revise("m-r1", "m9", row: "r1", "new")])])
+        check(refs(later[0]) == ["r2"] && emails(later[1]).count == 1, "the others stay where they were")
+        check(refs(ChatPieces.from([["type": "tool-get_email_drafts", "state": "output-available", "output": ["scrubbed": "mail", "success": true, "count": 1, "draft_ids": ["r1"]] as [String: Any]]])) == ["r1"], "a saved chat keeps the ids")
+        check(ChatPieces.from([look([])]).isEmpty, "no drafts, no card")
+        check(refs(ChatPieces.from([look(["r1", "r2"]), ["type": "tool-discard_email_draft", "state": "output-available", "input": ["draft_ids": ["draft:r1"]], "output": ["success": true]]])) == ["r2"], "one put away")
+        var other = draft("d2", "two")
+        other["input"] = ["to": ["theo@fernhill.example"], "subject": "Hi", "body": "two"] as [String: Any]
+        check(emails(ChatPieces.from([draft("d1", "one"), other])).count == 2, "two people, two emails")
+
+        func marked(_ old: String, _ new: String) -> [String] { ChangedWords.runs(from: old, to: new).filter(\.new).map(\.text) }
+        check(marked("Hi Nora,\n\nHere’s the quote.", "Hi Nora,\n\nI loved the barn. Here’s the quote.") == ["I loved the barn."], "a new sentence")
+        check(marked("See you Friday then", "See you then").isEmpty, "words taken out leave no mark")
+        let text = " One\n\ntwo  three\n"
+        check(ChangedWords.runs(from: "", to: text).map(\.text).joined() == text, "nothing is lost")
+        check(ChangedWords.runs(from: text, to: text) == [.init(text: text, new: false)], "nothing changed")
+
+        func to(_ who: String, _ subject: String) -> EmailDraftCard { EmailDraftCard(draftID: who, threadID: "", subject: subject, to: [who], cc: [], bcc: [], body: "", isReply: false) }
+        let two = [to("hannah@harborandpine.example", "Re: Invoice 1042"), to("Nora Whitfield <nora@whitfield.example>", "Your wedding flowers, June 12")]
+        check(DraftsNamed.order(two, by: "Nora’s quote is first, then Hannah.") == ([1, 0], 2), "in the order they are said")
+        check(DraftsNamed.order(two, by: "Invoice 1042 is written.") == ([0, 1], 1), "by what it is about")
+        check(DraftsNamed.order([to("ann@a.example", "Hi")], by: "I planned it").named == 0, "never part of a word")
+        check(SendByVoice.decide(recipients: two[0].recipients, subject: "Hello", body: "Here it is", files: ["Invoice 1042.pdf"], known: ["hannah@harborandpine.example"]) == .needsPress(.bill), "a bill that is only attached")
     }
 }

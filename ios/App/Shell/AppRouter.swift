@@ -65,6 +65,8 @@ final class AppRouter: ObservableObject {
         NeedsYou.shared.forget()
         Incoming.shared.forget(signedOut: signedOut)
         MadeStore.shared.forget()
+        WaitingDrafts.shared.forget()
+        DraftFacts.shared.forget()
         if signedOut {
             Outbox.shared.forget()
             AgentThreads.forget()

@@ -15,7 +15,7 @@ struct MailComposePage: View {
 
     var body: some View {
         NIPage("New email", ask: ask) {
-            if let draft { MailDraftCard(original: draft, head: "Ready to send", addressed: true) { AppRouter.shared.back() } }
+            if let draft { EmailCardView(original: draft, head: "Ready to send") { AppRouter.shared.back() } }
             else if asked != nil { answer }
             else { start }
         }

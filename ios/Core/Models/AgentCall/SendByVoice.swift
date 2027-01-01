@@ -24,6 +24,8 @@ enum SendByVoice {
         /// Someone they haven't written to before: who.
         case newPerson(String)
         case money
+        /// A bill, which is money too.
+        case bill
         /// Who they write to couldn't be checked.
         case unchecked
 
@@ -32,6 +34,7 @@ enum SendByVoice {
             switch self {
             case .newPerson(let name): "\(name) is new, so this needs your press."
             case .money: "There’s money in it, so this needs your press."
+            case .bill: "There’s a bill in it, so this needs your press."
             case .unchecked: "I couldn’t check who this goes to, so it needs your press."
             }
         }
@@ -41,6 +44,7 @@ enum SendByVoice {
             switch self {
             case .newPerson(let name): "You haven’t written to \(name) before. Press Send and it goes."
             case .money: "There’s money in this one. Press Send and it goes."
+            case .bill: "There’s a bill in this one. Press Send and it goes."
             case .unchecked: "I couldn’t check who this goes to. Press Send and it goes."
             }
         }
@@ -78,9 +82,12 @@ enum SendByVoice {
 
     /// - Parameters:
     ///   - recipients: everyone it goes to, copies included, by address, with the name to say.
+    ///   - files: the names of what is attached.
     ///   - known: the addresses among them the person already writes to; nil when that couldn't be read.
-    static func decide(recipients: [(address: String, name: String?)], subject: String, body: String, known: Set<String>?) -> Decision {
-        if hasMoney(subject + "\n" + body) { return .needsPress(.money) }
+    static func decide(recipients: [(address: String, name: String?)], subject: String, body: String, files: [String] = [], known: Set<String>?) -> Decision {
+        let all = ([subject, body] + files).joined(separator: "\n")
+        if all.range(of: #"(?i:\binvoices?\b)|\bbills?\b"#, options: .regularExpression) != nil { return .needsPress(.bill) }
+        if hasMoney(all) { return .needsPress(.money) }
         guard let known, !recipients.isEmpty else { return .needsPress(.unchecked) }
         let known_ = Set(known.map { $0.lowercased() })
         if let new = recipients.first(where: { !known_.contains($0.address.lowercased()) }) {

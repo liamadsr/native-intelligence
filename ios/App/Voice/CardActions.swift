@@ -91,7 +91,9 @@ final class CardActions: ObservableObject {
         if let reason = await needsPress(original) { return reason.said }
         // Changed by hand while it was being checked.
         guard shown(original) == draft else { return SendByVoice.Reason.unchecked.said }
-        if let problem = await send(original) { return problem }
+        if let row = original.rowID {
+            guard await WaitingDrafts.shared.held(row).send() else { return "It didn’t go. It’s still a draft." }
+        } else if let problem = await send(original) { return problem }
         let others = draft.recipients.count - 1
         return "Sending it to \(draft.toName)\(others > 0 ? " and \(others) more" : ""). You have a minute to undo."
     }
@@ -101,8 +103,10 @@ final class CardActions: ObservableObject {
         let draft = shown(original)
         // It was sent with changes once and taken back: the words in the mailbox aren't the card's any more.
         if draft == original, kept[original.draftID]?.changed == true { return .unchecked }
-        let known = await KnownPeople.among(draft.recipients.map(\.address))
-        if case .needsPress(let reason) = SendByVoice.decide(recipients: draft.recipients, subject: draft.subject, body: draft.body, known: known) { return reason }
+        let facts = DraftFacts.shared.of(original)
+        let people = draft.recipients + (draft.bcc.isEmpty ? facts?.bcc ?? [] : []).map(EmailDraftCard.split)
+        let known = await KnownPeople.among(people.map(\.address))
+        if case .needsPress(let reason) = SendByVoice.decide(recipients: people, subject: draft.subject, body: draft.body, files: facts?.files ?? [], known: known) { return reason }
         return nil
     }
 
@@ -123,7 +127,7 @@ final class CardActions: ObservableObject {
                                    "shown": ["to": draft.recipients.map(\.address), "subject": draft.subject]]
         if draft != original {
             body["edits"] = ["to": draft.to.map { EmailDraftCard.split($0).address }, "cc": draft.cc.map { EmailDraftCard.split($0).address },
-                             "bcc": draft.bcc.map { EmailDraftCard.split($0).address }, "subject": draft.subject, "body": draft.body] as [String: Any]
+                             "bcc": (draft.bcc.isEmpty ? DraftFacts.shared.of(original)?.bcc ?? [] : draft.bcc).map { EmailDraftCard.split($0).address }, "subject": draft.subject, "body": draft.body] as [String: Any]
         }
         do {
             let answer: ScheduledSend
@@ -134,12 +138,17 @@ final class CardActions: ObservableObject {
                 body["draft_id"] = now
                 answer = try await AppAPI.call("POST", "/api/account/email/scheduled", body: body)
             }
-            set(original, .going(id: answer.scheduled.id, at: at), changed: draft != original)
-            let name = draft.toName
-            AgentCall.shared.note("The email “\(draft.subject)” to \(name) goes out in a minute")
-            Toasts.shared.show("Going to \(name) in a minute", seconds: 10) { [weak self] in await self?.undo(original) }
+            took(original, as: answer.scheduled.id, at: at)
             return nil
         } catch { return AppAPI.words(error) }
+    }
+
+    /// The server took it, and sends it at that time.
+    func took(_ original: EmailDraftCard, as id: String, at: Date) {
+        let draft = shown(original)
+        set(original, .going(id: id, at: at), changed: draft != original)
+        AgentCall.shared.note("The email “\(draft.subject)” to \(draft.toName) goes out in a minute")
+        Toasts.shared.show("Going to \(draft.toName) in a minute", seconds: 10) { [weak self] in await self?.undo(original) }
     }
 
     func undo(_ original: EmailDraftCard) async {

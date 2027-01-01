@@ -11,7 +11,7 @@ struct HomeView: View {
     @ObservedObject private var drafts = AskDrafts.shared
 
     var body: some View {
-        NIPageFrame(leading: first.isOn && call.isOn ? .none : .menu, ask: NIAsk(), tabs: !first.isOn) {
+        NIPageFrame(leading: first.isOn && call.isOn ? .none : .menu, ask: NIAsk(placeholder: chat.justChanged && !call.isOn ? "What else should change?" : "Message"), tabs: !first.isOn) {
             if first.isOn, call.isOn {
                 EmptyView()
             } else if let since = call.startedAt {
@@ -49,6 +49,7 @@ struct Conversation: View {
     /// Home's: today starts with what needs the person, and it shows talks and what waits for a signal.
     var today = false
     @ObservedObject private var call = AgentCall.shared
+    @ObservedObject private var drafts = WaitingDrafts.shared
     @ObservedObject private var signal = Signal.shared
     @ObservedObject private var outbox = Outbox.shared
     @StateObject private var empty = EmptySpaceCheck()
@@ -88,6 +89,11 @@ struct Conversation: View {
             .onChange(of: chat.streamingContent) { proxy.scrollTo("end", anchor: .bottom) }
             .onChange(of: chat.inputRequests.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
             .onChange(of: call.hearing) { proxy.scrollTo("end", anchor: .bottom) }
+            // The waiting emails are read after the words about them are up.
+            .onChange(of: drafts.reads) {
+                guard let last = chat.messages.last, (chat.pieces[last.id] ?? []).contains(where: { if case .card(.drafts) = $0 { true } else { false } }) else { return }
+                withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) }
+            }
             .task(id: call.isOn) {
                 guard call.isOn else { return }
                 // The bar under it has grown by now.
@@ -442,7 +448,7 @@ struct EarlierChatPage: View {
     @StateObject private var chat = iOSEveChatViewModel()
 
     var body: some View {
-        NIPageFrame(leading: .back, ask: NIAsk(placeholder: chat.inputRequests.isEmpty ? "Message" : "Or say it your way",
+        NIPageFrame(leading: .back, ask: NIAsk(placeholder: !chat.inputRequests.isEmpty ? "Or say it your way" : chat.justChanged ? "What else should change?" : "Message",
                                                 context: "The person has the earlier chat “\(title)” (conversation \(id.uuidString.lowercased())) open.", submit: { words in
             do { try await chat.say(words, about: ChatTray.shared.context(nil), files: ChatTray.shared.ready); return true }
             catch { Toasts.shared.show(AppAPI.words(error)); return false }
