@@ -30,7 +30,10 @@ final class TeamChatRouter: ObservableObject {
         get { AppRouter.shared.path.compactMap { if case .team(let route) = $0 { route } else { nil } } }
         set {
             AppRouter.shared.cover = nil
-            AppRouter.shared.path = newValue.map(AppRoute.team)
+            guard NIBar.used == .agent, newValue.first == .list else { return AppRouter.shared.path = newValue.map(AppRoute.team) }
+            // The list is one of the bar's places.
+            AppRouter.shared.go(to: .team)
+            AppRouter.shared.path = newValue.dropFirst().map(AppRoute.team)
         }
     }
     /// Asks Home to show the chat with the agent (the agent's push).

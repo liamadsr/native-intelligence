@@ -5,6 +5,7 @@ struct AppShell: View {
     @ObservedObject private var router = AppRouter.shared
     @ObservedObject private var first = FirstTalk.shared
     @ObservedObject private var toasts = Toasts.shared
+    @ObservedObject private var space = WorkspaceService.shared
     @State private var newPassword = false
     @ObservedObject private var asked = AskAnywhere.shared
     @Environment(\.scenePhase) private var phase
@@ -69,6 +70,15 @@ struct AppShell: View {
             PendingCaptureStart.clear()
             router.bring(.recording)
         }
+        // Nothing can be asked before the space is known, and a cold start gets here first.
+        .task(id: space.workspaceId) {
+            guard space.workspaceId != nil else { return }
+            async let name: Void = OwnAgent.shared.refresh()
+            async let needs: Void = NeedsYou.shared.refresh()
+            // The bar counts what is unread.
+            if NIBar.used == .agent { await TeamChatStore.shared.refresh() }
+            _ = await (name, needs)
+        }
         .task {
             ChatSessionStore.shared.prewarm()
             newPassword = NewPassword.wanted != nil
@@ -76,8 +86,9 @@ struct AppShell: View {
             Task { await Outbox.shared.go() }
             Task { await OwnAgent.shared.refresh() }
             _ = HeldCaptures.shared
-            // The bar counts what is unread.
-            if NIBar.used == .agent { Task { await TeamChatStore.shared.refresh() } }
+            #if DEBUG
+            if PreviewServer.on { await TeamChatStore.shared.refresh() }
+            #endif
             // The Action Button on a cold launch: the request was parked, because nothing was listening yet.
             if PendingCaptureStart.consume() { router.cover = .recording }
             await NeedsYou.shared.keepFresh()

@@ -44,7 +44,7 @@ struct SettingsPage: View {
                 Line(icon: "notebook-pen", title: "Memory", value: notes.value.map { "\($0.count)" }, words: "notes remembers forget", open: to(.agents(.knows))),
             ]),
             ("Connected apps", [Line(icon: "plug", title: "Connectors", detail: "Apps and MCP servers", value: connected.value.map { "\($0.filter { $0.state != .unknown }.count)" },
-                                     words: "google stripe slack notion microsoft mail calendar plugin add custom connect disconnect", open: to(.settings(.connected)))]),
+                                     words: "google slack notion microsoft mail calendar plugin add custom connect disconnect", open: to(.settings(.connected)))]),
             ("Talking and recording", [Line(icon: "mic", title: "Recording", value: SpokenLanguage.name(language), words: "speech language writing down meeting", open: to(.settings(.speech)))]),
             ("This iPhone", [
                 Line(icon: "bell", title: "Notifications", value: push.authorization == .notDetermined ? "Asks first" : push.authorization.isOn ? "On" : "Off", words: "quiet hours interrupt focus", open: to(.settings(.notifications))),

@@ -68,7 +68,7 @@ struct NewServerPage: View {
 
     /// The website's own form takes no such server either: only its chat does, with the card the agent puts there.
     private var elsewhere: String {
-        if let known = ConnectorApp.at(address) { return "\(known.name) is on the website’s Connectors page. Press Connect next to it there, and its sign-in page opens." }
+        if let known = (try? NewServer.address(address)).flatMap(ConnectorApp.at) { return "\(known.name) is on the website’s Connectors page. Press Connect next to it there, and its sign-in page opens." }
         return "An app with its own sign-in page is connected on the website. Ask \(own.name) in the chat there to connect this address, and press Connect on the card that comes."
     }
 

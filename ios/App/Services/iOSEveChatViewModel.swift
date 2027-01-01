@@ -157,6 +157,7 @@ final class iOSEveChatViewModel: ObservableObject {
         startNewConversation()
         agents = []
         chatSessions = []
+        historyFailed = false
         agentLoadError = nil
     }
 
@@ -441,9 +442,11 @@ final class iOSEveChatViewModel: ObservableObject {
         }
     }
 
-    func loadChatHistory() async {
-        guard let workspace = WorkspaceService.shared.workspaceId, let owner = activeUser else { return }
-        let stamp = generation
+    /// Whether the list is this person's now. Before the space is known there is nothing to ask.
+    @discardableResult
+    func loadChatHistory() async -> Bool {
+        guard let workspace = WorkspaceService.shared.workspaceId, let owner = activeUser else { return false }
+        func here() -> Bool { WorkspaceService.shared.workspaceId == workspace && activeUser == owner }
         do {
             let data = try await SupabaseManager.shared.client.from("chat_conversations")
                 .select("id,title,updated_at").eq("user_id", value: owner.uuidString.lowercased())
@@ -462,8 +465,14 @@ final class iOSEveChatViewModel: ObservableObject {
                 .eq("user_id", value: owner.uuidString.lowercased())
                 .eq("entity_type", value: "general").order("last_message_at", ascending: false).limit(100).execute().value) ?? []
             history += old.map { iOSChatHistoryItem(id: $0.id, title: $0.title, preview: $0.preview, legacy: true, at: $0.lastMessageAt ?? $0.updatedAt) }
-            if generation == stamp { chatSessions = history; historyFailed = false }
-        } catch { if generation == stamp { historyFailed = true } }
+            guard here() else { return false }
+            chatSessions = history
+            historyFailed = false
+            return true
+        } catch {
+            if here(), !Task.isCancelled { historyFailed = true }
+            return false
+        }
     }
 
     /// What was written while the app was away (the agent writes into this conversation by itself).

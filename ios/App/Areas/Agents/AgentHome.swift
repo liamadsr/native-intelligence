@@ -133,7 +133,7 @@ private struct OwnWorkList: View {
             if needs.count > 0 {
                 NIListHead("Waiting for you", count: needs.count)
                 Button { AppRouter.shared.go(to: .todo) } label: {
-                    NIRow(title: needs.items.prefix(3).map(\.title).joined(separator: ", "), detail: Text("They’re on To do"), lead: { iOSAgentOrb(status: .needs, size: 28) }) { NIChevron() }
+                    NIRow(title: needs.items.prefix(3).map(\.title).joined(separator: ", "), detail: Text(NIBar.used == .agent ? "They’re on \(OwnAgent.shared.name)’s page" : "They’re on To do"), lead: { iOSAgentOrb(status: .needs, size: 28) }) { NIChevron() }
                 }
                 .buttonStyle(.niPress)
             }

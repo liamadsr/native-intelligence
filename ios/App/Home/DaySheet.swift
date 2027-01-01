@@ -4,6 +4,7 @@ import SwiftUI
 struct DayButton: View {
     let inBar: Bool
     @State private var open = false
+    @State private var today = Date.now
 
     var body: some View {
         // The longest way to say it that fits.
@@ -24,6 +25,7 @@ struct DayButton: View {
         .padding(.horizontal, inBar ? 36 : 0)
         .frame(maxWidth: .infinity)
         .accessibilityHint("Shows your day")
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in today = .now }
         .sheet(isPresented: $open) { YourDaySheet() }
         #if DEBUG
         .task { if PreviewServer.value("-previewPage")?.hasPrefix("PhDaySheet") == true { open = true } }
@@ -32,7 +34,7 @@ struct DayButton: View {
 
     private func label(_ style: Date.FormatStyle) -> some View {
         HStack(spacing: 5) {
-            Text(Date.now.formatted(style)).font(inBar ? .ni(15, .semibold) : .ni(14)).lineLimit(1).fixedSize()
+            Text(today.formatted(style)).font(inBar ? .ni(15, .semibold) : .ni(14)).lineLimit(1).fixedSize()
             NIIcon("chevron-down", size: 15)
         }
         .foregroundStyle(inBar ? NI.foreground : NI.quiet)

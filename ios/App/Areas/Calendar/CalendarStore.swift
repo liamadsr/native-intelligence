@@ -74,8 +74,20 @@ final class CalendarStore: ObservableObject {
     @Published private(set) var problem: String?
     private var space: UUID?
     private var reading: Set<Date> = []
+    /// Goes up when everything is forgotten: what was being read then is thrown away.
+    private var round = 0
 
     private init() {}
+
+    func forget() {
+        round += 1
+        space = nil
+        months = [:]
+        reading = []
+        problem = nil
+        oneSignIn = false
+        day = Calendar.current.startOfDay(for: Date())
+    }
 
     private func month(of date: Date) -> Date { Calendar.current.dateInterval(of: .month, for: date)?.start ?? date }
 
@@ -116,12 +128,12 @@ final class CalendarStore: ObservableObject {
     private func read(_ month: Date) async {
         guard reading.insert(month).inserted, let end = Calendar.current.date(byAdding: .month, value: 1, to: month) else { return }
         struct Answer: Decodable { let events: [CalendarEvent]? }
-        let from = space
-        defer { if from == space { reading.remove(month) } }
+        let from = space, asked = round
+        defer { if from == space, asked == round { reading.remove(month) } }
         do {
             let answer: Answer = try await AppAPI.call("GET", "/api/calendar/events", query: [
                 "timeMin": month.formatted(.iso8601), "timeMax": end.formatted(.iso8601), "maxResults": "500", "workspaceId": from?.uuidString.lowercased()])
-            guard from == AppAPI.workspace else { return }
+            guard from == AppAPI.workspace, asked == round else { return }
             months[month] = (answer.events ?? []).filter { $0.status != "cancelled" }
             problem = nil
         } catch is CancellationError {

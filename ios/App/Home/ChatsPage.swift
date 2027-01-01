@@ -3,6 +3,7 @@ import SwiftUI
 /// The chats the person had with the agent. What the team writes to each other is in Team chat.
 struct ChatsPage: View {
     @ObservedObject private var home = ChatSessionStore.shared.general
+    @ObservedObject private var space = WorkspaceService.shared
     @State private var asked = ""
     @State private var looked = false
 
@@ -17,7 +18,7 @@ struct ChatsPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if !earlier.isEmpty { list }
-                    else if !looked { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
+                    else if !looked, !home.historyFailed { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
                     else if home.historyFailed {
                         NIEmpty(title: "Your chats didn’t load.")
                         Button("Try again") { Task { await look() } }.buttonStyle(.niSmall()).padding(.top, 16)
@@ -31,13 +32,15 @@ struct ChatsPage: View {
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await home.loadChatHistory() }
         }
-        .task { await look() }
+        .task(id: space.workspaceId) { await look() }
     }
 
     private func look() async {
         looked = false
-        await home.loadChatHistory()
-        looked = true
+        #if DEBUG
+        if PreviewServer.on { return looked = true }
+        #endif
+        looked = await home.loadChatHistory()
     }
 
     @ViewBuilder

@@ -7,6 +7,7 @@ struct ConnectedPage: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var phase
     @State private var words = ""
+    @State private var going: ConnectorApp?
     @State private var connecting: ConnectorApp?
 
     var body: some View {
@@ -35,8 +36,9 @@ struct ConnectedPage: View {
             .buttonStyle(.niPrimary)
             .padding(.horizontal, 14).padding(.vertical, 8).background(NI.background)
         }
-        .sheet(item: $connecting) { app in
-            ConnectSheet(app: app) { connecting = nil; go(app) }
+        // The sign-in comes up once this sheet is down: iOS shows one at a time.
+        .sheet(item: $connecting, onDismiss: { if let app = going { going = nil; go(app) } }) { app in
+            ConnectSheet(app: app) { going = app; connecting = nil }
         }
         // Back from the website, where something may have been connected.
         .onChange(of: phase) { _, now in if now == .active { Task { await load.refresh() } } }

@@ -32,6 +32,7 @@ struct MenuPage: View {
                     row("Team chat", .teamChat, count: team.channels.reduce(0) { $0 + $1.unread }) { .team(.list) }
                     row("Drive", .drive) { .drive(.list) }
                     row("Captures", icon: "audio-lines", NI.Ink.indigo) { .captures(.list) }
+                    if NIBar.used == .agent { row("Made for you", icon: "files", NI.Ink.teal) { .made } }
                     if has("crm") {
                         NIListHead("Customers")
                         row("Leads", icon: "phone-incoming", NI.Ink.amber) { .leads(.list) }

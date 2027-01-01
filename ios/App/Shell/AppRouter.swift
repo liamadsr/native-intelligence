@@ -53,8 +53,11 @@ final class AppRouter: ObservableObject {
     private init() {}
 
     func open(_ route: AppRoute) {
-        // The agent's page is a place of its own in this bar.
-        if NIBar.used == .agent, route == .agents(.mine) { return go(to: .agent) }
+        // Both are places of their own in this bar. The agent's page still opens over a list it was picked from.
+        if NIBar.used == .agent {
+            if route == .agents(.mine), path.isEmpty { return go(to: .agent) }
+            if route == .team(.list) { return go(to: .team) }
+        }
         path.append(route)
     }
     func back() { if !path.isEmpty { path.removeLast() } }
@@ -78,12 +81,14 @@ final class AppRouter: ObservableObject {
         MadeStore.shared.forget()
         WaitingDrafts.shared.forget()
         DraftFacts.shared.forget()
+        CalendarStore.shared.forget()
+        // A page standing in the bar would keep what it read in the last space.
+        place = .home
         if signedOut {
             Outbox.shared.forget()
             AgentThreads.forget()
             OwnAgent.shared.forget()
             cover = nil
-            place = .home
         }
     }
 
