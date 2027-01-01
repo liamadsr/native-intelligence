@@ -29,11 +29,11 @@ extension PreviewServer {
 
 extension BrowserWatch {
     func showPreview(_ page: String) {
-        guard page.hasPrefix("PhBrow") else { return }
+        guard page.hasPrefix("PhBrow") || page == "PhMyAgent" else { return }
         let signing = page == "PhBrowSign", mine = signing || page == "PhBrowYou"
         let site = signing ? PreviewServer.website(PreviewServer.signInPage, name: "Bright Acre", side: "<span>Wholesale</span>", fills: true, middle: true)
             : PreviewServer.website(PreviewServer.farm, name: "Hollis Farm", side: "<span>Flowers</span><span>June list</span><span>Visit</span><span>Contact</span>", fills: mine, middle: false)
-        setPreview(BrowserState(status: .running, busy: true, driving: mine), window: page == "PhBrowAway" ? .away : .small,
+        setPreview(BrowserState(status: .running, busy: true, driving: mine), window: page == "PhBrowAway" ? .away : page == "PhMyAgent" ? .none : .small,
                    signIn: signing ? SignIn(card: "sign", site: "brightacre.example") : nil, page: site)
     }
 }

@@ -19,19 +19,21 @@ struct BrowserWindow: View {
     private var shows: Bool { watch.place.window == .small && router.path.last != .browser }
 
     /// Just above the message box, and above what stands on it.
-    private var floor: CGFloat {
+    private func floor(_ page: GeometryProxy) -> CGFloat {
         var above: CGFloat = router.path.isEmpty ? 126 : 60
         if toasts.overButtons > 0 { above += 66 }
         if recording.hasActiveSession { above += 66 }
         if team.session != nil, !team.expanded { above += 66 }
         if call.isOn { above += 74 }
+        // The bar stands higher on a phone with a Home button.
+        if page.safeAreaInsets.bottom == 0 { above += 16 }
         return above
     }
 
     var body: some View {
         GeometryReader { page in
             if shows {
-                let wide = page.size.width - 28, room = page.size.height - floor - Self.height - 60
+                let wide = page.size.width - 28, floor = floor(page), room = page.size.height - floor - Self.height - 60
                 window
                     .offset(drag)
                     .padding(.horizontal, 14)
@@ -45,11 +47,11 @@ struct BrowserWindow: View {
                                 drag = .zero
                             }
                         })
+                    .animation(still ? nil : .easeOut(duration: 0.2), value: floor)
                     .transition(.opacity)
             }
         }
         .animation(still ? nil : .easeOut(duration: 0.2), value: shows)
-        .animation(still ? nil : .easeOut(duration: 0.2), value: floor)
     }
 
     private func move(_ change: () -> Void) {
@@ -181,6 +183,33 @@ struct BrowserBar: View {
             .padding(.trailing, 10)
             .frame(height: 56)
             .niRaised(Capsule())
+        }
+    }
+}
+
+/// On the agent's page, while it is at work in the browser. The live picture stays in the window.
+struct BrowserCard: View {
+    @ObservedObject private var watch = BrowserWatch.shared
+
+    var body: some View {
+        if watch.place.state.isUp, watch.place.state.busy || watch.driving || watch.asked != nil {
+            Button { watch.open() } label: {
+                HStack(spacing: 14) {
+                    NIIcon("globe", size: 21).foregroundStyle(NI.quiet).frame(width: 44, height: 44)
+                        .background(NI.raise, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("In the browser").ni(.bodyMedium)
+                        BrowserDriver()
+                    }
+                    Spacer(minLength: 0)
+                    NIIcon("maximize-2", size: 18).foregroundStyle(NI.quiet)
+                }
+                .foregroundStyle(NI.foreground)
+                .padding(8).padding(.trailing, 6)
+                .background(NI.muted, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.vertical, 8)
+            }
+            .buttonStyle(.niPress)
         }
     }
 }

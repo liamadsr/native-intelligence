@@ -119,6 +119,7 @@ private struct OwnWorkList: View {
             NIListHead("On it now", count: doing.count)
             ForEach(doing) { job in row(job) { iOSAgentOrb(status: .working, size: 20) } }
             if doing.isEmpty { Text("Nothing. Say it or type it below, and it starts.").ni(.body).foregroundStyle(NI.quiet).padding(.vertical, 8) }
+            BrowserCard()
             let flows = work.value?.next ?? []
             if !queued.isEmpty || !flows.isEmpty {
                 NIListHead("Next", count: queued.count + flows.count)
