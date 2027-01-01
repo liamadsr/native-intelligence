@@ -31,6 +31,7 @@ private struct TeamChatUnreadSection: View {
     let channel: TeamChatChannel
     @ObservedObject var store: TeamChatStore
     @StateObject private var model: TeamChatConversationModel
+    @Environment(\.dynamicTypeSize) private var type
 
     init(channel: TeamChatChannel, store: TeamChatStore) {
         self.channel = channel
@@ -45,7 +46,9 @@ private struct TeamChatUnreadSection: View {
 
     var body: some View {
         let count = TeamChatList.count(channel)
-        HStack(spacing: 8) {
+        // With large text the button goes under the name.
+        let head = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 8))
+        head {
             Button { TeamChatGo.open(.channel(id: channel.id, focus: nil)) } label: {
                 HStack(spacing: 9) {
                     if channel.kind == .dm { TeamChatAvatar(member: channel.dmMemberId.flatMap { store.members[$0] }, size: 24) }

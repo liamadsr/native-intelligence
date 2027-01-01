@@ -175,7 +175,7 @@ struct TeamChatAct: View {
         Button(action: action) {
             VStack(spacing: 5) {
                 NIIcon(icon, size: 21)
-                Text(title).ni(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                Text(title).ni(.caption).lineLimit(1).minimumScaleFactor(0.5)
             }
             .foregroundStyle(NI.foreground)
             .padding(.horizontal, 4).padding(.top, 12).padding(.bottom, 10)
