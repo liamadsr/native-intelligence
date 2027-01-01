@@ -1,266 +1,257 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { memoryDb } from '@/test/memory-db'
+import { SIGNUP_QUESTION_AGAIN_TEXT, SIGNUP_QUESTION_TEXT, SMS_TEXT_SIGNUP_CONSENT_VERSION, signupLinkText } from '../consent'
 import {
-  DEAD_CODE_REPLY,
   SIGNUP_ACCOUNTS_PER_DAY,
-  SIGNUP_CODES_PER_DAY,
-  SIGNUP_CODES_PER_HOUR,
-  SIGNUP_CODES_PER_WINDOW,
-  SIGNUP_CODES_WINDOW_MS,
-  SIGNUP_CODE_MAX_ATTEMPTS,
-  SIGNUP_CODE_TTL_MS,
-  SIGNUP_FAILED_REPLY,
-  SIGNUP_WRONG_CODES_PER_DAY,
-  WRONG_CODE_REPLY,
+  SIGNUP_MORE_WORDS_MS,
+  SIGNUP_TEXTS_PER_DAY,
+  SIGNUP_TEXTS_PER_HOUR,
+  SIGNUP_TEXTS_PER_WINDOW,
+  SIGNUP_TTL_MS,
+  SIGNUP_WINDOW_MS,
+  businessNameIn,
+  finishSignup,
   handleSignupText,
-  hashSignupCode,
-  signupCodeIn,
-  type PendingSignupCode,
-  type SignupDeps,
+  signupTokenHash,
+  supabaseSignupDeps,
+  viewSignupLink,
+  type FinishSignupDeps,
 } from '../signup'
-import { signupCodeText } from '../consent'
-import type { PhoneAccount } from '../signup-account'
 
 /**
- * Signing up by text: a number nobody linked texts the Native Intelligence number and gets
- * a code; the code texted back makes the account. Codes expire, sending and
- * guessing are both capped, and nothing says whether the number had an
- * account before.
+ * Signing up by text: a number nobody linked is asked what the business is
+ * called, the answer gets a link, and the button on its page makes the
+ * account, once. Sending is capped, and nothing says whether the number had
+ * an account before.
  */
-const PHONE = '+15551234567'
-const KEY = 'test-internal-secret'
-const T0 = Date.parse('2026-11-02T15:00:00Z')
-const ACCOUNT: PhoneAccount = { userId: 'user-new', workspaceId: 'ws-new', phone: PHONE }
+const PHONE = '+13125550142'
+const ORIGIN = 'https://nativeintelligence.dev'
+const T0 = Date.parse('2026-12-29T23:12:00Z')
+const iso = (ms: number) => new Date(ms).toISOString()
 
-interface CodeRow extends PendingSignupCode {
-  phone: string
-  createdAt: number
-  consumed: boolean
+function harness(over: { capReached?: boolean } = {}) {
+  const tables = { phone_signup_code: [] as Record<string, unknown>[], user_phone: [] as Record<string, unknown>[], sms_message: [] as Record<string, unknown>[] }
+  // 457's partial unique index: one pending row per number.
+  const db = memoryDb(tables, { unique: { phone_signup_code: (a: Record<string, unknown>, b: Record<string, unknown>) => a.phone_e164 === b.phone_e164 && !a.consumed_at && !b.consumed_at } } as never)
+  let now = T0
+  const text = (body: string, phone = PHONE) =>
+    handleSignupText(
+      { phone, text: body },
+      supabaseSignupDeps(db, {
+        origin: ORIGIN,
+        now,
+        autoReply: async (kind, reply) => {
+          if (over.capReached) return null
+          tables.sms_message.push({ direction: 'out', kind, phone_e164: phone, created_at: iso(now) })
+          return reply
+        },
+      }),
+    ).then((r) => {
+      // The database stamps created_at; the clock here is the test's.
+      for (const row of tables.phone_signup_code) if (!row.stamped) Object.assign(row, { created_at: iso(now), stamped: true })
+      return r
+    })
+  return { db, tables, text, wait: (ms: number) => (now += ms), now: () => now }
 }
 
-function harness(over: { now?: number; capReached?: boolean; createFails?: boolean; codes?: string[]; codesThisHour?: number; welcomesToday?: number; storeRace?: boolean } = {}) {
-  const codes: CodeRow[] = []
-  const wrong: Array<{ at: number; sid: string }> = []
-  const replies: Array<{ kind: string; text: string }> = []
-  const queue = [...(over.codes ?? ['123456', '234567', '345678', '456789', '567890', '678901'])]
-  let now = over.now ?? T0
-  const deps = (): SignupDeps => ({
-    autoReply: vi.fn(async (kind, text) => {
-      if (over.capReached) return null
-      replies.push({ kind, text })
-      return text
-    }),
-    countCodesSince: vi.fn(async (phone, since) => codes.filter((c) => c.phone === phone && c.createdAt >= since).length),
-    countCodesSentSince: vi.fn(async (since) => over.codesThisHour ?? codes.filter((c) => c.createdAt >= since).length),
-    countSignupsSince: vi.fn(async () => over.welcomesToday ?? 0),
-    countWrongCodesSince: vi.fn(async (_phone, since) => wrong.filter((w) => w.at >= since).length),
-    newestPendingCode: vi.fn(async (phone) => {
-      const row = [...codes].reverse().find((c) => c.phone === phone && !c.consumed)
-      return row ? { id: row.id, codeHash: row.codeHash, attempts: row.attempts, expiresAt: row.expiresAt } : null
-    }),
-    storeCode: vi.fn(async (row, at) => {
-      if (over.storeRace) return false
-      for (const c of codes) if (c.phone === row.phone) c.consumed = true
-      codes.push({ id: `code-${codes.length + 1}`, phone: row.phone, codeHash: row.codeHash, attempts: 0, expiresAt: row.expiresAt, createdAt: at, consumed: false })
-      return true
-    }),
-    countAttempt: vi.fn(async (code) => {
-      const row = codes.find((c) => c.id === code.id)
-      if (!row || row.consumed || row.attempts !== code.attempts) return false
-      row.attempts += 1
-      return true
-    }),
-    consumeCode: vi.fn(async (id) => {
-      const row = codes.find((c) => c.id === id)
-      if (!row || row.consumed) return false
-      row.consumed = true
-      return true
-    }),
-    markWrongCode: vi.fn(async (sid) => {
-      wrong.push({ at: now, sid })
-    }),
-    createAccount: vi.fn(async () => (over.createFails ? { ok: false as const, error: 'boom' } : { ok: true as const, account: ACCOUNT })),
-    welcome: vi.fn(async () => 'WELCOME'),
-    key: KEY,
-    code: () => queue.shift() ?? '999999',
-    now,
+const tokenIn = (reply: string | null) => /\/start\/([A-Za-z0-9_-]{32})/.exec(reply ?? '')![1]
+
+async function linked(h = harness()) {
+  await h.text('hi')
+  h.wait(30_000)
+  const token = tokenIn((await h.text("Fernhill Flowers.\nI've got two shops.")).reply)
+  return { ...h, token }
+}
+
+function finishing(h: ReturnType<typeof harness>, over: Partial<FinishSignupDeps> = {}) {
+  const createAccount = vi.fn(async (_db: unknown, args: { phone: string }) => ({ ok: true as const, account: { userId: 'user-new', workspaceId: 'ws-new', phone: args.phone } }))
+  const welcome = vi.fn(async () => 'welcome')
+  const deps = { now: h.now, createAccount, welcome, ...over } as FinishSignupDeps
+  return { deps, createAccount, welcome }
+}
+
+beforeEach(() => {
+  for (const level of ['info', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation(() => {})
+})
+
+describe('the name in their answer', () => {
+  it.each([
+    ["Fernhill Flowers.\nI've got two shops.", 'Fernhill Flowers'],
+    ["Fernhill Flowers. I've got two shops.", 'Fernhill Flowers'],
+    ["It's called Fernhill Flowers!", 'Fernhill Flowers'],
+    ['Hi, we’re Fernhill Flowers', 'Fernhill Flowers'],
+    ['Hey my business is called “Fernhill Flowers”.', 'Fernhill Flowers'],
+    ['Name: Fernhill Flowers', 'Fernhill Flowers'],
+    ['St. Mary Bakery', 'St. Mary Bakery'],
+    ['Oak & Sons Inc.', 'Oak & Sons Inc.'],
+    ['Sure Shot Plumbing', 'Sure Shot Plumbing'],
+    ['Hello Flowers', 'Hello Flowers'],
+    ['Café Ñandú', 'Café Ñandú'],
+  ])('%j → %s', (said, name) => expect(businessNameIn(said)).toBe(name))
+
+  it.each(['hi', 'Good morning', '123456', '123 456', 'No thanks', 'Wrong number', 'unsubscribe me', 'What is this?', 'I need a website', 'how much does it cost', '👍', '', 'x'.repeat(61)])('%j holds none', (said) => expect(businessNameIn(said)).toBeNull())
+
+  it('asked twice, words that look like a sentence are a name', () => {
+    expect(businessNameIn('Just Right Cleaning')).toBeNull()
+    expect(businessNameIn('Just Right Cleaning', true)).toBe('Just Right Cleaning')
+    expect(businessNameIn('what?', true)).toBeNull()
+    expect(businessNameIn('482913', true)).toBeNull()
   })
-  const text = (body: string, sid = `SM${Math.random().toString(36).slice(2)}`) => handleSignupText({ phone: PHONE, text: body, sid }, deps())
-  return {
-    codes,
-    wrong,
-    replies,
-    text,
-    deps,
-    at: (ms: number) => {
-      now = ms
-    },
-  }
-}
+})
 
-describe('asking for a code', () => {
-  it('any text from a new number gets a code with the consent words, and only its HMAC is stored', async () => {
+describe('the texts', () => {
+  it('asks what the business is called, then sends a link: only its hash is kept', async () => {
     const h = harness()
-    expect(await h.text('hi, I run a rug cleaning business')).toEqual({ outcome: 'signup_code_sent', reply: signupCodeText('123456') })
-    expect(h.replies).toEqual([{ kind: 'signup_code', text: signupCodeText('123456') }])
-    expect(h.codes).toHaveLength(1)
-    expect(h.codes[0].codeHash).toBe(hashSignupCode('123456', PHONE, KEY))
-    expect(h.codes[0].codeHash).not.toContain('123456')
-    expect(Date.parse(h.codes[0].expiresAt) - T0).toBe(SIGNUP_CODE_TTL_MS)
-    // The words carriers review: what they're signing up for, frequency, rates, STOP and HELP.
-    expect(signupCodeText('123456')).toMatch(/^Dial8: Your code is 123456\. Reply with it to create your Dial8 account/)
-    for (const words of ['Msg frequency varies', 'Msg & data rates may apply', 'Reply STOP to opt out', 'HELP for help', 'dial8.ai/terms']) {
-      expect(signupCodeText('123456')).toContain(words)
+    expect(await h.text('hi')).toEqual({ outcome: 'signup_asked', reply: SIGNUP_QUESTION_TEXT })
+    h.wait(30_000)
+    const r = await h.text("Fernhill Flowers.\nI've got two shops.")
+    const token = tokenIn(r.reply)
+    expect(r).toEqual({ outcome: 'signup_link_sent', reply: signupLinkText(`${ORIGIN}/start/${token}`) })
+    const row = h.tables.phone_signup_code.at(-1)!
+    expect(row).toMatchObject({ code_hash: signupTokenHash(token), business_name: 'Fernhill Flowers', said: "Fernhill Flowers. I've got two shops.", expires_at: iso(h.now() + SIGNUP_TTL_MS) })
+    expect(JSON.stringify(h.tables)).not.toContain(token)
+  })
+
+  it('every sign-up text is plain characters and says who it is or how to stop', () => {
+    for (const t of [SIGNUP_QUESTION_TEXT, SIGNUP_QUESTION_AGAIN_TEXT, signupLinkText(`${ORIGIN}/start/x`)]) expect(t).toMatch(/^[\x20-\x7e\n]+$/)
+    expect(SIGNUP_QUESTION_TEXT).toContain('Reply STOP to opt out, HELP for help.')
+    expect(signupLinkText('x')).toContain('Reply STOP to opt out.')
+  })
+
+  it('an answer with no name is asked once more, and the next one is taken', async () => {
+    const h = harness()
+    await h.text('hi')
+    expect(await h.text('how does it work')).toEqual({ outcome: 'signup_asked', reply: SIGNUP_QUESTION_AGAIN_TEXT })
+    expect((await h.text('Just Right Cleaning')).outcome).toBe('signup_link_sent')
+    expect(h.tables.phone_signup_code.at(-1)).toMatchObject({ business_name: 'Just Right Cleaning', said: 'how does it work Just Right Cleaning' })
+  })
+
+  it('more words right after the answer are kept without a second link; later, a fresh link for the same business and the old one stops', async () => {
+    const h = await linked()
+    expect(await h.text('We deliver too')).toEqual({ outcome: 'signup_noted', reply: null })
+    expect(h.tables.phone_signup_code.at(-1)!.said).toBe("Fernhill Flowers. I've got two shops. We deliver too")
+    h.wait(SIGNUP_MORE_WORDS_MS)
+    const fresh = tokenIn((await h.text('the link?')).reply)
+    expect(await viewSignupLink(h.db, h.token, h.now())).toEqual({ state: 'gone' })
+    expect(await viewSignupLink(h.db, fresh, h.now())).toEqual({ state: 'ready', businessName: 'Fernhill Flowers' })
+  })
+
+  it('a corrected name gets its own link at once, and the wrong one stops', async () => {
+    const h = await linked()
+    const fresh = tokenIn((await h.text("Sorry, it's called Oak & Sons Inc.")).reply)
+    expect(await viewSignupLink(h.db, fresh, h.now())).toEqual({ state: 'ready', businessName: 'Oak & Sons Inc.' })
+    expect(await viewSignupLink(h.db, h.token, h.now())).toEqual({ state: 'gone' })
+  })
+
+  it('someone who says no hears nothing more', async () => {
+    const h = harness()
+    await h.text('hi')
+    expect(await h.text('No thanks.')).toEqual({ outcome: 'signup_noted', reply: null })
+  })
+
+  it('the name and more words sent at the same moment: the link that was sent keeps working, with the words', async () => {
+    const h = harness()
+    await h.text('hi')
+    const [a, b] = await Promise.all([h.text('Fernhill Flowers'), h.text('We have two shops')])
+    const sent = [a, b].filter((r) => r.outcome === 'signup_link_sent')
+    expect(sent.length).toBeGreaterThan(0)
+    expect(await viewSignupLink(h.db, tokenIn(sent.at(-1)!.reply), h.now())).toMatchObject({ state: 'ready', businessName: 'Fernhill Flowers' })
+    expect(h.tables.phone_signup_code.filter((r) => !r.consumed_at)).toHaveLength(1)
+  })
+
+  it('a day later the question starts over', async () => {
+    const h = await linked()
+    h.wait(SIGNUP_TTL_MS + 1)
+    expect((await h.text('hello')).reply).toBe(SIGNUP_QUESTION_TEXT)
+  })
+
+  it('caps: a number, everyone in an hour, new accounts in a day, and the global one; past any, silence', async () => {
+    const one = harness()
+    for (let i = 0; i < SIGNUP_TEXTS_PER_WINDOW; i++) expect((await one.text('hi?')).reply).not.toBeNull()
+    expect(await one.text('hi?')).toEqual({ outcome: 'signup_limited', reply: null })
+    one.wait(SIGNUP_WINDOW_MS + 1)
+    for (let i = SIGNUP_TEXTS_PER_WINDOW; i < SIGNUP_TEXTS_PER_DAY; i++) expect((await one.text('hi?')).reply).not.toBeNull()
+    one.wait(SIGNUP_WINDOW_MS + 1)
+    expect((await one.text('hi?')).reply).toBeNull()
+
+    const hour = harness()
+    hour.tables.sms_message.push(...Array.from({ length: SIGNUP_TEXTS_PER_HOUR }, () => ({ direction: 'out', kind: 'signup_code', created_at: iso(T0) })))
+    expect((await hour.text('hi')).outcome).toBe('signup_limited')
+
+    const day = harness()
+    day.tables.user_phone.push(...Array.from({ length: SIGNUP_ACCOUNTS_PER_DAY }, () => ({ consent_version: SMS_TEXT_SIGNUP_CONSENT_VERSION, created_at: iso(T0) })))
+    expect((await day.text('hi')).outcome).toBe('signup_limited')
+
+    const global = harness({ capReached: true })
+    expect(await global.text('hi')).toEqual({ outcome: 'signup_limited', reply: null })
+    expect(global.tables.phone_signup_code).toEqual([])
+  })
+
+  it('only a US or Canada number', async () => {
+    expect(await harness().text('hi', '+447700900123')).toEqual({ outcome: 'signup_unsupported', reply: null })
+  })
+})
+
+describe('the link', () => {
+  it('looking uses nothing up; the tap makes one account with their name and words, then the page says done', async () => {
+    const h = await linked()
+    const f = finishing(h)
+    for (let i = 0; i < 3; i++) expect(await viewSignupLink(h.db, h.token, h.now())).toEqual({ state: 'ready', businessName: 'Fernhill Flowers' })
+    expect(f.createAccount).not.toHaveBeenCalled()
+    expect(await finishSignup(h.db, h.token, { origin: ORIGIN }, f.deps)).toBe('signed_up')
+    expect(f.createAccount).toHaveBeenCalledWith(h.db, { phone: PHONE, nowMs: h.now(), businessName: 'Fernhill Flowers', said: "Fernhill Flowers. I've got two shops." })
+    expect(f.welcome).toHaveBeenCalledTimes(1)
+    expect(await viewSignupLink(h.db, h.token, h.now())).toEqual({ state: 'done', businessName: 'Fernhill Flowers' })
+    // Their words now live with the account alone.
+    expect(h.tables.phone_signup_code.at(-1)!.said).toBeNull()
+    expect(await finishSignup(h.db, h.token, { origin: ORIGIN }, f.deps)).toBe('not_usable')
+    expect(f.createAccount).toHaveBeenCalledTimes(1)
+  })
+
+  it('two taps at once make one account; the second one’s page waits', async () => {
+    const h = await linked()
+    let made!: () => void
+    const gate = new Promise<void>((r) => (made = r))
+    const f = finishing(h, { createAccount: (async (_: unknown, a: { phone: string }) => (await gate, { ok: true, account: { userId: 'u', workspaceId: 'w', phone: a.phone } })) as never })
+    const first = finishSignup(h.db, h.token, { origin: ORIGIN }, f.deps)
+    expect(await finishSignup(h.db, h.token, { origin: ORIGIN }, f.deps)).toBe('not_usable')
+    expect(await viewSignupLink(h.db, h.token, h.now())).toEqual({ state: 'working', businessName: 'Fernhill Flowers' })
+    made()
+    expect(await first).toBe('signed_up')
+  })
+
+  it('a failure gives the link back; a welcome that fails after the account is made does not', async () => {
+    const h = await linked()
+    const bad = finishing(h, { createAccount: (async () => ({ ok: false, error: 'down' })) as never })
+    expect(await finishSignup(h.db, h.token, { origin: ORIGIN }, bad.deps)).toBe('failed')
+    expect((await viewSignupLink(h.db, h.token, h.now())).state).toBe('ready')
+    const late = finishing(h, { welcome: async () => Promise.reject(new Error('no text')) })
+    await finishSignup(h.db, h.token, { origin: ORIGIN }, late.deps)
+    expect((await viewSignupLink(h.db, h.token, h.now())).state).toBe('done')
+    expect(await finishSignup(h.db, h.token, { origin: ORIGIN }, late.deps)).toBe('not_usable')
+  })
+
+  it('never for a number that got an account since, or said STOP', async () => {
+    const taken = await linked()
+    taken.tables.user_phone.push({ id: 'p', phone_e164: PHONE, line: 'dial8', verified_at: iso(T0), created_at: iso(T0) })
+    const stopped = await linked()
+    stopped.tables.sms_message.push({ direction: 'in', kind: 'stop', phone_e164: PHONE, created_at: iso(T0) })
+    for (const h of [taken, stopped]) {
+      const f = finishing(h)
+      expect(await finishSignup(h.db, h.token, { origin: ORIGIN }, f.deps)).toBe('not_usable')
+      expect(f.createAccount).not.toHaveBeenCalled()
+      expect(await viewSignupLink(h.db, h.token, h.now())).toEqual({ state: 'gone' })
     }
   })
 
-  it('the code is bound to the number: the same code from another number never matches', () => {
-    expect(hashSignupCode('123456', PHONE, KEY)).not.toBe(hashSignupCode('123456', '+15557654321', KEY))
-  })
-
-  it('only the newest code works: asking again voids the last one', async () => {
-    const h = harness()
-    await h.text('hello')
-    await h.text('hello?')
-    expect(h.codes.map((c) => c.consumed)).toEqual([true, false])
-    // The first code, now void, is a wrong guess at the newest one, which still works.
-    expect(await h.text('123456')).toEqual({ outcome: 'signup_code_miss', reply: WRONG_CODE_REPLY })
-    expect((await h.text('234567')).outcome).toBe('signed_up')
-  })
-
-  it(`sends at most ${SIGNUP_CODES_PER_WINDOW} codes in 10 minutes and ${SIGNUP_CODES_PER_DAY} a day; past that, silence`, async () => {
-    const h = harness()
-    for (let i = 0; i < SIGNUP_CODES_PER_WINDOW; i++) expect((await h.text('hi')).outcome).toBe('signup_code_sent')
-    expect(await h.text('hi')).toEqual({ outcome: 'signup_limited', reply: null })
-    expect(h.codes).toHaveLength(SIGNUP_CODES_PER_WINDOW)
-    h.at(T0 + SIGNUP_CODES_WINDOW_MS + 1000)
-    for (let i = SIGNUP_CODES_PER_WINDOW; i < SIGNUP_CODES_PER_DAY; i++) expect((await h.text('hi')).outcome).toBe('signup_code_sent')
-    h.at(T0 + 2 * SIGNUP_CODES_WINDOW_MS + 2000)
-    expect(await h.text('hi')).toEqual({ outcome: 'signup_limited', reply: null })
-    expect(h.codes).toHaveLength(SIGNUP_CODES_PER_DAY)
-    // A day later it works again.
-    h.at(T0 + 24 * 60 * 60_000 + 3000)
-    expect((await h.text('hi')).outcome).toBe('signup_code_sent')
-  })
-
-  it('past the global auto-reply cap (or to a number outside US/Canada) nothing is sent and no code is stored', async () => {
-    const capped = harness({ capReached: true })
-    expect(await capped.text('hi')).toEqual({ outcome: 'signup_limited', reply: null })
-    expect(capped.codes).toHaveLength(0)
-    const intl = harness()
-    expect(await handleSignupText({ phone: '+447700900123', text: 'hi', sid: 'SM1' }, intl.deps())).toEqual({ outcome: 'signup_unsupported', reply: null })
-    expect(intl.codes).toHaveLength(0)
-  })
-
-  it(`across all numbers: at most ${SIGNUP_CODES_PER_HOUR} codes an hour and ${SIGNUP_ACCOUNTS_PER_DAY} new accounts a day; past either, silence`, async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const hour = harness({ codesThisHour: SIGNUP_CODES_PER_HOUR })
-    expect(await hour.text('hi')).toEqual({ outcome: 'signup_limited', reply: null })
-    const day = harness({ welcomesToday: SIGNUP_ACCOUNTS_PER_DAY })
-    expect(await day.text('hi')).toEqual({ outcome: 'signup_limited', reply: null })
-    expect([...hour.codes, ...day.codes, ...hour.replies, ...day.replies]).toEqual([])
-    expect((await harness({ codesThisHour: SIGNUP_CODES_PER_HOUR - 1, welcomesToday: SIGNUP_ACCOUNTS_PER_DAY - 1 }).text('hi')).outcome).toBe('signup_code_sent')
-  })
-
-  it('two texts at once: the one that stored its code first is the one sent; the other says nothing', async () => {
-    const h = harness({ storeRace: true })
-    expect(await h.text('hi')).toEqual({ outcome: 'signup_limited', reply: null })
-  })
-
-  it('fails closed without the internal secret: nobody can sign up', async () => {
-    const h = harness()
-    expect(await handleSignupText({ phone: PHONE, text: 'hi', sid: 'SM1' }, { ...h.deps(), key: null })).toEqual({ outcome: 'signup_unsupported', reply: null })
-    expect(h.codes).toHaveLength(0)
-  })
-})
-
-describe('texting the code back', () => {
-  it('the right code, within 10 minutes, makes the account and the welcome is the reply', async () => {
-    const h = harness()
-    await h.text('hi')
-    h.at(T0 + SIGNUP_CODE_TTL_MS - 1000)
-    const d = h.deps()
-    expect(await handleSignupText({ phone: PHONE, text: ' 123 456 ', sid: 'SM2' }, d)).toEqual({ outcome: 'signed_up', reply: 'WELCOME' })
-    expect(d.createAccount).toHaveBeenCalledWith(PHONE, T0 + SIGNUP_CODE_TTL_MS - 1000)
-    expect(d.welcome).toHaveBeenCalledWith(ACCOUNT, T0 + SIGNUP_CODE_TTL_MS - 1000)
-    expect(h.codes[0].consumed).toBe(true)
-  })
-
-  it('a code works once: the same code again is just a text asking for a new one', async () => {
-    const h = harness()
-    await h.text('hi')
-    expect((await h.text('123456')).outcome).toBe('signed_up')
-    const again = h.deps()
-    expect((await handleSignupText({ phone: PHONE, text: '123456', sid: 'SM3' }, again)).outcome).toBe('signup_code_sent')
-    expect(again.createAccount).not.toHaveBeenCalled()
-  })
-
-  it('an expired code makes no account: the text gets a fresh code instead', async () => {
-    const h = harness()
-    await h.text('hi')
-    h.at(T0 + SIGNUP_CODE_TTL_MS)
-    const d = h.deps()
-    expect(await handleSignupText({ phone: PHONE, text: '123456', sid: 'SM2' }, d)).toEqual({ outcome: 'signup_code_sent', reply: signupCodeText('234567') })
-    expect(d.createAccount).not.toHaveBeenCalled()
-  })
-
-  it(`a wrong code says so; the ${SIGNUP_CODE_MAX_ATTEMPTS}th wrong one kills the code, and even the right one no longer works`, async () => {
-    const h = harness()
-    await h.text('hi')
-    for (let i = 1; i < SIGNUP_CODE_MAX_ATTEMPTS; i++) expect(await h.text('000000')).toEqual({ outcome: 'signup_code_miss', reply: WRONG_CODE_REPLY })
-    expect(await h.text('000000')).toEqual({ outcome: 'signup_code_dead', reply: DEAD_CODE_REPLY })
-    expect(h.codes[0].attempts).toBe(SIGNUP_CODE_MAX_ATTEMPTS)
-    const d = h.deps()
-    expect((await handleSignupText({ phone: PHONE, text: '123456', sid: 'SM9' }, d)).outcome).toBe('signup_code_sent')
-    expect(d.createAccount).not.toHaveBeenCalled()
-    expect(h.wrong).toHaveLength(SIGNUP_CODE_MAX_ATTEMPTS)
-  })
-
-  it(`past ${SIGNUP_WRONG_CODES_PER_DAY} wrong codes in a day the number's sign-up pauses: no guess is checked, no code is sent`, async () => {
-    const h = harness()
-    await h.text('hi')
-    for (let i = 0; i < SIGNUP_WRONG_CODES_PER_DAY; i++) h.wrong.push({ at: T0, sid: `SMw${i}` })
-    const d = h.deps()
-    // Even the right code: the guesses are what's capped.
-    expect(await handleSignupText({ phone: PHONE, text: '123456', sid: 'SMx' }, d)).toEqual({ outcome: 'signup_paused', reply: null })
-    expect(await handleSignupText({ phone: PHONE, text: 'new code please', sid: 'SMy' }, d)).toEqual({ outcome: 'signup_paused', reply: null })
-    expect(d.createAccount).not.toHaveBeenCalled()
-    expect(d.countAttempt).not.toHaveBeenCalled()
-    expect(h.codes).toHaveLength(1)
-    // A day on, the number can ask again.
-    h.at(T0 + 24 * 60 * 60_000 + 1000)
-    expect((await h.text('hi')).outcome).toBe('signup_code_sent')
-  })
-
-  it('two guesses in parallel: the attempt is counted first, so the one that loses the race is not checked', async () => {
-    const h = harness()
-    await h.text('hi')
-    const d = h.deps()
-    d.countAttempt = vi.fn(async () => false)
-    expect(await handleSignupText({ phone: PHONE, text: '123456', sid: 'SM2' }, d)).toEqual({ outcome: 'signup_code_miss', reply: null })
-    expect(d.createAccount).not.toHaveBeenCalled()
-  })
-
-  it('two right codes in parallel make one account: only the one that consumed the code goes on', async () => {
-    const h = harness()
-    await h.text('hi')
-    const d = h.deps()
-    d.consumeCode = vi.fn(async () => false)
-    expect(await handleSignupText({ phone: PHONE, text: '123456', sid: 'SM2' }, d)).toEqual({ outcome: 'signup_code_miss', reply: null })
-    expect(d.createAccount).not.toHaveBeenCalled()
-  })
-
-  it('an account that fails to make says so and asks them to text for a new code', async () => {
-    const h = harness({ createFails: true })
-    await h.text('hi')
-    expect(await h.text('123456')).toEqual({ outcome: 'signup_failed', reply: SIGNUP_FAILED_REPLY })
-  })
-})
-
-describe('signupCodeIn', () => {
-  it('reads six digits alone, split by a space or a dash; anything else is not a code', () => {
-    expect(signupCodeIn('123456')).toBe('123456')
-    expect(signupCodeIn(' 123 456 ')).toBe('123456')
-    expect(signupCodeIn('123-456')).toBe('123456')
-    for (const text of ['12345', '1234567', 'my code is 123456', 'abc123', '123456!', '']) expect(signupCodeIn(text), text).toBeNull()
+  it('an expired, unknown or badly shaped link, and the question’s own row, open nothing', async () => {
+    const h = await linked()
+    h.wait(SIGNUP_TTL_MS + 1)
+    const f = finishing(h)
+    for (const token of [h.token, 'A'.repeat(32), '../account']) {
+      expect(await viewSignupLink(h.db, token, h.now())).toEqual({ state: 'gone' })
+      expect(await finishSignup(h.db, token, { origin: ORIGIN }, f.deps)).toBe('not_usable')
+    }
+    expect(f.createAccount).not.toHaveBeenCalled()
   })
 })

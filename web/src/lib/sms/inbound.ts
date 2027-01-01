@@ -43,8 +43,8 @@
  *   6. a number no one linked may be a guest's (guest access,
  *      src/lib/guests/texting.ts): an active guest's text goes to their own
  *      agent, an invite code activates them, a JOIN asks an owner. Otherwise
- *      it is someone signing up (./signup.ts): their text gets a sign-up
- *      code, and the code texted back makes their account. (Without the
+ *      it is someone signing up (./signup.ts): they are asked what their
+ *      business is called, and the answer gets the link that makes their account. (Without the
  *      `signupText` dep: ONE reply pointing to Settings → Phone, ever, then
  *      silence.);
  *   7. a reply saying yes or no to one of the sender's pending approvals by

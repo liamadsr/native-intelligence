@@ -1,8 +1,8 @@
 /**
- * The account a text sign-up makes (./signup.ts step 3), once the person
- * texted back the right code:
+ * The account a text sign-up makes (./signup.ts step 4), once the person
+ * tapped the button behind the link texted to them:
  *
- *   1. the auth user, by phone (confirmed: the code just proved it), with a
+ *   1. the auth user, by phone (confirmed: the link just proved it), with a
  *      placeholder name the handle_new_user trigger needs to build the
  *      workspace and owner row (the agent learns the real names during
  *      setup, src/lib/onboarding/text-setup.ts). `app_metadata.signup_via`
@@ -16,23 +16,23 @@
  *      is gone, so its connections (mail, calendar) are switched off rather
  *      than left syncing for nobody. An account with an email still has a
  *      way in, so its connections stay;
- *   2. the workspace is named "My business" until setup renames it, and
+ *   2. the workspace is named what they said their business is called, and
  *      takes the service-business edition (adoptBusinessEdition), so the app
  *      and the agent say the owner's words: jobs, customers, calls;
  *   3. the number is linked and verified on user_phone, on the Native Intelligence line,
  *      with the sign-up words' consent version (alert texts on: consent.ts),
  *      and any other row for the number is removed, business lines too (a
- *      sign-up runs only for a number with no NI-line holder, and the code
+ *      sign-up runs only for a number with no NI-line holder, and the link
  *      just proved who holds the phone now: privacy first);
  *   4. the member row skips the web wizard (onboarding_completed_at) and
  *      carries `onboarding_progress.text_signup`, which turns the setup by
- *      text on.
+ *      text on and holds what else they wrote (`said`).
  *
  * A failure after the user exists removes it again (best-effort), so the
- * person's next code starts clean.
+ * person's next try starts clean.
  *
- * The welcome (welcomeNewAccount) is written into their home thread and is
- * the webhook's reply: it carries the single-use "connect your Google
+ * The welcome (welcomeNewAccount) is written into their home thread and
+ * texted to them: it carries the single-use "connect your Google
  * account" link (src/lib/links/oauth-link.ts).
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -42,12 +42,11 @@ import { mintConnectLink } from '@/lib/links/oauth-link'
 import { adoptBusinessEdition } from '@/lib/editions/resolve'
 import { SMS_TEXT_SIGNUP_CONSENT_VERSION, consentCoversAlerts } from './consent'
 import { accountEmail } from './business-line'
+import { recordOutbound } from './store'
+import { sendSms } from '@/lib/twilio/client'
 
 /** The name the auth trigger builds the workspace and owner row with, until setup learns theirs. */
 export const SIGNUP_PLACEHOLDER_NAME = 'Owner'
-/** The workspace's name until setup learns the business's. */
-export const SIGNUP_WORKSPACE_NAME = 'My business'
-
 /** An account a text sign-up made. */
 export interface PhoneAccount {
   userId: string
@@ -57,8 +56,8 @@ export interface PhoneAccount {
 
 export type CreatePhoneAccountResult = { ok: true; account: PhoneAccount } | { ok: false; error: string }
 
-/** Make the account for a number that just proved itself with a code. Never throws. */
-export async function createPhoneAccount(supabase: SupabaseClient, args: { phone: string; nowMs: number }): Promise<CreatePhoneAccountResult> {
+/** Make the account for a number that just proved itself with its link. Never throws. */
+export async function createPhoneAccount(supabase: SupabaseClient, args: { phone: string; nowMs: number; businessName: string; said: string | null }): Promise<CreatePhoneAccountResult> {
   const { phone } = args
   const at = new Date(args.nowMs).toISOString()
   let userId: string | null = null
@@ -101,13 +100,13 @@ export async function createPhoneAccount(supabase: SupabaseClient, args: { phone
     if (memberError || !member) throw new Error(`owner row missing: ${memberError?.message ?? 'none'}`)
     const workspaceId = member.workspace_id
 
-    const { error: nameError } = await supabase.from('workspace').update({ name: SIGNUP_WORKSPACE_NAME }).eq('id', workspaceId)
+    const { error: nameError } = await supabase.from('workspace').update({ name: args.businessName }).eq('id', workspaceId)
     if (nameError) throw new Error(`workspace rename failed: ${nameError.message}`)
     // A business that serves customers (src/lib/editions/words.ts). Never
     // throws: a sign-up never fails on its words.
     await adoptBusinessEdition(supabase, workspaceId, 'signup')
 
-    // One person per number: the code proved this person holds it (every other row goes, business lines too).
+    // One person per number: the link proved this person holds it (every other row goes, business lines too).
     const { error: releaseError } = await supabase.from('user_phone').delete().eq('phone_e164', phone).neq('user_id', userId)
     if (releaseError) throw new Error(`user_phone release failed: ${releaseError.message}`)
     const { error: linkError } = await supabase.from('user_phone').insert({
@@ -128,7 +127,7 @@ export async function createPhoneAccount(supabase: SupabaseClient, args: { phone
     if (doneError) throw new Error(`member update failed: ${doneError.message}`)
     const { error: progressError } = await supabase.rpc('merge_onboarding_progress', {
       p_workspace_id: workspaceId,
-      p_patch: { text_signup: { started_at: at } },
+      p_patch: { text_signup: { started_at: at, ...(args.said ? { said: args.said } : {}) } },
       p_user_id: userId,
     })
     if (progressError) throw new Error(`progress write failed: ${progressError.message}`)
@@ -171,9 +170,9 @@ async function removeHalfMadeAccount(supabase: SupabaseClient, userId: string): 
   }
 }
 
-/** The welcome text (the reply to the right code). */
+/** The welcome text, sent once the account is made. */
 export function signupWelcomeText(connectUrl: string | null): string {
-  const intro = "You're in! I'm your Dial8 agent. Text me like you'd text an assistant and I'll handle the busywork for your business."
+  const intro = "You're in. I'm your Dial8 agent. Text me like you'd text an assistant and I'll handle the busywork for your business."
   const connect = connectUrl
     ? ` First, connect your Google account so I can see your email and calendar: ${connectUrl} It opens Google's own sign-in and works once, for 15 minutes. I'll never ask for a password by text.`
     : ' First, text me "connect Google" and I\'ll send you a link to connect your email and calendar.'
@@ -182,11 +181,12 @@ export function signupWelcomeText(connectUrl: string | null): string {
 
 /**
  * Write the welcome into the new account's home thread (the agent's own
- * words there, so the thread reads as it happened) and return it as the
- * reply. The Google link is minted for this account; if it can't be, the
- * welcome says how to ask for one. Never throws.
+ * words there, so the thread reads as it happened) and text it to them. The
+ * Google link is minted for this account; if it can't be, the welcome says how
+ * to ask for one. A text that doesn't go leaves the account as it is: their
+ * next text reaches the agent. Never throws.
  */
-export async function welcomeNewAccount(supabase: SupabaseClient, account: PhoneAccount, args: { origin: string; nowMs: number }): Promise<string> {
+export async function welcomeNewAccount(supabase: SupabaseClient, account: PhoneAccount, args: { origin: string; nowMs: number; send?: typeof sendSms }): Promise<string> {
   let url: string | null = null
   try {
     const link = await mintConnectLink(supabase, { userId: account.userId, workspaceId: account.workspaceId, provider: 'google', origin: args.origin })
@@ -196,6 +196,13 @@ export async function welcomeNewAccount(supabase: SupabaseClient, account: Phone
     console.warn('[sms-signup] connect link not made:', err instanceof Error ? err.message : err)
   }
   const text = signupWelcomeText(url)
+  try {
+    const sent = await (args.send ?? sendSms)(account.phone, text)
+    if (sent.ok) await recordOutbound(supabase, { phone: account.phone, kind: 'welcome', sid: sent.sid, userId: account.userId })
+    else console.warn('[sms-signup] welcome not sent:', sent.reason)
+  } catch (err) {
+    console.warn('[sms-signup] welcome not sent:', err instanceof Error ? err.message : err)
+  }
   await appendHomeMessage(supabase, {
     userId: account.userId,
     workspaceId: account.workspaceId,
