@@ -68,7 +68,7 @@ export function Timeline({selectedBeatIds=[], selectBeats, recordBeats, recordin
   words:TranscriptRow[]; selectedWordIds:string[]; selectWord:(id:string,multiple:boolean,range:boolean)=>void; deleteWords:()=>void;
   project: EditorProject; frame: number; selectedIds: string[]; selectedZoom: string | null; selectClip: (id: string, multiple: boolean) => void;
   selectZoom: (clipId: string, id: string) => void; seek: (frame: number) => void; split: (all?: boolean) => void; remove: () => void; append: () => void;
-  reorder: (id: string, target: string) => void; addZoom: () => void; /** Open the video's own files in the right column (Add › From your media). */ openMedia?: () => void;
+  reorder: (id: string, target: string) => void; addZoom: () => void; /** Open the video's own files in the side panel (Add › From your media). */ openMedia?: () => void;
   editZoom:(clipId:string,zoom:EditorZoom)=>void; editClip:(clipId:string,start:number,end:number)=>void; beginEdit:()=>void; endEdit:(cancel:boolean)=>void; disabled:boolean;
   selectedMotionLayerId:string;selectedMotionTrackId:string|null;selectMotion:(clipId:string,layerId:string,trackId:string|null)=>void;editMotion:(clipId:string,track:MotionTrack)=>void;editMotionLayer:(clipId:string,layerId:string,mode:'move'|'start'|'end',delta:number)=>void;
   onTyping?:(action:'apply'|'all'|'reset'|'remove',id:string,rate:number)=>void;

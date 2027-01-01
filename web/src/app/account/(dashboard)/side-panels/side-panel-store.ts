@@ -105,11 +105,8 @@ export type PanelChatKind = 'agent' | 'code' | 'code-new'
 /** The wide layout's tabs in the right column: the chat (beside a page), and Home's two sides. */
 export type SideTab = 'chat' | HomeSide
 
-/** The right panel's views: its sections, the For you cards, or (the wide layout) the Recent and Incoming tabs, or the settings of what is picked on the page beside it. */
-export type SidePanelView = 'panel' | 'forYou' | 'recent' | 'page'
-
-/** What can stand over the column's tab: the agent's properties, or the page's settings (page-settings.tsx). One at a time. */
-export type SideCover = 'panel' | 'page'
+/** The right panel's views: its sections, the For you cards, or (the wide layout) the Recent and Incoming tabs. */
+export type SidePanelView = 'panel' | 'forYou' | 'recent'
 
 export interface SidePanelState {
   /** The right panel is open (on screen unless its view is For you with no cards: rightShown). */
@@ -139,7 +136,7 @@ export interface SidePanelState {
   /** In the wide layout a page or a live capture's notes are the main column, the chat the one column at their right. */
   mainFilled: boolean
   /** The properties, over that column's tab (coverShown says whether they show). */
-  cover: SideCover | null
+  cover: 'panel' | null
   /**
    * Home's current chat, by its kind (chat/current-chat-store.ts, the one
    * writer: setPanelChatKind; docs/plans/one-home.md): the panel shows what
@@ -349,10 +346,8 @@ function readSaved(): SidePanelState {
 
 type ChatPanelFields = 'column' | 'columnHidden' | 'columnTight' | 'columnFloatOk' | 'pageTab' | 'chatKind' | 'codeDetailsOpen' | 'codeChanges' | 'mainFilled' | 'cover'
 
-/** The properties (or the page's settings) over the column's tab, or null while the tab shows. */
-export function coverShown(s: Partial<Pick<SidePanelState, 'chatKind' | 'cover'>>): SideCover | null {
-  // A page's settings are the page's, whatever chat is under them.
-  if (s.cover === 'page') return 'page'
+/** The properties over the column's tab, or null while the tab shows. */
+export function coverShown(s: Partial<Pick<SidePanelState, 'chatKind' | 'cover'>>): 'panel' | null {
   return s.cover && s.chatKind !== 'code-new' ? s.cover : null
 }
 
@@ -661,16 +656,6 @@ export function openSidePanelView(view: 'panel' | 'forYou'): void {
   }
   setSidePanelView(view)
   setRightPanelOpen(true)
-}
-
-/** The page in front shows its settings in the column, over its tab (page-settings.tsx). Only beside a page. */
-export function openPageCover(): void {
-  if (getSidePanelState().mainFilled) set({ cover: 'page', codeChanges: false })
-}
-
-/** The page's settings off, if they are what is over the tab: the tab is back. */
-export function closePageCover(): void {
-  if (getSidePanelState().cover === 'page') closeCover()
 }
 
 /** The panel says whether For you has cards (with none, its view is never drawn). */

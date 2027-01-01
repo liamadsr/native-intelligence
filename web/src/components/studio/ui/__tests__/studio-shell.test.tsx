@@ -108,23 +108,53 @@ describe('the Studio’s shell', () => {
     expect(reachable(editor()).length).toBeGreaterThan(0)
   }, SLOW)
 
-  it('holds one thing in the right column: its details, then the timeline’s settings; Close and another tab give the chat back', async () => {
+  const settings = () => [...document.querySelectorAll('[data-studio-side-panel] h2')].map(h => h.textContent)
+  const press = async (selector: string) => { await act(async () => document.querySelector<HTMLButtonElement>(selector)!.click()); await settle() }
+
+  it('has a side panel of its own, inside its page: one thing at a time, closed by its button, the same button again, or another tab', async () => {
     await mount()
-    const settings = () => [...document.querySelectorAll('[data-page-settings] h2')].map(h => h.textContent)
-    const press = async (selector: string) => { await act(async () => document.querySelector<HTMLButtonElement>(selector)!.click()); await settle() }
     expect(settings()).toEqual([])
     await press('[data-studio-panel="details"]')
-    expect(settings()[0]).toBe('Details')
+    expect(settings()).toEqual(['Details'])
+    // Studio's own: in its page, never drawn in the app's side column.
+    expect(editor().querySelector('[data-studio-side-panel]')).not.toBeNull()
+    expect(document.querySelector('[data-studio-panel="details"]')!.getAttribute('aria-pressed')).toBe('true')
+    await press('[data-studio-panel="details"]')
+    expect(settings()).toEqual([])
     await press('[data-rail-item="edit"]')
     await press('[data-studio-panel="settings"]')
-    expect(document.querySelectorAll('[data-page-settings]')).toHaveLength(1)
+    expect(settings()).toHaveLength(1)
     await press('[data-studio-panel="media"]')
-    expect(settings()[0]).toBe('Your media')
-    expect(document.querySelectorAll('[data-page-settings]')).toHaveLength(1)
-    await press('[data-page-settings-close]')
+    expect(settings()).toEqual(['Your media'])
+    await press('[data-studio-side-panel] [aria-label="Close"]')
     expect(settings()).toEqual([])
     await press('[data-studio-panel="settings"]')
     await press('[data-rail-item="overview"]')
+    expect(settings()).toEqual([])
+  }, SLOW)
+
+  it('Escape closes the panel wherever the focus is in Studio, and leaves one typed into the chat alone', async () => {
+    await mount()
+    // jsdom lays nothing out, and Studio's keys are heard only while it is on screen.
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+    const escape = async (from: Element) => { await act(async () => { from.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) }); await settle() }
+    const chat = document.body.appendChild(document.createElement('textarea'))
+    await press('[data-studio-panel="details"]')
+    await escape(chat)
+    expect(settings()).toEqual(['Details'])
+    await escape(document.body)
+    expect(settings()).toEqual([])
+    chat.remove()
+  }, SLOW)
+
+  it('leaving Studio closes the panel: it is closed on coming back', async () => {
+    const show = async (front: boolean) => { await act(async () => root!.render(<StudioRoot workspaceId="ws-fernhill" front={front} />)); await settle() }
+    await mount()
+    await show(true)
+    await press('[data-studio-panel="details"]')
+    expect(settings()).toEqual(['Details'])
+    await show(false)
+    await show(true)
     expect(settings()).toEqual([])
   }, SLOW)
 

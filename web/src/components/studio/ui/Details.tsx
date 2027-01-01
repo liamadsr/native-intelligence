@@ -1,4 +1,4 @@
-// A video's facts in the right column: where it stands, its size and length, what it is made of, its other shapes and
+// A video's facts in Studio's side panel: where it stands, its size and length, what it is made of, its other shapes and
 // what it has cost. What the Script page's header, the format buttons and the header's cost chip said.
 import React, { useCallback, useEffect, useState } from 'react';
 import type { EditorProject } from '@/lib/studio/engine/contracts';

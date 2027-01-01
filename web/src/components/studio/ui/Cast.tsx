@@ -1,5 +1,5 @@
 // A video's Cast tab (the Studio's design, 12-30): who and what its made shots keep the same. Characters, sets and props,
-// each with its photos; one opens in the right column. A cast is shared by every video in the project. (In the data:
+// each with its photos; one opens in Studio's side panel. A cast is shared by every video in the project. (In the data:
 // person, location, prop.)
 import React, { useState } from 'react';
 import { assetHref } from '@/lib/studio/engine/asset-base';

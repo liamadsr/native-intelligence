@@ -1,4 +1,4 @@
-// One scene's settings, in the app's right column (page-settings.tsx): making its shot, its words, who and what is in it,
+// One scene's settings, in Studio's side panel (SidePanel.tsx): making its shot, its words, who and what is in it,
 // the scene itself and its takes. Several picked: record them in one take. What a beat inspector did, in plain words.
 import React, { useEffect, useRef, useState } from 'react';
 import { assetHref } from '@/lib/studio/engine/asset-base';

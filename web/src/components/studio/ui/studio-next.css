@@ -255,8 +255,28 @@
 .ni-studio .sx-empty>.sx-mark{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--sx-fill);color:var(--sx-ink)}
 .ni-studio .sx-soft{color:var(--sx-soft)}
 
-/* A panel in the right column, and the dialogs. */
-.ni-studio.sx-panel{background:none;min-height:0}
+/* Studio's own side panel, part of its page (SidePanel.tsx): beside the page, at its foot, or over it. */
+.ni-studio .sx-body{position:relative;flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}
+.ni-studio .sx-body[hidden]{display:none}
+.ni-studio .sx-side{display:flex;flex-direction:column;min-height:0;background:var(--sx-page);color:var(--sx-ink);border-top:1px solid var(--sx-line);z-index:5}
+.ni-studio .sx-sidehead{flex:none;display:flex;align-items:flex-start;gap:2px;min-height:48px;padding:9px 8px 7px 16px}
+.ni-studio .sx-sidehead h2,.ni-studio .sx-sidehead .sx-ib{min-height:30px}
+.ni-studio .sx-sidehead p{margin-top:-4px}
+.ni-studio .sx-sidehead h2{margin:0;letter-spacing:normal;font-size:15px;line-height:30px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ni-studio .sx-body[data-side=beside]>.sx-side{position:absolute;top:0;right:0;bottom:var(--sx-below,0px);width:300px;border-left:1px solid var(--sx-line)}
+.ni-studio .sx-body[data-side=beside]>:is(.film-pages,.sx-page,.edit-body.is-overview),.ni-studio .sx-body[data-side=beside]>.is-timeline .workspace{margin-right:300px}
+.ni-studio .sx-body[data-side=under]>.sx-side{flex:none;max-height:50%}
+.ni-studio .sx-body[data-side=under]>.is-timeline .editor-timeline-shell{display:none}
+.ni-studio .sx-body[data-side=under]>.sx-side .sx-props{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;align-items:start;align-content:start}
+.ni-studio .sx-body[data-side=under]>.sx-side .sx-sec{border-top:0;padding-top:0}
+.ni-studio .sx-side .inspector-container>.sx-props{padding-top:14px}
+.ni-studio .sx-body[data-side=over]>.sx-side{position:absolute;inset:0}
+.ni-studio .sx-side .sx-props{padding:6px 16px 24px}
+.ni-studio .sx-side .sx-f>span:first-child{width:82px}
+.ni-studio .sx-side .sx-seg button{padding:0 9px}
+.ni-studio .sx-side .sx-switch>span:first-child{width:auto}
+
+/* The dialogs. */
 .ni-studio .sx-props{flex:1;min-height:0;height:auto}
 .ni-studio .sx-ta{width:100%;border-radius:10px;border:1px solid var(--sx-line);background:var(--sx-page);padding:8px 10px;font-size:13px;line-height:19px;color:var(--sx-ink);resize:vertical;min-height:58px}
 .ni-studio :is(.sx-in,.sx-ta):focus-visible{outline:2px solid var(--sx-pick);outline-offset:0;border-color:transparent}
@@ -294,7 +314,7 @@
 .ni-studio .sx-f small{display:block}
 .ni-studio .sx-b.is-danger{background:var(--sx-red);color:#fff}
 .dark .ni-studio .sx-b.is-danger{color:#1a1a1a}
-.ni-studio .sx-paneltabs{padding:4px 18px 12px;border-bottom:1px solid hsl(var(--border)/.8);flex:none}
+.ni-studio .sx-paneltabs{padding:4px 16px 12px;border-bottom:1px solid hsl(var(--border)/.8);flex:none}
 @media (max-width:767px){.ni-studio .sx-page>.sx-wrap{padding-inline:16px}.ni-studio .sx-board{grid-template-columns:repeat(2,minmax(0,1fr))}.ni-studio .sx-grid.is-2{grid-template-columns:1fr}.ni-studio .sx-line2{grid-template-columns:84px minmax(0,1fr)}.ni-studio .sx-line2 .sx-pic{width:84px}.ni-studio .sx-line2>.sx-num{grid-column:2}}
 @media (prefers-reduced-motion:reduce){.ni-studio [class*='sx-']{transition:none!important}}
 .ni-studio.ni-studio .sx-push{margin-left:auto}
@@ -611,7 +631,3 @@
 .ni-studio .sx-range:focus-visible::-webkit-slider-thumb{outline:2px solid var(--sx-pick) !important;outline-offset:2px}
 .ni-studio .sx-range:focus-visible::-moz-range-thumb{outline:2px solid var(--sx-pick) !important;outline-offset:2px}
 [data-studio-header-actions] :is(button,a):focus-visible,[data-studio-crumb]:focus-visible,.hdr-title:focus-visible{outline:2px solid var(--wide-selected-ink,hsl(var(--primary))) !important;outline-offset:2px}
-/* On a phone, and wherever the app has no right column, the settings stand over the page, inside Studio: the column's
-   own heading, against Studio's rules for a heading and a header. */
-.ni-studio section[data-page-settings]>header,.ni-studio [data-page-settings]>header{height:48px;padding:0 10px 0 18px;gap:4px;border:0}
-.ni-studio [data-page-settings]>header h2{font-size:14px;line-height:20px;font-weight:600;letter-spacing:normal;margin:0}

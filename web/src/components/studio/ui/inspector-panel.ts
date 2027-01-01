@@ -1,8 +1,7 @@
 import type { InspectorTab } from './Inspector';
 
 /**
- * What the Studio puts in the app's one right column, in the chat's place (the design, 12-30: "the right column holds
- * one thing at a time: the chat, or the settings of what's picked"). Close, Esc or a tab of the column gives the chat back.
+ * What Studio's own side panel holds (SidePanel.tsx), one thing at a time. Close, Esc or the same button again closes it.
  *
  *   details, cost   the video's facts and charges (any tab)
  *   scene, cast     the scene or the cast member picked
