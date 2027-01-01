@@ -100,7 +100,8 @@ extension AgentCall {
     func showPreview(_ page: String) {
         guard page.hasPrefix("PhTalk") || page == "PhTodoTalk" || ["PhNoMic", "PhConnect", "PhReading"].contains(page) else { return }
         setPreview(phase: ["PhTalkMail", "PhConnect"].contains(page) ? .speaking : .listening, muted: page == "PhTalkMuted",
-                   deaf: page == "PhNoMic" ? "I can’t hear you. The microphone is off for Native Intelligence. Turn it on in your iPhone’s settings, or type." : nil)
+                   deaf: page == "PhNoMic" ? "I can’t hear you. The microphone is off for Native Intelligence. Turn it on in your iPhone’s settings, or type." : nil,
+                   hearing: page == "PhTodoTalk" ? "And tell Marcus that Theo can take it at seven" : "")
     }
 }
 #endif

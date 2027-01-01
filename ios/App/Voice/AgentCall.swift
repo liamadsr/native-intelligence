@@ -309,7 +309,8 @@ final class AgentCall: ObservableObject {
 #if DEBUG
 extension AgentCall {
     /// A call as it looks, with no microphone and no server.
-    func setPreview(phase: Phase, muted: Bool, deaf: String?) {
+    func setPreview(phase: Phase, muted: Bool, deaf: String?, hearing: String = "") {
+        self.hearing = hearing
         self.phase = phase
         self.muted = muted
         self.deaf = deaf
@@ -350,7 +351,7 @@ struct AgentCallBar: View {
     @ObservedObject private var router = AppRouter.shared
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             Button {
                 if call.phase == .speaking { call.interrupt() } else if !router.homeShowing { router.go(to: .home) }
             } label: {
@@ -359,10 +360,14 @@ struct AgentCallBar: View {
             .buttonStyle(.niPress)
             .accessibilityLabel(call.phase == .speaking ? "Stop talking" : "Back to the chat")
             .accessibilityValue(state)
-            .overlay(alignment: .bottom) {
-                if let quiet = quietLine {
-                    Text(quiet).ni(.caption).foregroundStyle(NI.quiet).fixedSize().offset(y: 14)
-                }
+            // A line of its own, so it is as far from the orb as from the box, at every text size.
+            // Away from the chat the words heard come and go: the place stays theirs, and the orb holds still.
+            if quietLine != nil || !router.homeShowing {
+                Text(quietLine ?? " ").ni(.caption).foregroundStyle(NI.quiet)
+                    .lineLimit(1).truncationMode(.head)
+                    // The orb's own frame already leaves a little under it.
+                    .padding(.bottom, 3)
+                    .accessibilityHidden(true)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 NIAskBox(ask: NIAsk(placeholder: ask.placeholder, context: ask.context, talk: false, plus: ask.plus, submit: { words in
@@ -384,7 +389,7 @@ struct AgentCallBar: View {
     private var quietLine: String? {
         if call.deaf != nil { return "It can’t hear you" }
         if call.muted { return "Muted" }
-        return router.homeShowing || call.hearing.isEmpty ? nil : call.hearing.count > 40 ? "…" + call.hearing.suffix(38) : call.hearing
+        return router.homeShowing || call.hearing.isEmpty ? nil : String(call.hearing.suffix(160))
     }
 
     private var state: String {

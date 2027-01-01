@@ -7,6 +7,8 @@ struct MyAgentPage: View {
     @ObservedObject private var own = OwnAgent.shared
     @StateObject private var load = KeptLoad { try await Self.today() }
     @State var naming = false
+    @ObservedObject private var models = ClaudeConfiguration.shared
+    @State private var choosing = false
 
     struct Today { let doing: String?; let yesterday: Int? }
 
@@ -30,6 +32,8 @@ struct MyAgentPage: View {
     var body: some View {
         NIPage("Your agent", ask: NIAsk(placeholder: "Ask \(own.name) anything", context: "The person is on your own page: your name (\(own.name)), voice, look and what you remember."),
                refresh: { await own.refresh(); await load.refresh() }) {
+            NIRoundButton(icon: "settings", label: "All settings") { toSettings() }
+        } content: {
             VStack(spacing: 0) {
                 iOSAgentOrb(status: load.value?.doing == nil ? .resting : .working, size: 112)
                 Text(own.name).ni(.title).padding(.top, 34).accessibilityAddTraits(.isHeader)
@@ -40,14 +44,24 @@ struct MyAgentPage: View {
             row("Name", own.name) { naming = true }
             row("Voice", AgentVoice.current?.name ?? "") { AppRouter.shared.open(.agents(.voice)) }
             row("Color and hat", own.look.words) { AppRouter.shared.open(.agents(.look)) }
-            row("What \(own.name) can do without asking", nil) { AppRouter.shared.open(.settings(.main)) }
+            row("Which AI model it uses", models.selectedModel.displayName) { choosing = true }
             row("What \(own.name) remembers about you", nil) { AppRouter.shared.open(.agents(.knows)) }
         }
         .task { await own.refresh() }
         .task { await load.refresh() }
+        .sheet(isPresented: $choosing) { ModelSheet() }
+        #if DEBUG
+        .task { if PreviewServer.value("-previewPage") == "PhModel" { choosing = true } }
+        #endif
         .sheet(isPresented: $naming) {
             RenameSheet(question: "What should it be called?", detail: "It answers to this name when you talk.", name: own.name) { try await own.rename($0) }
         }
+    }
+
+    /// Back where it was opened from, when that is Settings.
+    private func toSettings() {
+        let path = AppRouter.shared.path
+        if path.dropLast().last == .settings(.main) { AppRouter.shared.back() } else { AppRouter.shared.open(.settings(.main)) }
     }
 
     private func row(_ title: String, _ value: String?, _ open: @escaping () -> Void) -> some View {

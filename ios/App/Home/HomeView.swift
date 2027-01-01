@@ -15,7 +15,8 @@ struct HomeView: View {
             if first.isOn, call.isOn {
                 EmptyView()
             } else if let since = call.startedAt {
-                TalkClock(since: since)
+                // In the middle, clear of the two buttons beside it at any text size.
+                TalkClock(since: since).lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 44)
             } else {
                 Button { AppRouter.shared.open(.agents(.mine)) } label: {
                     iOSAgentOrb(status: face, size: 40).frame(width: 52, height: 48)
@@ -25,7 +26,10 @@ struct HomeView: View {
             }
         } trailing: {
             if first.isOn { if !call.isOn { Button("Skip") { first.finish() }.font(.ni(15, .medium)).foregroundStyle(NI.foreground).frame(minWidth: 44, minHeight: 44).buttonStyle(.niPress) } }
-            else { NIMeButton(name: account.personName) { AppRouter.shared.open(.settings(.main)) } }
+            else {
+                NIRoundButton(icon: "search", label: "Search") { AppRouter.shared.open(.search) }
+                NIMeButton(name: account.personName) { AppRouter.shared.open(.settings(.main)) }
+            }
         } content: {
             Conversation(chat: chat, today: true)
         }

@@ -7,6 +7,16 @@ struct MePage: View {
     @StateObject private var plan = KeptLoad { try await SettingsAPI.billing() }
     @State private var name = SupabaseManager.shared.personName
     @State private var saving = false
+    @ObservedObject private var workspace = WorkspaceService.shared
+    @State private var switching = false
+    @State private var leaving = false
+
+    private var space: String? {
+        #if DEBUG
+        if PreviewServer.on { return "Fernhill Flower Shop" }
+        #endif
+        return workspace.workspaces.count > 1 ? workspace.activeWorkspace?.name ?? "Pick a workspace" : nil
+    }
 
     static var email: String {
         #if DEBUG
@@ -30,7 +40,21 @@ struct MePage: View {
             Button("Save", action: save).buttonStyle(.niPrimary).disabled(saving).padding(.top, 16).padding(.bottom, 8)
             NIListHead("Your plan")
             KeptContent(plan) { NIRow(title: $0.name, detail: Text("Change it on your computer")) }
+            if let space {
+                NIListHead("Workspace")
+                SettingRow(title: space, value: "Change") { switching = true }
+            }
+            Button { leaving = true } label: { NIRow(title: "Sign out") { NIIcon("log-out", size: 22) } }
+                .buttonStyle(.niPress).padding(.top, 18)
         }
+        .sheet(isPresented: $switching) { SpacesSheet() }
+        .sheet(isPresented: $leaving) { SignOutSheet() }
+        #if DEBUG
+        .task {
+            if PreviewServer.value("-previewPage") == "PhSignOut" { leaving = true }
+            if PreviewServer.value("-previewPage") == "PhSpacesMe" { switching = true }
+        }
+        #endif
     }
 
     private func save() {

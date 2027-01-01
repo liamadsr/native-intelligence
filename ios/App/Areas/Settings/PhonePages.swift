@@ -33,24 +33,35 @@ struct SideButtonPage: View {
     }
 }
 
-/// What the iPhone lets this app use. The switches themselves are in iPhone Settings.
+/// This iPhone: what it lets the app use (the switches themselves are in iPhone Settings), and the app's version.
 struct PhoneSettingsPage: View {
-    @ObservedObject private var push = PushNotificationService.shared
     @Environment(\.scenePhase) private var phase
     @State private var mic = AVAudioApplication.shared.recordPermission
     @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
+    #if DEVELOPMENT
+    @ObservedObject private var account = SupabaseManager.shared
+    @State private var environment: SupabaseConfig.Environment?
+    #endif
 
     var body: some View {
-        NIPage("Native Intelligence") {
-            Text("Allow Native Intelligence to use").ni(.small).foregroundStyle(NI.quiet).padding(.top, 6).padding(.bottom, 4)
+        NIPage("This iPhone") {
+            NIListHead("What this app may use").firstOnPage()
             row("mic", "Microphone", mic == .undetermined ? "Asks first" : mic == .granted ? "On" : "Off")
             row("camera", "Camera", camera == .notDetermined ? "Asks first" : camera == .authorized ? "On" : "Off")
-            row("bell", "Notifications", push.authorization == .notDetermined ? "Asks first" : push.authorization.isOn ? "On" : "Off")
-            Button { AppRouter.shared.open(.settings(.side)) } label: {
-                NIRow(title: "Action button", lead: { NIIcon("circle-dot", size: 22) }) { NIChevron() }
+            Button("Change these in iPhone Settings", action: openPhoneSettings).buttonStyle(.niSecond).padding(.top, 18)
+            NIListHead("About the app")
+            NIRow(title: "Version", trail: { Text(Self.version) })
+            #if DEVELOPMENT
+            NIListHead("Environment")
+            ForEach([SupabaseConfig.Environment.development, .production], id: \.rawValue) { one in
+                Button { if one != account.activeEnvironment { environment = one } } label: {
+                    NIRow(title: one.description, detail: Text(one.projectURL), trail: {
+                        if one == account.activeEnvironment { NIIcon("check", size: 20).foregroundStyle(NI.foreground) }
+                    })
+                }
+                .buttonStyle(.niPress)
             }
-            .buttonStyle(.niPress)
-            Button("Change these in iPhone Settings", action: openPhoneSettings).buttonStyle(.niSecond).padding(.top, 20)
+            #endif
         }
         // Coming back from iPhone Settings.
         .onChange(of: phase) { _, now in
@@ -58,9 +69,22 @@ struct PhoneSettingsPage: View {
             mic = AVAudioApplication.shared.recordPermission
             camera = AVCaptureDevice.authorizationStatus(for: .video)
         }
+        #if DEVELOPMENT
+        .confirmationDialog("Switch environment", isPresented: Binding(get: { environment != nil }, set: { if !$0 { environment = nil } }), presenting: environment) { one in
+            Button("Switch and sign out", role: .destructive) {
+                AgentCall.shared.stop()
+                Task { await account.switchEnvironment(one) }
+            }
+        } message: { Text("Switch to \($0.description)? This signs you out.") }
+        #endif
     }
 
     private func row(_ icon: String, _ name: String, _ value: String) -> some View {
         NIRow(title: name, lead: { NIIcon(icon, size: 22) }) { Text(value) }
+    }
+
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
     }
 }

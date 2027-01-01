@@ -3,7 +3,6 @@ import SwiftUI
 /// Everything: the computer's left column. You rarely need it, because you can ask.
 struct MenuPage: View {
     @ObservedObject private var workspace = WorkspaceService.shared
-    @ObservedObject private var account = SupabaseManager.shared
     @ObservedObject private var chat = ChatSessionStore.shared.general
     @ObservedObject private var team = TeamChatStore.shared
     @State private var switching = false
@@ -59,15 +58,6 @@ struct MenuPage: View {
                 .padding(.bottom, 20)
             }
             .scrollIndicators(.hidden)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button { router.open(.settings(.main)) } label: {
-                    NIRow(title: account.personName, detail: Text("Settings"), minHeight: 52, line: false) { NIAvatar(name: account.personName, size: 38) }
-                }
-                .buttonStyle(.niPress)
-                .padding(.horizontal, 22)
-                .padding(.top, 18)
-                .background { LinearGradient(stops: [.init(color: NI.background.opacity(0), location: 0), .init(color: NI.background, location: 0.3)], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
-            }
         }
         .onAppear {
             #if DEBUG

@@ -8,7 +8,7 @@ struct ConnectedPage: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        NIPage("Connected", ask: NIAsk(placeholder: "“Connect my bank”", context: context), refresh: { await load.refresh() }) {
+        NIPage("Connected apps", ask: NIAsk(placeholder: "“Connect my bank”", context: context), refresh: { await load.refresh() }) {
             KeptContent(load) { all in
                 if all.isEmpty { NIEmpty(title: "Nothing connected yet.") }
                 ForEach(all) { one in

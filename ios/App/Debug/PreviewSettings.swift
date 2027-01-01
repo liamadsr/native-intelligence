@@ -14,9 +14,10 @@ extension PreviewServer {
         Answer("GET", "/api/account/mcp-servers", #"{"servers":[{"id":"s1","display_name":"QuickBooks","server_url":"https://quickbooks.example/mcp","is_enabled":false}]}"#),
     ]
     static let settingsPages: [String: [AppRoute]] = [
-        "PhSettings": [.settings(.main)], "PhMe": [.settings(.me)], "PhNotify": [.settings(.notifications)], "PhQuiet": [.settings(.main)],
-        "PhSignOut": [.settings(.main)], "PhConnected": [.settings(.connected)], "PhSide": [.settings(.side)], "PhPhoneSettings": [.settings(.phone)],
-        "PhModel": [.settings(.main)], "PhSpeech": [.settings(.speech)], "PhSpeechLang": [.settings(.speech)], "PhSpeechGet": [.settings(.speech)],
+        "PhSettings": [.settings(.main)], "PhMe": [.settings(.me)], "PhNotify": [.settings(.notifications)], "PhQuiet": [.settings(.notifications)],
+        "PhSignOut": [.settings(.me)], "PhSpacesMe": [.settings(.me)], "PhConnected": [.settings(.connected)], "PhSide": [.settings(.side)],
+        "PhSetAllow": [.settings(.allowed)], "PhSetTalk": [.settings(.talking)], "PhSetNotify": [.settings(.notifications)], "PhSetPhone": [.settings(.phone)],
+        "PhModel": [.agents(.mine)], "PhSpeech": [.settings(.speech)], "PhSpeechLang": [.settings(.speech)], "PhSpeechGet": [.settings(.speech)],
         "PhSpeechNo": [.settings(.speech)],
     ]
 }

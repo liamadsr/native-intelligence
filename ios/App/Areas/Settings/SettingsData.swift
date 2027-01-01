@@ -16,14 +16,23 @@ struct EarnedKind: Decodable, Identifiable, Equatable {
     let key: String
     let label: String?
     let level: String?
+    /// The most it may be given now: "tell" or "quiet". Nil while it hasn't earned it.
+    var eligible: String?
     var id: String { key }
+    /// The same kind, asking first.
+    var asking: EarnedKind { EarnedKind(key: key, label: label, level: "ask") }
 }
 
 struct EarnedRules: Decodable {
     let enabled: Bool?
+    /// "graduate" where work can be handed over.
+    let mode: String?
     let kinds: [EarnedKind]?
     /// Only what it already does without asking.
     var allowed: [EarnedKind] { enabled == true ? (kinds ?? []).filter { ["tell", "quiet"].contains($0.level) } : [] }
+    /// What it still asks for, and the person may hand over now.
+    var offered: [EarnedKind] { enabled == true && mode == "graduate" ? (kinds ?? []).filter { !["tell", "quiet"].contains($0.level) && $0.eligible == "tell" } : [] }
+    var shown: [EarnedKind] { allowed + offered }
 }
 
 @MainActor
@@ -62,8 +71,9 @@ enum SettingsAPI {
     static func billing() async throws -> Billing { try await AppAPI.call("GET", "/api/billing/status") }
     static func earned() async throws -> EarnedRules { try await AppAPI.call("GET", "/api/account/autonomy/earned") }
 
-    static func revoke(_ kind: EarnedKind) async throws {
-        let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/autonomy/earned", body: ["kind_key": kind.key, "decision": "revoke"])
+    /// "hand_over" or "revoke". The server looks at the record itself and can say no.
+    static func decide(_ kind: EarnedKind, _ decision: String) async throws {
+        let _: AppAPI.Done = try await AppAPI.call("POST", "/api/account/autonomy/earned", body: ["kind_key": kind.key, "decision": decision])
     }
 
     /// Nil when it couldn't be asked; a "not for you" or "not here" is an answer.

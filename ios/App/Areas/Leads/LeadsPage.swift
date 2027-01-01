@@ -111,8 +111,11 @@ private struct NoLeads: View {
             Text("People who call, write or fill in your form show up here.")
                 .ni(.sub).foregroundStyle(NI.quiet).multilineTextAlignment(.center).frame(maxWidth: 300).padding(.top, 2)
             VStack(spacing: 10) {
-                way("phone-incoming", "Let \(TeamChatStore.shared.agentName) answer the phone", .settings(.phone))
-                way("globe", "Put a form on the website", .grow(.website))
+                // Nothing on the phone sets this up yet: it starts a talk about it, as drawn.
+                way("phone-incoming", "Let \(TeamChatStore.shared.agentName) answer the phone") {
+                    AgentCall.shared.start(about: "The person wants you to answer the business’s phone, and has no leads yet.")
+                }
+                way("globe", "Put a form on the website") { AppRouter.shared.open(.grow(.website)) }
             }
             .padding(.top, 26)
         }
@@ -120,8 +123,8 @@ private struct NoLeads: View {
         .padding(.top, 160)
     }
 
-    private func way(_ icon: String, _ title: String, _ route: AppRoute) -> some View {
-        Button { AppRouter.shared.open(route) } label: {
+    private func way(_ icon: String, _ title: String, _ press: @escaping () -> Void) -> some View {
+        Button(action: press) {
             HStack(spacing: 8) { NIIcon(icon, size: 18); Text(title) }.frame(maxWidth: .infinity)
         }
         .buttonStyle(.niSecond)
