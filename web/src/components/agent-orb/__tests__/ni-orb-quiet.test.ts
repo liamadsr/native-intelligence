@@ -40,8 +40,8 @@ describe('when the orb draws', () => {
     run(60)
     const pictures = run(10) / 10
     expect(pictures).toBeGreaterThan(15)
-    // 30 and 20 a second, and a large one draws a blink or a look at full pace.
-    expect(pictures).toBeLessThan(size > 32 ? 45 : 22)
+    // 30 and 20 a second, and a blink or a look goes at full pace.
+    expect(pictures).toBeLessThan(size > 32 ? 45 : 26)
   })
 
   it.each([56, 20])('asleep at %ipx it still breathes, slowly', (size) => {
@@ -140,6 +140,11 @@ describe('its eyes', () => {
     let least = 1
     watch(20, () => (least = Math.min(least, orb.gx)))
     expect(least).toBeLessThan(0.05)
+  })
+
+  it.each([[12, 0], [14, 1], [20, 1], [28, 1]])('at %ipx: %i', (size, eyes) => {
+    make('resting', size)
+    expect(orb.sees).toBe(eyes)
   })
 
   it('stay closed while shut, and open after', () => {

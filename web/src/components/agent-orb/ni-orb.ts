@@ -11,7 +11,7 @@
  *   orb.shut = true;                 // keep its eyes closed
  *   saver(true);                     // Low Power Mode, for every orb on the page
  *
- * Under 28 px the eyes and the hat are left off and it is the plain drop, in its color. orb.eyes overrides that.
+ * It has eyes from 14 px and a hat from 28. Smaller than 14 it is the plain drop, in its color. orb.eyes overrides the eyes.
  *
  * It is alive wherever it shows: it blinks at uneven times, looks around, breathes, and light moves inside it.
  * Paused, it sleeps: it still breathes. Only failed holds still, once it is drawn: it means that it stopped.
@@ -48,7 +48,7 @@ export type OrbAim = { x: number; y: number };
 type OrbCanvas = HTMLCanvasElement & { _orb?: Orb | null };
 type Drop = { p: WebGLProgram; at: (n: string) => WebGLUniformLocation | null };
 /** What the drop is drawn from, each frame. */
-interface Frame { w: number[]; look: OrbLook; poked: number; time: number; turn: number; age: number; level: number; tiny: number; still: boolean; eyes: number; gx: number; gy: number; lx: number; ly: number; lid: number; closed: number; clock: number; drift: number }
+interface Frame { w: number[]; hat: number; mini: number; size: number; look: OrbLook; poked: number; time: number; turn: number; age: number; level: number; tiny: number; still: boolean; eyes: number; gx: number; gy: number; lx: number; ly: number; lid: number; closed: number; clock: number; drift: number }
 const I = Object.fromEntries(STATES.map((s, i) => [s, i])) as Record<OrbState, number>;
 /** The canvas is this much wider than the orb, for the light around it. */
 export const PAD = 1.6;
@@ -77,8 +77,6 @@ export const COLORS = {
 export const HATS = ['none', 'beret', 'beanie'] as const;
 /** The colors of the hats. */
 export const WEAR = { black: '#27272b', teal: '#58c0a8', sky: '#41c4ff', violet: '#9a62ff', coral: '#eb7575', gold: '#efdb8e', white: '#f4f2fa' };
-/** The dot beside it when it needs you, whatever its own color is. */
-const AMBER = { light: '#fc8600', dark: '#ffa51f' };
 const TAU = Math.PI * 2;
 const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -113,7 +111,7 @@ vec4 around(vec2 p,float d,float px,float strength){
   /* its voice goes out in waves of color */
   if(uTalk>.01){ float wave=pow(.5+.5*sin(d*26.-t*11.),3.)*exp(-dd*3.2)*uTalk*uLevel*smoothstep(.02,.09,d);
   c=mix(c,pal(d*1.4-t*.45),wave); a=max(a,wave*.9*edge); }
-  /* one ring, when it is done */
+  /* one ring, when it wants something or is done */
   if(uSwellOn>.01){ float ring=smoothstep(.040+px,.0,abs(d-uSwell*.55))*uSwellOn*smoothstep(1.59,1.40,square);
   c=mix(c,pal(an*2.+uSwell),ring); a=max(a,ring*.85); }
   c=srgb(c); return vec4(c*a,a);
@@ -133,7 +131,7 @@ void main(){
 const DROP = HEAD + `
 uniform vec4 uEye, uEye2; uniform float uEyes; /* gaze x, y, half width, half height; tilt, bend, spread, scale */
 uniform vec4 uLife; /* how alive, its own clock, where the light has moved to x, y */
-uniform vec3 uZ, uAmber; uniform vec4 uRip; uniform float uK, uK2, uFront;
+uniform vec3 uZ; uniform vec4 uRip; uniform vec3 uAmber; uniform float uK, uK2, uFront;
 float smin(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
 float map0(vec3 q){ return length(vec3((q.xy-uB[0].xy)/uSquash,q.z))-uB[0].z; }
 float map(vec3 q){
@@ -205,11 +203,11 @@ vec4 orb(vec2 p,float px){
     /* white keeps its shadows in color, or it would look grey */
     c*=mix(vec3(.52+mix(.62,.50,uOwn)*shade),mix(mix(vec3(.60,.60,.98),pal(h+.1),.30),vec3(1.03),smoothstep(.05,.95,shade)),uWhite); c+=mix(pal(h+.14)*.70,blue*.30,uOwn)*pow(lit,1.9); c+=mix(pale,c2,.55)*pow(near,1.6)*.34*z*(1.-uOwn*.7);
     c=mix(c,pal(h+.5)*.95,rim*mix(mix(.62,.40,uOwn),.62-.17*uDark,uWhite));
-    /* what comes off it has a hue of its own, and the amber dot an amber edge */
-    float amber=0.;
+    /* what comes off it has a hue of its own */
     for(int i=1;i<4;i++){ if(uB[i].z>.01){ float zi=i==1?uZ.x:i==2?uZ.y:uZ.z, own=smoothstep(.16,.0,length(q-vec3(uB[i].xy,zi))-uB[i].z)*smoothstep(-.02,.22,map0(q));
-      vec3 k=mix(pal(float(i)*.2+.32+t*.05),lin(uAmber),uNeed); c=mix(c,k*(.72+.50*shade)+k*pow(lit,2.)*.5,own*.92*(1.-asleep)); amber=max(amber,own*uNeed); } }
-    c=mix(c,mix(mix(deep*.34,mix(deep,pal(h+.55),.35)*.62,uWhite),lin(uAmber)*.55,amber),pow(1.-z,mix(2.,2.6-1.1*uTiny,uWhite))*uRim*mix(.7,.85,uWhite)); /* a light color on a light page needs an edge */
+      vec3 k=pal(float(i)*.2+.32+t*.05), kk=mix(k*(.72+.50*shade)+k*pow(lit,2.)*.5,uAmber*(.80+.26*shade)+vec3(1.,.9,.7)*pow(lit,3.)*.30,uNeed); c=mix(c,kk,own*mix(.92,1.,uNeed)*(1.-asleep)); } }
+    float bare=uNeed*smoothstep(.10,.0,length(q-vec3(uB[1].xy,uZ.x))-uB[1].z);
+    c=mix(c,mix(deep*.34,mix(deep,pal(h+.55),.35)*.62,uWhite),pow(1.-z,mix(2.,2.6-1.1*uTiny,uWhite))*uRim*mix(.7,.85,uWhite)*(1.-bare)); /* a light color on a light page needs an edge */
     /* a soft window overhead, and a small light low on the other side */
     float box=smoothstep(.36,.20,length(vec2(n.x+.36-uLife.z,(n.y-.56-uLife.w)*1.25))), sky=smoothstep(.35,.98,reflect(vec3(0.,0.,-1.),n).y);
     c+=uSky*sky*.10; c=mix(c,vec3(1.),box*.86*(1.-uTiny*.35)*(1.-asleep*.6));
@@ -244,8 +242,7 @@ const EYE: Record<OrbState, (o: Frame) => number[]> = {
   working(o) { return [0.24 * Math.cos(o.turn), 0.10 - 0.12 * Math.sin(o.turn), 0.12, 0.235 * o.lid, 0, 0]; },
   listening(o) { return [0.6 * o.gx, 0.13 + 0.5 * o.gy, 0.1, (0.225 + 0.07 * o.level) * o.lid, 0.13, 0]; },
   speaking(o) { return [0.05 * Math.sin(o.time * 1.3) + 0.6 * o.gx, 0.07 + 0.6 * o.gy, 0.11, (0.15 + 0.05 * (1 - o.level)) * o.lid, 0, 0.045 * o.lid]; },
-  /* it looks at you */
-  needs(o) { return [0.45 * o.gx, 0.04 + 0.45 * o.gy, 0.12, 0.235 * o.lid, 0, 0]; },
+  needs(o) { const a = asks(o); return [0.45 * o.gx + 0.10 * a.beat, 0.06 + 0.4 * o.gy + 0.05 * a.beat, 0.115, 0.235 * o.lid, 0, 0]; },
   /* it smiles, and then its eyes open again */
   done(o) { const k = !o.still ? smooth(SMILE_S, SMILE_S + 0.3, o.age) : 0, e = [0.5 * o.gx * (1 - k), 0.06, 0.155, 0.045, 0, 0.13]; return k ? EYE.resting(o).map((v, i) => mix(e[i], v, k)) : e; },
   failed() { return [0.03, -0.06, 0.18, 0.062, 0.42, 0]; },
@@ -253,59 +250,88 @@ const EYE: Record<OrbState, (o: Frame) => number[]> = {
 };
 /** How long the smile stays. */
 const SMILE_S = 1.7;
-/** Below this size, in px, the eyes are left off and it is the plain drop. */
-export const EYES_FROM = 28;
+/** Below this size, in px, the eyes are left off and it is the plain drop. The app uses nothing smaller than 14. */
+export const EYES_FROM = 14;
+/** Below this size its hat is left off: it would be a speck. */
+export const HAT_FROM = 28;
+/**
+ * Eyes on a small one (under 28 px) are drawn to a size in points, not in proportion, or they would be specks: open eyes at least
+ * this wide and tall, closed or smiling ones this wide and thick, and this much room between the two.
+ */
+const SMALL_EYE = { wide: 2.2, tall: 4.2, arc: 3.2, thick: 1.5, apart: 2.0 };
+function smallEyes(e: number[], spread: number, scale: number, r: number, k: number, open: number) {
+  // e: gaze x, y, half width, half height; r: the ball in points; k: how small, 0 to 1. Gives the same back in the ball's own measure.
+  const w0 = e[2] * scale * r, h0 = e[3] * scale * r, S = SMALL_EYE;
+  const w = Math.max(w0, mix(S.arc, S.wide, open) / 2), h = Math.max(h0, mix(S.thick, Math.min(S.tall, r * 0.95), open) / 2);
+  const sp = Math.max(spread * r, w + S.apart / 2), room = r * 0.80 - sp - w, gx = Math.sign(e[0]) * Math.min(Math.abs(e[0]) * r * 1.25, Math.max(0.35, room + 0.5));
+  return { w: mix(w0, w, k) / r, h: mix(h0, h, k) / r, spread: mix(spread, sp / r, k), x: mix(e[0], gx / r, k) };
+}
 /** How fast things go round in each state. */
 const SPEED: Record<OrbState, number> = { resting: 0.5, working: 3.1, listening: 1.4, speaking: 1, needs: 0.4, done: 0.5, failed: 0, paused: 0 };
-/** Needs you: two hops and a pause, about every three seconds, and smaller after a while. `dot` and `ball` go up together. */
+/** Needs you: a small amber dot beside it. The dot jumps twice and rests, every 2.8 s, and less after a while; the eyes follow it a little. */
 function asks(o: Frame) {
-  if (o.still) return { dot: 0, ball: 0, squash: 0 };
-  const u = (o.age + 0.1) % 2.9, hop = (s: number, d: number) => (u > s && u < s + d ? Math.sin(Math.PI * (u - s) / d) : 0), h = hop(0.1, 0.42) + 0.7 * hop(0.56, 0.36), calm = mix(1, 0.55, smooth(9, 14, o.age));
-  return { dot: calm * h, ball: calm * (hop(0.18, 0.42) + 0.6 * hop(0.64, 0.34)), squash: calm * (Math.exp(-((u - 0.06) ** 2) / 0.003) + Math.exp(-((u - 0.6) ** 2) / 0.003) + 0.6 * Math.exp(-((u - 1.02) ** 2) / 0.004)) };
+  let h = 0, g = 0;
+  if (!o.still) {
+    const u = (o.age + 0.1) % 2.8, hop = (s: number, d: number) => (u > s && u < s + d ? Math.sin((Math.PI * (u - s)) / d) : 0), calm = mix(1, 0.5, smooth(9, 14, o.age));
+    h = calm * (hop(0.1, 0.34) + 0.75 * hop(0.5, 0.32)); g = calm * (hop(0.16, 0.34) + 0.75 * hop(0.56, 0.32));
+  }
+  // At the top right; with a hat on, beside the ball instead. It's bigger on a small one, or nobody would see it.
+  const hat = o.hat && o.look.hat !== 'none', a = hat ? 0.16 : 0.70, x = hat ? -0.17 : -0.15, y = hat ? 0 : -0.15, r = 0.79 - 0.05 * o.tiny;
+  const size = 0.33 + 0.08 * o.tiny, far = r + size + 0.055 + 0.045 * o.tiny + 0.03 * h;
+  return { ball: [x, y, r], dot: [x + far * Math.cos(a), y + far * Math.sin(a) + 0.10 * h, size + 0.045 * h], beat: g, dip: 0.025 * g * (1 - o.tiny) };
 }
+/** The dot's amber, in linear light: the same on light and dark pages. */
+const AMBER = [0.93, 0.27, 0.0] as const;
 /** Where the liquid and the eyes are, worked out from how much each state is showing. */
 function feed(gl: WebGLRenderingContext, at: Drop['at'], o: Frame) {
   const w = o.w, W = (k: OrbState) => w[I[k]], b = new Float32Array(12), t = o.time, a = o.turn, jump = (age: number) => Math.exp(-age * 3.2) * Math.sin(age * 11), hop = jump(o.age) * W('done') + jump(o.poked);
-  // With a hat on, it makes room above, and the raised drop goes up beside the hat.
-  const hat = o.eyes * (o.look.hat !== 'none' ? 1 : 0), room = 1 - 0.13 * hat;
+  // With a hat on, it makes room above, and needs you puts its dot beside the ball.
+  const hat = o.hat * (o.look.hat !== 'none' ? 1 : 0), room = 1 - 0.13 * hat;
   const bob = o.still ? 0 : 0.05 * Math.sin(t * 2.2);
   const nap = W('paused'), Z = [0, 0, 0], c0 = o.clock, ask = asks(o);
   // the ball
-  b[0] = -0.4 * W('failed') - 0.13 * W('needs') + 0.06 * W('working') * Math.cos(a * 0.7); b[1] = (-0.13 + 0.06 * ask.ball) * W('needs') + 0.06 * W('working') * Math.sin(a * 0.9) - 0.08 * nap - 0.08 * W('failed');
-  b[2] = 0.95 * W('resting') + 0.61 * W('working') + 0.86 * W('listening') + (0.76 + 0.12 * o.level) * W('speaking') + 0.79 * W('needs') + 0.95 * W('done') + 0.56 * W('failed') + 0.86 * nap;
+  b[0] = -0.4 * W('failed') + 0.06 * W('working') * Math.cos(a * 0.7); b[1] = 0.06 * W('working') * Math.sin(a * 0.9) - 0.08 * nap - 0.08 * W('failed');
+  b[2] = 0.95 * W('resting') + (0.61 + 0.07 * o.mini) * W('working') + 0.86 * W('listening') + (0.76 + 0.12 * o.level) * W('speaking') + 0.95 * W('done') + (0.56 + 0.12 * o.mini) * W('failed') + 0.86 * nap;
   // Working: three drops go round it, behind and in front, and touch it as they pass.
   for (let i = 0; i < 3; i++) {
     const g = a * 1.05 + i * 2.094, rot = [-0.55, 0.10, 0.70][i], X = 1.06 * Math.cos(g), Y = -0.36 * Math.sin(g), wk = W('working');
     b[3 + i * 3] = wk * (X * Math.cos(rot) - Y * Math.sin(rot)); b[4 + i * 3] = wk * (X * Math.sin(rot) + Y * Math.cos(rot)); b[5 + i * 3] = wk * [0.25, 0.21, 0.175][i]; Z[i] = wk * 0.78 * Math.sin(g);
   }
-  // Needs you: a small amber dot beside it, up to the right, and larger beside a small one. With a hat on, it moves down to the side.
-  const nd = W('needs'), out = 0.04 * o.tiny; b[3] += nd * (mix(0.76, 1.05, hat) + out); b[4] += nd * (mix(0.64, 0.2, hat) + out + 0.115 * ask.dot); b[5] += nd * (0.33 + 0.1 * o.tiny + 0.035 * ask.dot);
+  // Needs you: the ball makes room for its dot.
+  const need = W('needs'); for (let j = 0; j < 3; j++) { b[j] += need * ask.ball[j]; b[3 + j] += need * ask.dot[j]; }
   // Asleep: a small bubble goes up now and then.
   const u = (c0 * 0.21) % 1; b[3] += nap * (0.52 + 0.13 * Math.sin(u * 7)); b[4] += nap * (0.42 + 0.72 * u); b[5] += nap * (o.still ? 0 : 0.135 * Math.sin(Math.PI * u) ** 0.8);
-  b[6] += 0.55 * W('failed'); b[7] -= 0.02 * W('failed'); b[8] += 0.33 * W('failed');
+  b[6] += (0.55 + 0.11 * o.mini) * W('failed'); b[7] -= 0.02 * W('failed'); b[8] += 0.33 * W('failed');
   for (let i = 0; i < 12; i++) b[i] *= room; for (const i of [1, 4, 7, 10]) b[i] -= 0.1 * hat;
   // It breathes, drifts a little and leans the way it looks. Nothing here moves while it is off or has failed.
   // A small one breathes deeper, or nobody could tell. A still picture is not caught mid-breath: it is round.
   const up = 1 - 0.55 * nap - 0.7 * W('failed'), c = o.clock, calmer = 1 - 0.6 * W('working'), breath = o.still ? 0 : mix(Math.sin(c * 1.75) * 0.7 + Math.sin(c * 1.03 + 1) * 0.3, Math.sin(c * 1.05) * 1.5, nap), deeper = 1 + 1.6 * o.tiny;
   b[0] += up * calmer * (o.drift * (0.03 * Math.sin(c * 0.61) + 0.014 * Math.sin(c * 1.13 + 2)) + 0.16 * o.lx); b[1] += up * calmer * (o.drift * (0.03 * Math.sin(c * 0.79 + 1.1) + 0.01 * Math.sin(c * 1.37)) + 0.12 * o.ly);
   b[2] *= 1 - 0.035 * up * calmer * o.drift + 0.012 * up * breath * deeper;
-  const swell = 0.034 * up * calmer * breath * deeper, dip = 0.022 * up * (1 - o.lid);
+  const swell = (1 - 0.8 * need * o.tiny) * 0.034 * up * calmer * breath * deeper, dip = 0.022 * up * (1 - o.lid);
   const talk = W('speaking') * (o.level - 0.35);
-  const squash = [1 + 0.16 * hop + 0.05 * nap - swell + dip - 0.10 * talk + 0.14 * nd * ask.squash, 1 - 0.18 * hop - 0.06 * nap + swell - dip + 0.12 * talk - 0.16 * nd * ask.squash];
-  gl.uniform1f(at('uClock'), c); gl.uniform1f(at('uFront'), Math.max(b[2] * 1.12, Z[0] + b[5], Z[1] + b[8], Z[2] + b[11], b[8]) + 0.02); gl.uniform3f(at('uZ'), Z[0], Z[1], Z[2]); gl.uniform1f(at('uK2'), 0.05);
+  const squash = [1 + 0.16 * hop + 0.05 * nap - swell + dip - 0.10 * talk - need * ask.dip, 1 - 0.18 * hop - 0.06 * nap + swell - dip + 0.12 * talk + need * ask.dip];
+  gl.uniform1f(at('uClock'), c); gl.uniform1f(at('uFront'), Math.max(b[2] * 1.12, Z[0] + b[5], Z[1] + b[8], Z[2] + b[11], b[8]) + 0.02); gl.uniform3f(at('uZ'), Z[0], Z[1], Z[2]); gl.uniform1f(at('uK2'), 0.05); gl.uniform3f(at('uAmber'), ...AMBER);
   gl.uniform4f(at('uLife'), 1, c, up * (0.09 * Math.sin(c * 0.47) - 0.35 * o.lx), up * (0.05 * Math.sin(c * 0.39 + 1.7) - 0.3 * o.ly));
   gl.uniform3fv(at('uB'), b);
   const v = o.level * (W('listening'));
   gl.uniform4f(at('uRip'), 0.017 * W('resting') + 0.02 * W('working') + 0.035 * W('listening') + 0.03 * W('speaking'), t * 1.1, 0.13 * v + 0.05 * o.level * W('speaking'), t * 8);
   gl.uniform2f(at('uSquash'), squash[0], squash[1]);
-  gl.uniform1f(at('uK'), 0.18 * W('working') + 0.1 - 0.07 * W('needs'));
+  gl.uniform1f(at('uK'), 0.18 * W('working') + 0.1 - 0.088 * need);
   gl.uniform1f(at('uEyes'), o.eyes);
   if (o.eyes) {
     const e = [0, 0, 0, 0, 0, 0]; STATES.forEach((s, i) => { if (w[i] > 0.001) EYE[s](o).forEach((v, k) => { e[k] += v * w[i]; }); });
     if (o.closed) { e[2] = mix(e[2], 0.17, o.closed); e[3] = mix(e[3], 0.045, o.closed); e[5] = mix(e[5], -0.05, o.closed); }
     // Halfway between two states it blinks, so the eyes change shape while they are shut.
     const shut = o.still ? 1 : 1 - 0.75 * smooth(0.25, 0.5, 1 - Math.max(...w));
-    gl.uniform4f(at('uEye'), e[0], e[1], e[2], e[3] * shut); gl.uniform4f(at('uEye2'), e[4], e[5], 0.33 + 0.05 * o.tiny + 0.07 * W('needs') + 0.05 * W('done') + 0.07 * W('working') + 0.05 * W('failed'), 1 + 0.35 * o.tiny + 0.3 * W('working'));
+    const spread = 0.33 + 0.05 * o.tiny + 0.08 * W('needs') + 0.05 * W('done') + 0.07 * W('working') + 0.05 * W('failed'), scale = 1 + 0.35 * o.tiny + 0.3 * W('working');
+    if (o.mini > 0) {
+      // Shut, smiling or lowered eyes are lines; every other state has open ones. A blink closes them to a line and no thinner.
+      const smile = W('done') * (o.still ? 1 : 1 - smooth(SMILE_S, SMILE_S + 0.3, o.age)), line = clamp(Math.max(smile, W('failed'), nap, o.closed));
+      const lid = o.still ? 1 : o.lid, m = smallEyes([e[0], e[1], e[2], line > 0.5 ? e[3] : e[3] / Math.max(lid, 0.05)], spread, scale, b[2] * o.size / 2, o.mini, 1 - line);
+      const h = line > 0.5 ? m.h : Math.max(m.h * lid * shut, 0.55 / (b[2] * o.size / 2));
+      gl.uniform4f(at('uEye'), m.x, e[1], m.w, h); gl.uniform4f(at('uEye2'), e[4], e[5] * mix(1, 1.9, o.mini * line), m.spread, 1);
+    } else { gl.uniform4f(at('uEye'), e[0], e[1], e[2], e[3] * shut); gl.uniform4f(at('uEye2'), e[4], e[5], spread, scale); }
   }
   return { x: b[0], y: b[1], r: b[2], sx: squash[0], sy: squash[1], lean: -0.16 * W('failed') + 0.1 * W('paused') + 0.08 * Math.sin(o.turn) * W('working') };
 }
@@ -425,7 +451,7 @@ export class Orb {
   set state(s: OrbState) { if (!(s in I) || s === this._state) return; this._state = s; this.age = 0; this.wake(); }
   /** false while nobody can see the window it is in: it stops drawing until it is true again. */
   get watched(): boolean { return this._watched; } set watched(v: boolean) { this._watched = !!v; if (v) { this.last = 0; this.wake(); } }
-  /** null: eyes from 28 px up. Say true or false where the orb is drawn at one size and shown at another. */
+  /** null: eyes from 14 px up. Say true or false where the orb is drawn at one size and shown at another. */
   get eyes(): boolean | null { return this._eyes; } set eyes(v: boolean | null) { if (v !== this._eyes) { this._eyes = v; this.wake(); } }
   get sees(): number { return (this._eyes ?? this._size >= EYES_FROM) ? 1 : 0; }
   /** Where it looks: { x, y }, -1 to 1 each, y down like the page. null: wherever it likes. */
@@ -465,7 +491,7 @@ export class Orb {
     // Full pace while it works, talks, changes, blinks or looks. Only alive: 30 a second, 20 when it is small, 16 asleep.
     const calmNow = !busy && this.poked > 1 && this.moved > (SETTLE_S[s] ?? 1);
     // A blink or a look goes by in a quarter of a second, so those get every picture.
-    const glance = !small && (this.lived - this.blinkAt < 0.3 || Math.abs(this.tx - this.gx) > 0.012);
+    const glance = (this.lived - this.blinkAt < 0.3 || Math.abs(this.tx - this.gx) > 0.012);
     this.gap = s === 'paused' && this.moved > 1 ? (small ? 98 : 62) : calmNow && !glance ? (small ? 48 : 31) : small ? 31 : 15; if (saving) this.gap = Math.max(31, this.gap * 2); if (now - this.shownAt < this.gap) return true;
     if (this.still || calm) { if (this.dirty) this.pose(); return false; }
     if (this.asleep) return false;
@@ -500,15 +526,16 @@ export class Orb {
     const tiny = 1 - smooth(20, 56, this._size);
     const paint = COLORS[this._look.color], theme = this._dark ? paint.dark : paint.light, v3 = (k: string, h: string) => { const [r, gr, b] = rgb(h); g.uniform3f(at(k), r, gr, b); };
     v3('uDeep', paint.deep); v3('uPale', paint.pale); v3('uSky', paint.sky); v3('uMain', theme.main); f('uInk', paint.ink ? 1 : 0); f('uOwn', this._look.color === 'all' ? 0 : 1); f('uWhite', this._look.color === 'white' ? 1 : 0); g.uniform3fv(at('uC'), hues(this._look.color).flat()); f('uRim', theme.rim); f('uGrey', theme.grey);
-    v3('uAmber', this._dark ? AMBER.dark : AMBER.light); f('uDark', this._dark ? 1 : 0); f('uTiny', tiny); f('uLevel', this.lv);
+    f('uDark', this._dark ? 1 : 0); f('uTiny', tiny); f('uLevel', this.lv);
     ['uRest', 'uWork', 'uHear', 'uTalk', 'uNeed', 'uDone', 'uFail', 'uNap'].forEach((k, i) => f(k, w[i]));
-    // Done: one ring.
+    // Done: one ring goes out from it.
     const once = clamp((this.age - 0.35) / 1.1);
     f('uSwell', 1 - (1 - once) ** 3); f('uSwellOn', held ? 0 : w[I.done] * (once > 0 ? 1 - once : 0) * 0.9);
-    const at0 = feed(g, at, { w, look: this._look, poked: this.poked, time: this.time, turn: this.turn, age: this.age, level: this.lv, tiny, still: held, eyes: this.ey, closed: this.closed, clock: held ? 3 : this.clock, drift: held ? 0 : this.drift, gx: held ? 0.26 * (this._aim?.x ?? 0) : this.gx, gy: held ? -0.24 * (this._aim?.y ?? 0) : this.gy, lx: held ? 0 : this.lx, ly: held ? 0 : this.ly, lid: held ? 1 : this.lid });
+    const hatOn = this._size >= HAT_FROM ? this.ey : 0, mini = 1 - smooth(20, 28, this._size);
+    const at0 = feed(g, at, { w, hat: hatOn, mini, size: this._size, look: this._look, poked: this.poked, time: this.time, turn: this.turn, age: this.age, level: this.lv, tiny, still: held, eyes: this.ey, closed: this.closed, clock: held ? 3 : this.clock, drift: held ? 0 : this.drift, gx: held ? 0.26 * (this._aim?.x ?? 0) : this.gx, gy: held ? -0.24 * (this._aim?.y ?? 0) : this.gy, lx: held ? 0 : this.lx, ly: held ? 0 : this.ly, lid: held ? 1 : this.lid });
     g.drawArrays(g.TRIANGLES, 0, 3);
     this.ctx.clearRect(0, 0, n, n); this.ctx.drawImage(sheet, 0, sheet.height - n, n, n, 0, 0, n, n);
-    if (this.ey > 0.02) wearing(this.ctx, n, at0, this._look, this._dark, this.ey, w[I.failed] + w[I.paused]);
+    if (hatOn > 0.02) wearing(this.ctx, n, at0, this._look, this._dark, hatOn, w[I.failed] + w[I.paused]);
   }
   /** No WebGL: a plain dot in its color. White on a light page has an edge, or nobody would see it. */
   flat() { const n = this.px, c = this.ctx; if (!c) return; c.clearRect(0, 0, n, n); const paint = COLORS[this._look.color]; c.fillStyle = (this._dark ? paint.dark : paint.light).main; c.globalAlpha = this._state === 'paused' || this._state === 'failed' ? 0.45 : 1; c.beginPath(); c.arc(n / 2, n / 2, n / 2 / PAD, 0, TAU); c.fill(); if (this._look.color === 'white' && !this._dark) { const line = n / (this._size * PAD); c.beginPath(); c.arc(n / 2, n / 2, n / 2 / PAD - line / 2, 0, TAU); c.lineWidth = line; c.strokeStyle = '#8f8bee'; c.stroke(); } c.globalAlpha = 1; }
