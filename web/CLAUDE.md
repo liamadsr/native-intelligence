@@ -217,7 +217,7 @@ new UI in **Full width** first, then once in **Floating**. A phone (under `md`) 
 - **Logo:** `src/components/logo.tsx` and `public/brand/`, and no other drawing of it: an N that
   starts in color and fades toward a white orb. `Logo` and `Mark` are the small drawing, for 48 px and
   under (`ni-mark.svg` on light, `ni-mark-on-dark.svg` on dark); above that use the still picture,
-  `ni-logo-on-dark.png`. The app icon is the logo on dark (`ni-app-icon.png`, and `.svg` at 48 px and
+  `ni-logo-on-dark.png`. The app icon is the logo on plain black (`ni-app-icon.png`, and `.svg` at 48 px and
   under). `public/screenshots/icon_128x128@2x 1.png` and `Icon-macOS-Dark-…png` are copies of the mark
   and the app icon: emails already sent and saved templates load them by those names.
 

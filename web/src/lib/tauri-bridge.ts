@@ -2116,7 +2116,8 @@ export const tauriBridge = {
    *  a hidden / minimized / off-screen one back, and leaves one that's up
    *  alone (it never takes focus then). `captureId` keeps that call's buffered
    *  nudges on a rebuilt window. Resolves to what it did: "visible",
-   *  "restored", "created" or "recreating". Rejects on a desktop build older
+   *  "created", "recreating", or "restored:" and what was wrong ("minimized",
+   *  "hidden", "off_screen", joined with "+"; older builds say "restored"). Rejects on a desktop build older
    *  than the command. */
   ensureAgentHud: (reason: string, captureId: string) =>
     invoke<string>("ensure_agent_hud", { reason, captureId }),

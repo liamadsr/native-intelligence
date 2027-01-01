@@ -865,7 +865,7 @@ fn build_panel(app: &AppHandle, x: f64, y: f64) -> Option<tauri::WebviewWindow> 
                 let _ = w.run_on_main_thread(move || {
                     if let Ok(ns) = panel.ns_window() {
                         sys::watch_hover(ns, on_hover);
-                        match crate::make_overlay_panel(ns) {
+                        match crate::configure_overlay_panel(ns) {
                             Ok(()) => crate::log_to_file("[dictate] panel ready (floating, never takes focus)"),
                             Err(why) => crate::log_to_file(&format!(
                                 "[dictate] panel stays a normal window: {why} ({})",
