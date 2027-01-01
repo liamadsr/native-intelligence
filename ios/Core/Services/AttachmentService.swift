@@ -221,6 +221,7 @@ class AttachmentService: ObservableObject {
         fileName: String,
         noteId: UUID,
         projectId: UUID?,
+        workspaceId space: UUID? = nil,
         onProgress: ((Double) -> Void)? = nil
     ) async throws -> Attachment {
         guard let userId = supabase.currentUser?.id else {
@@ -280,7 +281,7 @@ class AttachmentService: ObservableObject {
         onProgress?(0.8)
 
         // attachments.workspace_id is NOT NULL
-        let workspaceId = try WorkspaceService.shared.requireWorkspaceId()
+        let workspaceId = try space ?? WorkspaceService.shared.requireWorkspaceId()
 
         // Create database record
         let dto = CreateAttachmentDTO(

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		11A472359D027C8E946D037E /* NIInter-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FC8BABE01AFB1AD235C15764 /* NIInter-Medium.ttf */; };
 		13CE8A4D9B285959C382A6A6 /* Auth in Frameworks */ = {isa = PBXBuildFile; productRef = ECB4788E8098761910DCDC3B /* Auth */; };
 		1C43094BCEC45B5F68645C75 /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = 16522D4FD9008508BADA8A28 /* MarkdownUI */; };
 		20DEA7959D9FEEE25E85FAA6 /* Dial8 Watch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = E1F5EEEE6BD3A7F4F6F11100 /* Dial8 Watch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -14,9 +15,13 @@
 		4A9704175611F0DB41C9B285 /* LiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = B1C9983551307CC43E290506 /* LiveKit */; };
 		4D293C0A66C1EC8FD8375240 /* Functions in Frameworks */ = {isa = PBXBuildFile; productRef = EBC8FC3989BBFB29D59AE292 /* Functions */; };
 		504D30CA180B2DC0F2AE3FED /* PostgREST in Frameworks */ = {isa = PBXBuildFile; productRef = 5AF89E5FEA81A0224798260C /* PostgREST */; };
+		716FF9C6755E790B1B07C95E /* NIInter-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = AFF41E7F23446D66AFDC2CAC /* NIInter-Regular.ttf */; };
+		7ECFC65377EA1EA29B1E35CD /* NIInter-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 287C19670978421D3FD75B1D /* NIInter-SemiBold.ttf */; };
+		8EA1C86950A02F4E481BB841 /* NIIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB42C4BC92335C7DE1C59639 /* NIIcon.swift */; };
 		AFE2E45FC30A2F4A493581E4 /* PostHog in Frameworks */ = {isa = PBXBuildFile; productRef = 105D426C53F652D817605E48 /* PostHog */; };
 		B60A399D2882A8451C957BCE /* Dial8Widgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D984D9000A66A42C71C89FB5 /* Dial8Widgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D832955234D6D52F69AD6048 /* Realtime in Frameworks */ = {isa = PBXBuildFile; productRef = 1D3DE47F3422A903EAF2B9E1 /* Realtime */; };
+		DFB38A090EA606E457EB7C49 /* NITheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEC328E90F85219BF90435A8 /* NITheme.swift */; };
 		ED8205727F5BE50653B87AC0 /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = 9525C7C9E75CEDEAEF59AFFC /* Storage */; };
 /* End PBXBuildFile section */
 
@@ -63,9 +68,14 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		287C19670978421D3FD75B1D /* NIInter-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "NIInter-SemiBold.ttf"; sourceTree = "<group>"; };
+		AEC328E90F85219BF90435A8 /* NITheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NITheme.swift; sourceTree = "<group>"; };
+		AFF41E7F23446D66AFDC2CAC /* NIInter-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "NIInter-Regular.ttf"; sourceTree = "<group>"; };
 		D984D9000A66A42C71C89FB5 /* Dial8Widgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = Dial8Widgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E1F5EEEE6BD3A7F4F6F11100 /* Dial8 Watch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Dial8 Watch.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E3399BDE7AF100D613B9B94D /* Dial8.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Dial8.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		FB42C4BC92335C7DE1C59639 /* NIIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NIIcon.swift; sourceTree = "<group>"; };
+		FC8BABE01AFB1AD235C15764 /* NIInter-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "NIInter-Medium.ttf"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -146,10 +156,47 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		4146E18276389E003AF2BF91 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				FC8BABE01AFB1AD235C15764 /* NIInter-Medium.ttf */,
+				AFF41E7F23446D66AFDC2CAC /* NIInter-Regular.ttf */,
+				287C19670978421D3FD75B1D /* NIInter-SemiBold.ttf */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
+		533D519A4711CE450FD0CDF7 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				4146E18276389E003AF2BF91 /* Fonts */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		A87D43AD8CC40441640C67A6 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				AED3EF8DB8A0095CFFE69773 /* Design */,
+				533D519A4711CE450FD0CDF7 /* Resources */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		AED3EF8DB8A0095CFFE69773 /* Design */ = {
+			isa = PBXGroup;
+			children = (
+				FB42C4BC92335C7DE1C59639 /* NIIcon.swift */,
+				AEC328E90F85219BF90435A8 /* NITheme.swift */,
+			);
+			path = Design;
+			sourceTree = "<group>";
+		};
 		B47E883E6B5C13FDFF79E0E1 = {
 			isa = PBXGroup;
 			children = (
 				22A3D088EE545567FFFD8BD0 /* App */,
+				A87D43AD8CC40441640C67A6 /* App */,
 				85C4D4FB728A176E47288004 /* Core */,
 				4C5C990EEF92C3DA511F4F61 /* Shared */,
 				0F959C779E8E1FC0B87A5624 /* Watch */,
@@ -310,6 +357,9 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				11A472359D027C8E946D037E /* NIInter-Medium.ttf in Resources */,
+				716FF9C6755E790B1B07C95E /* NIInter-Regular.ttf in Resources */,
+				7ECFC65377EA1EA29B1E35CD /* NIInter-SemiBold.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -320,6 +370,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8EA1C86950A02F4E481BB841 /* NIIcon.swift in Sources */,
+				DFB38A090EA606E457EB7C49 /* NITheme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -359,6 +411,7 @@
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = Config/Dial8.entitlements;
 				INFOPLIST_FILE = "Config/Widgets-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "NI Widgets";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -387,7 +440,8 @@
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = "Config/App-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = NI;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Native Intelligence uses the camera when you turn on video in a team call.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Native Intelligence uses the camera for video in a team call and for photos you show your agent.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "To check it’s you before something that costs money.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Native Intelligence needs microphone access to record voice notes, transcribe audio and talk on team calls.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -442,7 +496,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 5;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -483,7 +537,8 @@
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = "Config/App-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = NI;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Native Intelligence uses the camera when you turn on video in a team call.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Native Intelligence uses the camera for video in a team call and for photos you show your agent.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "To check it’s you before something that costs money.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Native Intelligence needs microphone access to record voice notes, transcribe audio and talk on team calls.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -531,6 +586,7 @@
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = "Config/Dial8-Development.entitlements";
 				INFOPLIST_FILE = "Config/Widgets-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "NI Widgets";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -605,7 +661,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 5;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

@@ -20,7 +20,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    CURRENT_PROJECT_VERSION: "5"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     STRING_CATALOG_GENERATE_SYMBOLS: YES
@@ -68,7 +68,8 @@ targets:
         INFOPLIST_FILE: Config/App-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: NI
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Native Intelligence needs microphone access to record voice notes, transcribe audio and talk on team calls.
-        INFOPLIST_KEY_NSCameraUsageDescription: Native Intelligence uses the camera when you turn on video in a team call.
+        INFOPLIST_KEY_NSCameraUsageDescription: Native Intelligence uses the camera for video in a team call and for photos you show your agent.
+        INFOPLIST_KEY_NSFaceIDUsageDescription: To check it’s you before something that costs money.
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
@@ -100,6 +101,12 @@ targets:
         type: syncedFolder
       - path: Shared
         type: syncedFolder
+      # The design's colors, type and section icons, as the app has them.
+      - path: App/Design/NITheme.swift
+      - path: App/Design/NIIcon.swift
+      - path: App/Resources/Fonts/NIInter-Regular.ttf
+      - path: App/Resources/Fonts/NIInter-Medium.ttf
+      - path: App/Resources/Fonts/NIInter-SemiBold.ttf
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dial8-iOS-26.dial8Widgets
@@ -114,6 +121,12 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
         LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"]
+      configs:
+        # The app's own two: the App Group it shares with the app, and pushes that ask it to read again.
+        Development:
+          CODE_SIGN_ENTITLEMENTS: Config/Dial8-Development.entitlements
+        Release:
+          CODE_SIGN_ENTITLEMENTS: Config/Dial8.entitlements
 
   Dial8 Watch:
     type: application

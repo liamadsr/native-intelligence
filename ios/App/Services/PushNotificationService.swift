@@ -229,7 +229,7 @@ extension PushNotificationService: UNUserNotificationCenterDelegate {
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         #if DEBUG
-        let previews = ["-previewEveChat", "-previewTeamChat", "-previewTeamCall"]
+        let previews = ["-previewTeamChat", "-previewTeamCall"]
         if previews.contains(where: ProcessInfo.processInfo.arguments.contains) { return true }
         #endif
         MainActor.assumeIsolated {

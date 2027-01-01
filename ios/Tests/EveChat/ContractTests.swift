@@ -42,6 +42,35 @@ import Foundation
             expect(t.parts.first?["output"] as? String == "Found 3 notes" && t.tools.first?.finished == true, "v26: task.settled finishes the call")
         }
 
+        // A reply: the agent reads which message it answers, and only the person's own words are saved, with that.
+        do {
+            let api = api("reply")
+            let session = EveChatSession(workspaceID: workspace, api: api)
+            _ = try await collect(session.send(parts: [["type": "text", "text": "How many are left?"]], notes: ["[Replying to your earlier message: \"The tulips went first.\"]"],
+                                               metadata: ["replyTo": ["messageId": "m1", "role": "assistant", "quote": "The tulips went first.", "part": false]]))
+            let requests = try await api.json("/requests", method: "GET", workspaceID: workspace)["requests"] as! [[String: Any]]
+            func body(_ row: [String: Any]) -> [String: Any] { row["body"] as? [String: Any] ?? [:] }
+            func flat(_ value: Any) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: value), as: UTF8.self) }
+            let sent = requests.first { ($0["path"] as! String).hasSuffix("/session/fixture-session") }!
+            expect(flat(body(sent)).contains("How many are left?\\n\\n[Replying to your earlier message:"), "The note goes after the words")
+            let saves = requests.filter { ($0["path"] as! String).hasSuffix("eve-persist") }.map(body)
+            let users = saves.compactMap { $0["role"] as? String == "user" ? $0 : $0["userMessage"] as? [String: Any] }
+            expect(!users.isEmpty && users.allSatisfy { (($0["metadata"] as? [String: Any])?["replyTo"] as? [String: Any])?["messageId"] as? String == "m1" }, "What it answers is saved every time the message is")
+            expect(!flat(saves).contains("Replying to"), "The agent's line is never saved")
+        }
+
+        // Taken back while the agent thinks: the turn is stopped, and no answer of it is saved.
+        do {
+            let api = api("takeback")
+            let session = EveChatSession(workspaceID: workspace, api: api)
+            Task { try? await Task.sleep(for: .milliseconds(700)); try? await session.discard() }
+            let turn = try await collect(session.send(parts: [["type": "text", "text": "Hi"]]))
+            expect(turn.cancelled, "Undo stops the turn")
+            let requests = try await api.json("/requests", method: "GET", workspaceID: workspace)["requests"] as! [[String: Any]]
+            expect(requests.contains { ($0["path"] as! String).hasSuffix("/cancel") && ($0["body"] as? [String: Any])?["turnId"] as? String == "turn_1" }, "It stops this turn, and no other")
+            expect(!requests.contains { ($0["path"] as! String).hasSuffix("eve-persist") && ($0["body"] as? [String: Any])?["role"] as? String != "user" }, "Nothing of the stopped answer is saved")
+        }
+
         for scenario in ["normal", "reconnect", "retired"] {
             print("Testing \(scenario)")
             let api = api(scenario)

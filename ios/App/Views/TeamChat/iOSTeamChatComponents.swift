@@ -2,77 +2,81 @@
 //  iOSTeamChatComponents.swift
 //  Native Intelligence
 //
-//  The small pieces team chat's screens share: the palette (Home's), avatars,
-//  times, a file's signed image, the notification menu.
+//  The small pieces team chat's screens share: the palette, avatars,
+//  times, a file's signed image.
 //
 
 import SwiftUI
 
+/// Team chat's surfaces, from the app's own palette (the calls' screens use them too).
 enum TeamChatStyle {
-    /// Home's list surface: #1A1A1A dark / white light.
-    static let background = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.102, green: 0.102, blue: 0.102, alpha: 1) : .white })
-    /// Home's tile fill: #2C2C2E dark / #F2F2F7 light.
-    static let tile = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.173, green: 0.173, blue: 0.180, alpha: 1) : UIColor(red: 0.949, green: 0.949, blue: 0.969, alpha: 1) })
-    /// A card on the list (link previews, files): a step off the background.
-    static let card = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.141, green: 0.141, blue: 0.149, alpha: 1) : UIColor(red: 0.965, green: 0.965, blue: 0.976, alpha: 1) })
-    /// The one accent team chat uses: a mention (the person's own name, a mention badge).
-    static let mention = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1.0, green: 0.78, blue: 0.35, alpha: 1) : UIColor(red: 0.72, green: 0.45, blue: 0.0, alpha: 1) })
-    static let mentionFill = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1.0, green: 0.78, blue: 0.35, alpha: 0.16) : UIColor(red: 1.0, green: 0.8, blue: 0.3, alpha: 0.22) })
+    static let background = NI.background
+    static let tile = NI.tintActive
+    static let card = NI.muted
 }
 
 enum TeamChatFormat {
-    private static let time: DateFormatter = {
-        let f = DateFormatter()
-        f.timeStyle = .short
-        f.dateStyle = .none
-        return f
-    }()
+    /// The time without AM or PM, as every list here writes it.
+    private static func time(_ date: Date) -> String {
+        date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+    }
 
-    private static let day: DateFormatter = {
-        let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate("EEE d MMM")
-        return f
-    }()
-
-    /// "9:41 AM" today, "Yesterday", "Mon 4 Nov" before.
+    /// "8:15" today, "Yesterday", "Mon" this week, "December 3" before.
     static func listTime(_ raw: String?) -> String {
         guard let date = TeamChatTime.date(raw) else { return "" }
         let cal = Calendar.current
-        if cal.isDateInToday(date) { return time.string(from: date) }
+        if cal.isDateInToday(date) { return time(date) }
         if cal.isDateInYesterday(date) { return "Yesterday" }
-        return day.string(from: date)
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: date), to: .now).day ?? 99
+        return date.formatted(days < 7 ? .dateTime.weekday(.abbreviated) : .dateTime.month(.abbreviated).day())
     }
 
-    /// A message's time beside its author: "9:41 AM".
-    static func messageTime(_ raw: String) -> String {
+    /// The same with AM or PM today: where the search found something.
+    static func foundTime(_ raw: String) -> String {
+        guard let date = TeamChatTime.date(raw), Calendar.current.isDateInToday(date) else { return listTime(raw) }
+        return date.formatted(.dateTime.hour().minute())
+    }
+
+    /// The day inside a line: "today", "yesterday", "Monday" this week, "December 20".
+    static func day(_ raw: String) -> String {
         guard let date = TeamChatTime.date(raw) else { return "" }
-        return time.string(from: date)
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return "today" }
+        if cal.isDateInYesterday(date) { return "yesterday" }
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: date), to: .now).day ?? 99
+        return days < 7 ? date.formatted(.dateTime.weekday(.wide)) : dayTitle(raw)
     }
 
-    /// The day a run of messages is on: "Today", "Yesterday", "Mon 4 Nov".
+    static func messageTime(_ raw: String) -> String { TeamChatTime.date(raw).map(time) ?? "" }
+
+    /// The day a run of messages is on: "Today", "Yesterday", "December 27".
     static func dayTitle(_ raw: String) -> String {
         guard let date = TeamChatTime.date(raw) else { return "" }
         let cal = Calendar.current
         if cal.isDateInToday(date) { return "Today" }
         if cal.isDateInYesterday(date) { return "Yesterday" }
-        return day.string(from: date)
+        let base = Date.FormatStyle.dateTime.month(.wide).day()
+        return date.formatted(cal.isDate(date, equalTo: .now, toGranularity: .year) ? base : base.year())
     }
 
     static func sameDay(_ a: String, _ b: String) -> Bool {
         guard let x = TeamChatTime.date(a), let y = TeamChatTime.date(b) else { return true }
         return Calendar.current.isDate(x, inSameDayAs: y)
     }
+}
 
-    /// "Last reply 5 min ago".
-    static func lastReply(_ raw: String?) -> String? {
-        guard let date = TeamChatTime.date(raw) else { return nil }
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .short
-        return "Last reply \(f.localizedString(for: date, relativeTo: Date()))"
+extension TeamChatStore {
+    /// A channel's name as people say it, without the #.
+    func name(of channel: TeamChatChannel) -> String {
+        channel.kind == .channel ? channel.name ?? "channel" : title(of: channel)
+    }
+    /// The same at the top of its page.
+    func heading(of channel: TeamChatChannel) -> String {
+        channel.kind == .channel ? "# \(name(of: channel))" : name(of: channel)
     }
 }
 
-/// A member's avatar: their picture, else their initials on a tile.
+/// A member's picture, else their letters; the agent's own face for the agent.
 struct TeamChatAvatar: View {
     let member: TeamChatMember?
     var agent = false
@@ -81,41 +85,26 @@ struct TeamChatAvatar: View {
     var body: some View {
         Group {
             if agent {
-                Image(systemName: "sparkle")
-                    .font(.system(size: size * 0.42, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(width: size, height: size)
-                    .background(TeamChatStyle.tile, in: Circle())
+                AgentFace(size: size)
             } else if let url = member?.avatarUrl.flatMap(URL.init(string:)) {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    initials
-                }
-                .frame(width: size, height: size)
-                .clipShape(Circle())
+                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { letters }
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
             } else {
-                initials
+                letters
             }
         }
         .accessibilityHidden(true)
     }
 
-    private var initials: some View {
-        let words = (member?.name ?? "?").split(separator: " ")
-        let letters = words.prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
-        return Text(letters.isEmpty ? "?" : letters)
-            .font(.system(size: size * 0.38, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .frame(width: size, height: size)
-            .background(TeamChatStyle.tile, in: Circle())
-    }
+    private var letters: some View { NIAvatar(name: member?.name ?? "?", size: size) }
 }
 
 /// An image on a message, through a signed link (the bucket is private).
 struct TeamChatFileImage: View {
     let attachment: TeamChatAttachment
     @ObservedObject var store: TeamChatStore
+    var widest: CGFloat = 260
     @State private var url: URL?
 
     var body: some View {
@@ -131,7 +120,7 @@ struct TeamChatFileImage: View {
                 AsyncImage(url: url) { phase in
                     switch phase {
                     case let .success(image): image.resizable().scaledToFill()
-                    case .failure: Image(systemName: "photo").foregroundStyle(.secondary)
+                    case .failure: NIIcon("image", size: 24).foregroundStyle(NI.quiet)
                     default: ProgressView()
                     }
                 }
@@ -140,7 +129,7 @@ struct TeamChatFileImage: View {
             }
         }
         .aspectRatio(ratio, contentMode: .fit)
-        .frame(maxWidth: 260)
+        .frame(maxWidth: widest)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .task(id: attachment.path) {
             guard !store.isFixture else { return }
@@ -172,60 +161,28 @@ struct TeamChatFileChip: View {
             }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 16))
-                    .foregroundStyle(.primary)
-                    .frame(width: 34, height: 34)
-                    .background(TeamChatStyle.tile, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                NIIcon(icon, size: 21).foregroundStyle(NI.foreground).frame(width: 36, height: 36)
+                    .background(NI.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(attachment.name).font(.system(size: 15, weight: .medium)).lineLimit(1).foregroundStyle(.primary)
-                    Text(TeamChatFiles.size(attachment.size)).font(.system(size: 13)).foregroundStyle(.secondary)
+                    Text(attachment.name).font(.ni(15, .medium)).lineLimit(1).foregroundStyle(NI.foreground)
+                    Text(TeamChatFiles.size(attachment.size)).ni(.caption).foregroundStyle(NI.quiet)
                 }
                 Spacer(minLength: 0)
             }
             .padding(8)
             .frame(maxWidth: 280, alignment: .leading)
-            .background(TeamChatStyle.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(TeamChatStyle.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.niPress)
         .accessibilityLabel("\(attachment.name), \(TeamChatFiles.size(attachment.size))")
     }
 
     private var icon: String {
         switch TeamChatFiles.ext(attachment.path) {
-        case "pdf": return "doc.richtext"
-        case "csv", "xls", "xlsx": return "tablecells"
-        case "ppt", "pptx": return "rectangle.on.rectangle"
-        case "zip": return "doc.zipper"
-        case "png", "jpg", "jpeg", "gif", "webp", "heic": return "photo"
-        default: return "doc.text"
-        }
-    }
-}
-
-/// How loud a channel is: All messages / Mentions only / Muted, the current one checked.
-struct TeamChatNotifyMenu<Label: View>: View {
-    let channel: TeamChatChannel
-    @ObservedObject var store: TeamChatStore
-    @ViewBuilder let label: () -> Label
-
-    var body: some View {
-        Menu {
-            Section("Notify me about") {
-                ForEach(TeamChatNotifyLevel.allCases, id: \.self) { level in
-                    Button {
-                        Task { await store.setNotify(channelId: channel.id, level: level) }
-                    } label: {
-                        if channel.notify == level {
-                            SwiftUI.Label(level.label, systemImage: "checkmark")
-                        } else {
-                            Text(level.label)
-                        }
-                    }
-                }
-            }
-        } label: {
-            label()
+        case "csv", "xls", "xlsx": "table"
+        case "png", "jpg", "jpeg", "gif", "webp", "heic": "image"
+        case "zip", "json": "file"
+        default: "file-text"
         }
     }
 }

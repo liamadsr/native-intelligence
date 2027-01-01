@@ -81,7 +81,8 @@ final class EveChatAPI {
         guard (200...299).contains(http.statusCode) else {
             let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             throw EveHTTPError(status: http.statusCode, code: body?["code"] as? String,
-                message: body?["error"] as? String ?? (http.statusCode == 401 ? "Please sign in again." : "The agent request failed (\(http.statusCode))."))
+                message: body?["error"] as? String ?? (http.statusCode == 401 ? "Please sign in again." : "The agent request failed (\(http.statusCode))."),
+                details: body?["details"] as? [String: Any])
         }
     }
 }
@@ -112,6 +113,8 @@ actor EveChatSession {
     private var busy = false
     private var stopRequested = false
     private var cancelSent = false
+    /// The person took their message back: nothing of this turn is saved.
+    private var discarded = false
     private var pendingDeliveryID: String?
     private var awaitingBoundary = false
     private var uncertainSubmission: (previousTurn: String?, text: String?, requestIDs: [String])?
@@ -124,8 +127,12 @@ actor EveChatSession {
         self.api = ownerID.map { api.scoped(to: $0) } ?? api
     }
 
-    nonisolated func send(parts: [[String: Any]], messageID: String = UUID().uuidString.lowercased(), context: [String: Any] = [:], historyPrimer: String? = nil) -> AsyncThrowingStream<EveChatEvent, Error> {
-        stream { continuation in try await self.run(parts: parts, messageID: messageID, context: context, historyPrimer: historyPrimer, responses: nil, continuation: continuation) }
+    /// - Parameters:
+    ///   - notes: lines for the agent alone, after the person's words: what they are replying to. They aren't saved with the message.
+    ///   - metadata: what is saved with the message besides its words.
+    nonisolated func send(parts: [[String: Any]], messageID: String = UUID().uuidString.lowercased(), context: [String: Any] = [:], historyPrimer: String? = nil,
+                          notes: [String] = [], metadata: [String: Any] = [:]) -> AsyncThrowingStream<EveChatEvent, Error> {
+        stream { continuation in try await self.run(parts: parts, messageID: messageID, context: context, historyPrimer: historyPrimer, responses: nil, notes: notes, metadata: metadata, continuation: continuation) }
     }
 
     nonisolated func respond(_ responses: [[String: Any]]) -> AsyncThrowingStream<EveChatEvent, Error> {
@@ -275,18 +282,25 @@ actor EveChatSession {
         }
     }
 
-    private func run(parts: [[String: Any]], messageID: String, context: [String: Any]?, historyPrimer: String?, responses: [[String: Any]]?, continuation: AsyncThrowingStream<EveChatEvent, Error>.Continuation) async throws {
+    private func run(parts: [[String: Any]], messageID: String, context: [String: Any]?, historyPrimer: String?, responses: [[String: Any]]?, notes: [String] = [], metadata: [String: Any] = [:],
+                     continuation: AsyncThrowingStream<EveChatEvent, Error>.Continuation) async throws {
         guard !busy else { throw AIBackendError.serverError("Wait for the current reply to finish.") }
         guard !awaitingBoundary else { throw AIBackendError.serverError("Reconnect to the current reply before sending another message.") }
         busy = true
         defer { busy = false }
         stopRequested = false
         cancelSent = false
+        discarded = false
+        var told = parts
+        if !notes.isEmpty, let words = told.lastIndex(where: { $0["type"] as? String == "text" }) {
+            told[words]["text"] = ([told[words]["text"] as? String ?? ""] + notes).joined(separator: "\n\n")
+        }
         let previousTurnID = projection.turnID
         if let context { turnContext = context }
         if responses == nil {
             projection = EveTurnProjection()
             openingMessage = ["messageId": messageID, "parts": parts]
+            if !metadata.isEmpty { openingMessage?["metadata"] = metadata }
         }
         var mintResult: [String: Any]
         do { mintResult = try await mint() }
@@ -309,7 +323,7 @@ actor EveChatSession {
                 if !answers.isEmpty { payload["clientContext"] = answers }
                 return payload
             }
-            var message = parts.map { part -> [String: Any] in
+            var message = told.map { part -> [String: Any] in
                 if part["type"] as? String == "file" {
                     return ["type": "file", "data": part["url"] ?? "", "mediaType": part["mediaType"] ?? "application/octet-stream"]
                 }
@@ -344,7 +358,7 @@ actor EveChatSession {
             // turn. Reconcile against durable events; never retry that POST.
             if error is URLError || (error as? EveHTTPError).map({ $0.status >= 500 }) == true {
                 uncertainSubmission = (previousTurnID,
-                    responses == nil ? parts.compactMap { $0["text"] as? String }.joined(separator: "\n") : nil,
+                    responses == nil ? told.compactMap { $0["text"] as? String }.joined(separator: "\n") : nil,
                     responses?.compactMap { $0["requestId"] as? String } ?? [])
                 awaitingBoundary = true
                 pendingDeliveryID = nil
@@ -361,7 +375,7 @@ actor EveChatSession {
         continuation.yield(.accepted)
         if let openingMessage, responses == nil {
             do {
-                _ = try await api.json("/api/account/chat/eve-persist", body: ["messageId": openingMessage["messageId"]!, "parts": openingMessage["parts"]!, "role": "user"], workspaceID: workspaceID, headers: headers())
+                _ = try await api.json("/api/account/chat/eve-persist", body: openingMessage.merging(["role": "user"]) { $1 }, workspaceID: workspaceID, headers: headers())
             } catch { continuation.yield(.warning("Your message was accepted, but saving it is delayed. Keep this chat open while the agent replies.")) }
         }
         if let responses { projection.requests.removeAll { request in responses.contains { $0["requestId"] as? String == request.id } } }
@@ -370,7 +384,7 @@ actor EveChatSession {
         try await consume(deliveryID: deliveryID, turnDeliveries: responses == nil ? [] : projection.deliveryIDs, continuation: continuation)
         awaitingBoundary = false
         pendingDeliveryID = nil
-        if projection.requests.isEmpty {
+        if projection.requests.isEmpty, !discarded {
             do { try await persist() }
             catch { continuation.yield(.warning("Your reply arrived, but chat history could not be saved. Keep this chat open and try again later.")) }
         }
@@ -429,6 +443,12 @@ actor EveChatSession {
     func stop() async throws {
         stopRequested = true
         try await cancelObservedTurn()
+    }
+
+    /// Stops, and keeps nothing of it: the message was taken back.
+    func discard() async throws {
+        discarded = true
+        try await stop()
     }
 
     private func cancelObservedTurn() async throws {

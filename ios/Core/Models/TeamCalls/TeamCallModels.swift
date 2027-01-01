@@ -118,7 +118,9 @@ struct TeamCall: Codable, Identifiable, Equatable {
         ringing = (try? c.decode([String].self, forKey: .ringing)) ?? []
         declined = (try? c.decode([String].self, forKey: .declined)) ?? []
         notes = (try? c.decode(Bool.self, forKey: .notes)) ?? false
-        recording = (try? c.decode(Bool.self, forKey: .recording)) ?? false
+        // The row says how far the recording is ("off", "starting", "on", "saved", "failed").
+        recording = (try? c.decode(Bool.self, forKey: .recording))
+            ?? ["starting", "on"].contains((try? c.decode(String.self, forKey: .recording)) ?? "")
     }
 
     /// What the person is told before they talk in it, or nil (TeamCallNotice).

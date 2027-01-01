@@ -64,6 +64,11 @@ final class TeamChatAPI {
         return out.id.lowercased()
     }
 
+    /// A new name or topic ("" clears the topic). The server decides who may.
+    func editChannel(id: String, name: String, topic: String) async throws {
+        let _: Ok = try await send("PATCH", "/api/account/team-chat/channels/\(id)", ["name": name, "topic": topic])
+    }
+
     func openDM(memberId: String) async throws -> String {
         struct Out: Decodable { let id: String }
         let out: Out = try await send("POST", "/api/account/team-chat/dm", ["memberId": memberId])
@@ -100,7 +105,10 @@ final class TeamChatAPI {
 
     /// One message and its thread's root: where a push or a link opens.
     func message(id: String) async throws -> TeamChatOneMessageResponse {
-        try await get("/api/account/team-chat/messages/\(id)")
+        #if DEBUG
+        if PreviewServer.on { return try await JSONDecoder().decode(TeamChatOneMessageResponse.self, from: PreviewServer.data("GET", "/api/account/team-chat/messages/\(id)")) }
+        #endif
+        return try await get("/api/account/team-chat/messages/\(id)")
     }
 
     /// Post as the person. A retry with the same client id answers with the row the first try made.

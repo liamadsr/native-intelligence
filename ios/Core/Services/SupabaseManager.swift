@@ -156,6 +156,10 @@ class SupabaseManager: ObservableObject {
                         }
                         self.hasCheckedInitialSession = true
 
+                    case .tokenRefreshed, .userUpdated:
+                        // Their name, or how their agent looks, may be new.
+                        if let session { self.currentUser = session.user }
+
                     default:
                         break
                     }
@@ -370,8 +374,12 @@ class SupabaseManager: ObservableObject {
         // This install stops getting the person's pushes first, while the session can still say so.
         await PushNotificationService.shared.unregister()
         await VoIPPushService.shared.unregister()
+        await BrowserWatch.shared.signingOut()
+        await MainActor.run { WidgetNews.shared.forgetPerson() }
         do {
             try await client.auth.signOut()
+            // Files opened from Drive stay on the phone until then.
+            try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("drive"))
             print("🔷 SupabaseManager: Signed out successfully")
         } catch {
             print("❌ SupabaseManager: Sign out failed: \(error)")

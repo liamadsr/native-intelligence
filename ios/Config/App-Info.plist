@@ -34,5 +34,12 @@
 		<string>audio</string>
 		<string>voip</string>
 	</array>
+	<key>UIAppFonts</key>
+	<array>
+		<string>NIInter-Regular.ttf</string>
+		<string>NIInter-Medium.ttf</string>
+		<string>NIInter-SemiBold.ttf</string>
+		<string>NINotoSerif-Light.ttf</string>
+	</array>
 </dict>
 </plist>

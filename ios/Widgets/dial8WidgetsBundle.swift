@@ -2,7 +2,7 @@
 //  dial8WidgetsBundle.swift
 //  dial8Widgets
 //
-//  Bundle containing the capture home screen widget, the Control Center /
+//  Bundle containing the Home Screen and Lock Screen widgets, the Control Center /
 //  Action Button control, and the recording Live Activity / Dynamic Island.
 //
 
@@ -12,7 +12,8 @@ import SwiftUI
 @main
 struct dial8WidgetsBundle: WidgetBundle {
     var body: some Widget {
-        dial8Widgets()
+        NIWidget()
+        NILockWidget()
         StartCaptureControl()
         dial8WidgetsLiveActivity()
     }

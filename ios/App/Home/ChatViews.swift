@@ -1,0 +1,376 @@
+import MarkdownUI
+import SwiftUI
+
+/// The raised card of the design, 16 points inside.
+struct NICardFrame<Content: View>: View {
+    var vertical: CGFloat = 16
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .foregroundStyle(NI.foreground)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, vertical)
+            .niRaised(RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+}
+
+/// The person's words.
+struct MyWords: View {
+    let text: String
+    @Environment(\.bubbleLit) private var lit
+
+    var body: some View {
+        Text(text).ni(.body)
+            .foregroundStyle(NI.foreground)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .background(NI.ownWords, in: NIBubbleShape(mine: true))
+            .overlay { if lit { NIBubbleShape(mine: true).stroke(NI.agent, lineWidth: 2) } }
+            .animation(.easeOut(duration: 0.2), value: lit)
+            .accessibilityLabel("You: \(text)")
+    }
+}
+
+/// The agent's words, in their grey bubble.
+struct AgentWords<Content: View>: View {
+    @Environment(\.bubbleLit) private var lit
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .foregroundStyle(NI.foreground)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .background(NI.muted, in: NIBubbleShape(mine: false))
+            .overlay { if lit { NIBubbleShape(mine: false).stroke(NI.agent, lineWidth: 2) } }
+            .animation(.easeOut(duration: 0.2), value: lit)
+            .padding(.trailing, 36)
+    }
+}
+
+/// A reply's markdown, in the app's type. Links to the website's own pages open in the browser.
+struct ReplyWords: View {
+    let text: String
+    var lead = false
+
+    /// A part's name, close to the words under it. On a page of its own it is a little bigger.
+    private func heading(_ part: BlockConfiguration) -> some View {
+        part.label
+            .markdownTextStyle { FontFamily(.custom("NIInter-SemiBold")); FontSize(lead ? 18 : 16) }
+            .markdownMargin(top: lead ? 20 : 12, bottom: 3)
+    }
+
+    var body: some View {
+        Markdown(text)
+            .markdownTextStyle {
+                FontFamily(.custom("NIInter-Regular"))
+                FontSize(lead ? 17 : 16)
+                ForegroundColor(NI.foreground)
+            }
+            .markdownTextStyle(\.link) { ForegroundColor(NI.selectedInk) }
+            .markdownTextStyle(\.strong) { FontFamily(.custom("NIInter-SemiBold")) }
+            .markdownBlockStyle(\.paragraph) { $0.label.relativeLineSpacing(.em(lead ? 0.28 : 0.2)).markdownMargin(top: 0, bottom: lead ? 12 : 10) }
+            .markdownBlockStyle(\.heading1) { heading($0) }
+            .markdownBlockStyle(\.heading2) { heading($0) }
+            .markdownBlockStyle(\.heading3) { heading($0) }
+            .todoMarks()
+            .modifier(PickWords(on: lead))
+    }
+}
+
+/// On a page of its own the words can be picked out. In the conversation a press and hold opens the message's sheet.
+private struct PickWords: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View { if on { content.textSelection(.enabled) } else { content } }
+}
+
+struct MessageView: View {
+    let message: AgentMessage
+    var asked: String?
+    let chat: iOSEveChatViewModel
+    let hold: ChatHold
+
+    var body: some View {
+        if message.role == .user { MyMessage(message: message, chat: chat, hold: hold) }
+        else { AnswerView(message: message, asked: asked, chat: chat, hold: hold) }
+    }
+}
+
+/// A reply while it is being written, in the order it comes: words, then a card, then more words.
+struct PiecesView: View {
+    let pieces: [ChatPiece]
+
+    var body: some View {
+        ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
+            switch piece {
+            case .text(let text):
+                let shown = ChatReplyText.strippingComments(text, streaming: index == pieces.count - 1).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !shown.isEmpty { AgentWords { ReplyWords(text: shown) } }
+            case .card(let card):
+                ChatCardView(card: card, words: pieces.said).padding(.vertical, 4)
+            }
+        }
+    }
+}
+
+/// The start of a long answer. A press opens all of it.
+struct LongAnswerCard: View {
+    let answer: LongAnswer
+    let at: Date
+    let held: () -> Void
+    @Environment(\.bubbleLit) private var lit
+
+    private func open() { AppRouter.shared.open(.answer(answer, at: at)) }
+
+    var body: some View {
+        // Not a button: letting go after holding it would open it too.
+        ReplyWords(text: answer.rest)
+                .allowsHitTesting(false)
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(height: 236, alignment: .top)
+                .overlay(alignment: .bottom) {
+                    HStack(spacing: 8) { NIIcon("maximize-2", size: 17); Text("Read all of it").ni(.head) }
+                        .foregroundStyle(NI.foreground)
+                        .frame(maxWidth: .infinity, minHeight: 80, alignment: .bottom)
+                        .padding(.bottom, 16)
+                        .background(LinearGradient(stops: [.init(color: NI.raise.opacity(0), location: 0), .init(color: NI.raise, location: 0.6)], startPoint: .top, endPoint: .bottom))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .niRaised(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .overlay { if lit { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(NI.agent, lineWidth: 2) } }
+                .contentShape(Rectangle())
+                .onTapGesture(perform: open)
+                .onLongPressGesture(minimumDuration: 0.35, perform: held)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(answer.title). A long answer.")
+        .accessibilityHint("Opens all of it")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, open)
+    }
+}
+
+struct ChatCardView: View {
+    let card: ChatCard
+    /// What the agent said with it.
+    var words = ""
+
+    var body: some View {
+        switch card {
+        case .email(let draft): EmailCardView(original: draft)
+        case .drafts(let refs): WaitingDraftsCard(refs: refs, words: words)
+        case .list(let list): ListCardView(list: list)
+        case .record(let record): RecordCardView(record: record)
+        case .approval(let id, let message): ApprovalCardView(id: id, message: message)
+        }
+    }
+}
+
+/// The person's own changes to a draft. They go with it when it is sent.
+struct DraftEditor: View {
+    let draft: EmailDraftCard
+    @State private var subject: String
+    @State private var words: String
+    @Environment(\.dismiss) private var dismiss
+
+    init(draft: EmailDraftCard) {
+        self.draft = draft
+        _subject = State(initialValue: draft.subject)
+        _words = State(initialValue: draft.body)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            NITopBar(leading: .close) { NIBarTitle("Edit") } trailing: {
+                NIRoundButton(icon: "check", label: "Keep the changes", fill: NI.primary, ink: NI.onPrimary) {
+                    CardActions.shared.edit(draft.saying(subject, words))
+                    dismiss()
+                }
+            }
+            .padding(.top, 12)
+            TextField("Subject", text: $subject).font(.ni(18, .semibold)).padding(.horizontal, 20).padding(.vertical, 10)
+            Rectangle().fill(NI.line).frame(height: 1).padding(.horizontal, 20)
+            TextEditor(text: $words).font(.ni(16)).scrollContentBackground(.hidden).padding(.horizontal, 15).padding(.top, 6)
+        }
+        .foregroundStyle(NI.foreground)
+        .presentationBackground(NI.background)
+        .presentationCornerRadius(32)
+    }
+}
+
+/// Something the agent may only do with a yes. The yes is a press, never a word.
+struct ApprovalCardView: View {
+    let id: String
+    let message: String
+    @ObservedObject private var needs = NeedsYou.shared
+    @State private var answered: NeedsYou.Answer?
+    @State private var busy = false
+
+    private var item: NeedItem? { needs.items.first { $0.id == id } }
+
+    /// Asked for since this came up, so "settled" is the server's word and not an old list's.
+    @State private var checked = false
+
+    var body: some View {
+        Group { card }.task {
+            if item == nil { await needs.refresh() }
+            checked = true
+        }
+    }
+
+    @State private var undone: String?
+
+    @ViewBuilder private var card: some View {
+        if let undone {
+            NIFold(icon: "triangle-alert", title: "It didn’t go through", detail: undone)
+        } else if let answered {
+            NIFold(icon: answered == .dismiss ? "x" : "check", title: answered == .dismiss ? "You said no" : "You said yes", detail: item?.title)
+        } else if item == nil, needs.loaded, checked {
+            NIFold(icon: "check", title: "This one is settled")
+        } else {
+            NICardFrame {
+                NICardHead(section: .tasks, text: "Needs your yes")
+                Text(item?.title ?? message).ni(.card)
+                if let detail = item?.detail { Text(detail).ni(.sub).foregroundStyle(NI.quiet).padding(.top, 4) }
+                HStack(spacing: 8) {
+                    Button("No") { say(.dismiss) }.buttonStyle(.niCard(.second))
+                    if let item, let site = item.site {
+                        Button("Sign in") { Task { await BrowserWatch.shared.signIn(.init(card: item.id, site: site)) } }.buttonStyle(.niCard(.primary))
+                    } else {
+                        Button("Yes") { say(.accept) }.buttonStyle(.niCard(.primary))
+                    }
+                }
+                .disabled(busy)
+                .padding(.top, 14)
+            }
+        }
+    }
+
+    private func say(_ answer: NeedsYou.Answer) {
+        busy = true
+        let title = item?.title ?? message
+        Task {
+            do {
+                try await needs.answer(id, answer)
+                answered = answer
+                AgentCall.shared.note(answer == .accept ? "Yes to: \(title)" : "No to: \(title)")
+            } catch let error as EveHTTPError where error.code == "NOT_DONE" { undone = error.message }
+            catch { Toasts.shared.show(AppAPI.words(error)) }
+            busy = false
+        }
+    }
+}
+
+/// A question the agent asked in the middle of its work. A press answers it, and so do words in the
+/// message box; there is nothing to submit. Something that needs a yes keeps its two buttons.
+struct AskedQuestion: View {
+    let request: EveInputRequest
+    @ObservedObject var chat: iOSEveChatViewModel
+    @State private var picked: [String] = []
+
+    init(request: EveInputRequest, chat: iOSEveChatViewModel? = nil) {
+        self.request = request
+        self.chat = chat ?? ChatSessionStore.shared.general
+    }
+
+    private struct Choice: Identifiable {
+        let id: String
+        let label: String
+        var detail: String?
+    }
+
+    private var questions: [(ask: String, choices: [Choice])] {
+        request.questions.map { question in
+            (question["question"] as? String ?? "", (question["options"] as? [[String: Any]] ?? []).compactMap { option in
+                (option["label"] as? String).map { Choice(id: $0, label: $0, detail: option["description"] as? String) }
+            })
+        }
+    }
+
+    /// A yes or no before something is done, rather than a question.
+    private var isYesOrNo: Bool { request.questions.isEmpty && request.options.count == 2 && request.options.allSatisfy { $0.label.count <= 14 } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if isYesOrNo {
+                NICardFrame {
+                    Text(request.prompt).ni(.bodyMedium)
+                    let no = request.options.first { $0.isDestructive || ["cancel", "deny"].contains($0.id) } ?? request.options[1]
+                    let yes = request.options.first { $0.id != no.id } ?? request.options[0]
+                    HStack(spacing: 8) {
+                        Button(no.label) { answer(no.id, nil) }.buttonStyle(.niCard(.second))
+                        Button(yes.label) { answer(yes.id, nil) }.buttonStyle(.niCard(.primary))
+                    }
+                    .padding(.top, 14)
+                }
+                .padding(.vertical, 4)
+            } else if questions.isEmpty {
+                AgentWords { ReplyWords(text: request.prompt) }
+                ForEach(request.options) { option in choice(Choice(id: option.id, label: option.label)) { answer(option.id, nil) } }
+            } else {
+                // One question at a time, with what was picked for the ones before.
+                ForEach(Array(questions.prefix(picked.count + 1).enumerated()), id: \.offset) { index, question in
+                    AgentWords { Text(question.ask).ni(.body) }
+                    if index < picked.count {
+                        HStack { Spacer(minLength: 40); MyWords(text: picked[index]) }
+                    } else {
+                        ForEach(question.choices) { option in
+                            // "You pick", after choices that say more.
+                            if option.id == question.choices.last?.id, option.detail == nil, question.choices.contains(where: { $0.detail != nil }) {
+                                Button { pick(option.label) } label: { Text(option.label).ni(.sub).foregroundStyle(NI.quiet).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading) }
+                                    .buttonStyle(.niPress).padding(.top, 6)
+                            } else { choice(option) { pick(option.label) } }
+                        }
+                    }
+                }
+            }
+        }
+        .disabled(chat.isProcessing)
+    }
+
+    private func choice(_ choice: Choice, _ press: @escaping () -> Void) -> some View {
+        Button(action: press) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(choice.label).ni(.bodyStrong)
+                if let detail = choice.detail, !detail.isEmpty { Text(detail).ni(.small).foregroundStyle(NI.quiet) }
+            }
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(NI.foreground)
+            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+            .padding(.vertical, 12)
+            .padding(.leading, 14)
+            .padding(.trailing, 16)
+            .niRaised(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .buttonStyle(.niPress)
+        .padding(.top, 6)
+    }
+
+    private func pick(_ label: String) {
+        picked.append(label)
+        guard picked.count == questions.count else { return }
+        let words = zip(questions, picked).map { "\($0.ask): \($1)" }.joined(separator: "\n")
+        // The way on is the option that isn't a no.
+        answer(request.goOn, words)
+    }
+
+    private func answer(_ option: String?, _ text: String?) { Task { await chat.respond(to: request, optionID: option, text: text) } }
+}
+
+/// What a tool does, while it is doing it.
+enum ToolWords {
+    static func doing(_ tool: String) -> String {
+        let name = tool.lowercased()
+        if name.contains("email") || name.contains("mail") { return name.contains("create") || name.contains("draft") ? "Writing" : "Looking at your mail" }
+        if name.contains("calendar") || name.contains("event") { return "Looking at your calendar" }
+        if name.contains("capture") || name.contains("transcript") { return "Looking at your captures" }
+        if name.contains("contact") || name.contains("compan") || name.contains("deal") { return "Looking at your customers" }
+        if name.contains("action") || name.contains("task") { return "Looking at your to-dos" }
+        if name.contains("search") || name.contains("find") { return "Looking it up" }
+        return "On it"
+    }
+}

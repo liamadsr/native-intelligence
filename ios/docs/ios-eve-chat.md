@@ -10,6 +10,12 @@ The iOS conversation UI uses `iOSEveChatViewModel` and `EveChatSession`. Existin
 4. Read the NDJSON stream by event index, filter by accepted delivery ID, and project text, reasoning, tools, and input requests. Versions 21–26 are supported (`EveTurnProjection.supportedStreamVersions`); newer versions require an explicit client update. In v26 a question inside a turn pauses it with `turn.waiting` instead of ending it: the client stops reading there only while a question is pending (`turn.waiting` also fires while a turn waits on its own tasks), and the answer resumes the same turn. A tool that runs as a task answers with a receipt, and its result arrives in `task.settled`.
 5. Save accepted user input promptly, then save the completed reply through `/api/account/chat/eve-persist`. Stable UI message IDs let the backend deduplicate these writes.
 
+### Replies, reactions and Undo
+
+- A reply goes as `systemContext.replyTo` and, for the history Eve keeps, as one line after the words (`MessageReply.note`). Only the person’s own words are saved, with `metadata.replyTo`.
+- Reactions are saved through `/api/account/chat/reactions` and go with the next message as `systemContext.reactions`. One that answers the agent’s question becomes a turn of its own after 2.5 seconds, saved with `metadata.kind: "reaction"` and never drawn.
+- Undo stops the turn (`EveChatSession.discard()`, which saves nothing of the answer) and then marks the message through `/api/account/chat/take-back`. A message with `metadata.takenBack` is never drawn.
+
 Stream reconnects retry reads only. An ambiguous send acknowledgment is reconciled against the durable stream before allowing another send. Stop targets the observed turn ID. Approvals use the exact server option/request IDs; `ask_user` text is also carried in `clientContext`, as required by Eve's tool-approval protocol.
 
 Each session is bound to its original account. Workspace/sign-out changes reset native conversation state. Restoring an existing conversation reads a bounded durable snapshot before attaching to live events, so unanswered requests survive relaunch.
@@ -43,6 +49,6 @@ xcodebuild -project Dial8.xcodeproj -scheme Dial8 \
 
 Contract tests run the real Swift transport against a local fixture server. They cover versioned projections, replay deduplication, mint/register/send ordering, account and workspace checks, delivery filtering, cursor reconnects, uncertain acknowledgments, retired sessions, persistence, pending approvals, and usage denial.
 
-DEBUG launch argument `-previewEveChat` opens the actual chat UI with local fixture data. Add `-previewEveAgentPicker` or `-previewEveAgentProfile` to preview those sheets without calling a model. These are visual fixtures, not evidence of an authenticated server conversation.
+To look at the chat without signing in, launch a DEBUG build with `-previewApp YES -previewPage PhHome` (or `PhChatAsk`, `PhChatFail`, `PhChatPlan`): made-up data, no model call. These are visual fixtures, not evidence of an authenticated server conversation.
 
 Verified on 2026-10-04: Development iOS simulator build, local contract suite, simulator chat/picker/profile rendering, and read-only DEV/PRD database schema compatibility. An authenticated real-user Eve turn and physical-device run remain unverified. No backend deployment or database migration is required by these native changes.

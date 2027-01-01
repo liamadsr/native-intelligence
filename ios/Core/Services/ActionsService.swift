@@ -824,7 +824,7 @@ class ActionsService: ObservableObject {
 
             // Cancel notification
 
-            print("🔔 ActionsService: Completed action: \(result.title)")
+            print("🔔 ActionsService: Completed an action")
 
             // Post notification for UI updates
             await MainActor.run {

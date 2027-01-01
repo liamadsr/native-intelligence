@@ -6,10 +6,20 @@ struct dial8_iOSApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
+        // "Talk with your agent", from the widget, the Action button and Shortcuts.
+        TalkIntent.start = {
+            // A press can start the app: the session comes a moment later.
+            for _ in 0..<100 where !WidgetDoor.ready { try? await Task.sleep(for: .milliseconds(100)) }
+            guard WidgetDoor.ready else { return }
+            AgentCall.shared.start()
+            // Refused during a recording or a call: the page the person was on stays.
+            if AgentCall.shared.isOn { AppRouter.shared.go(to: .home) }
+        }
+
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-previewEveChat") { return }
         if ProcessInfo.processInfo.arguments.contains("-previewTeamChat") { return }
         if ProcessInfo.processInfo.arguments.contains("-previewTeamCall") { return }
+        if PreviewServer.on { return }
         #endif
         // Initialize shared services
         AnalyticsService.shared.setup()
@@ -61,12 +71,12 @@ struct dial8_iOSApp: App {
         WindowGroup {
             Group {
                 #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("-previewEveChat") {
-                    iOSEveChatPreview()
-                } else if ProcessInfo.processInfo.arguments.contains("-previewTeamChat") {
+                if ProcessInfo.processInfo.arguments.contains("-previewTeamChat") {
                     iOSTeamChatPreview()
                 } else if ProcessInfo.processInfo.arguments.contains("-previewTeamCall") {
                     iOSTeamCallPreview()
+                } else if PreviewServer.on {
+                    AppPreview()
                 } else { iOSRootView() }
                 #else
                 iOSRootView()
@@ -80,11 +90,13 @@ struct dial8_iOSApp: App {
                             try? await SupabaseManager.shared.handleOAuthCallback(url)
                         }
                     }
-                    // Handle widget deep links
+                    // A press on the widget: what needs the person, an event, a to-do.
+                    if let (link, space) = WidgetLink.read(url) { WidgetDoor.open(link, in: space) }
+                    // The recorder, from the recording on the Lock Screen and the widget.
                     if url.scheme == "dial8" && (url.host == "capture" || url.host == "recording") {
                         // Park the request as well as posting it. A tap on the
                         // home-screen widget from a cold start opens this URL
-                        // before iOSMainTabView has subscribed, exactly like the
+                        // before AppShell has subscribed, exactly like the
                         // Action Button does — so it gets the same handoff.
                         // Order matters: the post is observed synchronously and
                         // clears the parked request, so only a miss survives.
@@ -151,23 +163,3 @@ extension dial8_iOSApp {
         #endif
     }
 }
-
-#if DEBUG
-private struct iOSEveChatPreview: View {
-    @StateObject private var model = iOSEveChatViewModel.preview()
-    @State private var showingPicker = false
-    @State private var showingProfile = false
-    var body: some View {
-        iOSAIChatView(viewModel: model)
-            .background(Color(.systemBackground))
-            .task {
-                showingPicker = ProcessInfo.processInfo.arguments.contains("-previewEveAgentPicker")
-                showingProfile = ProcessInfo.processInfo.arguments.contains("-previewEveAgentProfile")
-            }
-            .sheet(isPresented: $showingPicker) { iOSAgentPicker(viewModel: model) }
-            .sheet(isPresented: $showingProfile) {
-                if let agent = model.selectedAgent { iOSAgentProfile(agent: agent, working: false) }
-            }
-    }
-}
-#endif

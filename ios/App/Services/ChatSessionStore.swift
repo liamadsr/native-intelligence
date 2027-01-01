@@ -44,7 +44,7 @@ final class ChatSessionStore {
     // MARK: - State
 
     /// The single general-mode chat view model. Constructed once, lives for the
-    /// process lifetime, and is handed to every presentation of iOSAIChatView.
+    /// process lifetime.
     let general: iOSEveChatViewModel
 
     private var cancellables = Set<AnyCancellable>()
@@ -262,11 +262,6 @@ final class ChatSessionStore {
         guard !restoredWorkspaceIds.contains(workspaceId) else { return }
         restoredWorkspaceIds.insert(workspaceId)
 
-        guard let sessionId = storedId else {
-            print("📭 ChatSessionStore: no stored chat to restore for this workspace")
-            return
-        }
-
         // A conversation already underway in this process wins over the stored
         // id. (After a switch this is always clear — startNewConversation just
         // ran — so this only guards the launch path.)
@@ -275,16 +270,28 @@ final class ChatSessionStore {
             return
         }
 
-        print("📂 ChatSessionStore: restoring chat \(sessionId.uuidString.prefix(8))...")
-
         Task { @MainActor [weak self] in
             guard let self else { return }
+            // Home is the person's one conversation in this space, the same one the website opens. The
+            // chat this phone had open last is the way back for a server without one.
+            // Words said meanwhile wait, rather than start another conversation.
+            self.general.setOpening(true)
+            let found = await Self.homeConversation() ?? storedId
+            guard WorkspaceService.shared.workspaceId == workspaceId else { self.restoredWorkspaceIds.remove(workspaceId); return }
+            self.general.setOpening(false)
+            guard let sessionId = found, self.general.currentSessionId == nil, !self.general.isProcessing else {
+                self.restoredWorkspaceIds.remove(workspaceId)
+                return
+            }
             await self.general.loadSession(sessionId)
 
             // loadSession leaves currentSessionId nil when the thread is gone
             // (deleted elsewhere, or a different account). Drop the dead key so
             // the next launch starts clean instead of retrying forever.
-            if self.general.currentSessionId == nil {
+            if self.general.currentSessionId == nil, !self.general.isGone {
+                // Not reached, which isn't the same as gone: the next look tries again.
+                self.restoredWorkspaceIds.remove(workspaceId)
+            } else if self.general.currentSessionId == nil {
                 self.defaults.removeObject(forKey: Self.sessionKey(for: workspaceId))
                 print("⚠️ ChatSessionStore: stored chat no longer exists — key removed")
             } else {
@@ -293,12 +300,21 @@ final class ChatSessionStore {
         }
     }
 
+    private static func homeConversation() async -> UUID? {
+        struct Home: Decodable { let conversationId: UUID }
+        let home: Home? = try? await AppAPI.call("POST", "/api/account/chat-history/home", body: [:])
+        return home?.conversationId
+    }
+
     // MARK: - Warm-up
 
     /// Touching `shared` is enough to construct the view model and kick off the
     /// restore. This exists so a caller can express that intent explicitly
     /// (e.g. from app launch) without a `_ = ChatSessionStore.shared` line.
     func prewarm() {
-        // Intentionally empty — the work happens in `init`.
+        // The first call does its work in `init`. A later one (back from the background, or no signal
+        // at launch) restores what isn't there yet.
+        guard general.currentSessionId == nil, let workspaceId = WorkspaceService.shared.workspaceId else { return }
+        restoreActiveSession(storedSessionId(for: workspaceId), for: workspaceId)
     }
 }

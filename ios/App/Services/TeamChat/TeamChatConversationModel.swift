@@ -26,6 +26,10 @@ final class TeamChatConversationModel: ObservableObject {
     /// The message to scroll to and mark (a push, a search hit), once it is in the list.
     @Published var focusMessageId: String?
     @Published private(set) var typingLine: String?
+    /// The first message the person hadn't seen when they came: the "New" line stands over it.
+    @Published private(set) var newFrom: String?
+    /// How many were new when they came, until the messages are here to find the first.
+    private var newCount = 0
     /// The calls this conversation's call messages show, with who is in them (live over Realtime).
     @Published private(set) var calls: [String: TeamCallView] = [:]
 
@@ -63,7 +67,7 @@ final class TeamChatConversationModel: ObservableObject {
     var me: String? { store.me }
     var shown: [TeamChatShownMessage] { state.shown(me: me) }
     var channel: TeamChatChannel? { store.channel(channelId) }
-    var canPost: Bool { channel?.archivedAt == nil }
+    var canPost: Bool { channel.map { $0.archivedAt == nil } ?? false }
 
     // MARK: - On screen
 
@@ -72,9 +76,19 @@ final class TeamChatConversationModel: ObservableObject {
         if typingToken == nil {
             typingToken = store.joinTyping(channelId: channelId) { [weak self] signal in self?.heard(signal) }
         }
-        if !hasLoaded { Task { await load() } }
+        // Before it is marked as read: afterwards nobody knows what was new.
+        newCount = threadRootId == nil ? channel?.unread ?? 0 : 0
+        if hasLoaded { placeNewLine() } else { Task { await load() } }
         markRead()
     }
+
+    private func placeNewLine() {
+        guard newCount > 0, !state.hasNewer else { return }
+        newFrom = TeamChatNew.first(in: state.rows, count: newCount, me: me)
+        newCount = 0
+    }
+
+    private var onScreen: Bool { store.onScreen == TeamChatOnScreen(channelId: channelId, threadRootId: threadRootId) }
 
     func disappeared() {
         if store.onScreen == TeamChatOnScreen(channelId: channelId, threadRootId: threadRootId) {
@@ -112,6 +126,7 @@ final class TeamChatConversationModel: ObservableObject {
             }
             hasLoaded = true
             errorMessage = nil
+            placeNewLine()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -123,6 +138,7 @@ final class TeamChatConversationModel: ObservableObject {
         focusMessageId = nil
         do {
             loaded(try await api.messages(channelId: channelId))
+            placeNewLine()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -170,8 +186,10 @@ final class TeamChatConversationModel: ObservableObject {
             state.receive(t)
         case .refetch:
             guard hasLoaded else { return }
+            guard onScreen else { Task { await load() }; return }
             Task {
                 await load()
+                if threadRootId == nil { newCount = channel?.unread ?? 0; placeNewLine() }
                 markRead()
             }
         }
@@ -183,6 +201,11 @@ final class TeamChatConversationModel: ObservableObject {
     var mentionCandidates: [TeamChatPickedMention] {
         guard let q = TeamChatMentions.query(in: draft) else { return [] }
         return TeamChatMentions.candidates(store.memberList, query: q.query, agentName: store.agentName)
+    }
+
+    /// The box's @ button: the same as typing one.
+    func startMention() {
+        draft += draft.isEmpty || draft.last?.isWhitespace == true ? "@" : " @"
     }
 
     func pick(_ mention: TeamChatPickedMention) {

@@ -18,13 +18,17 @@ struct iOSAgentOrb: View {
     let status: Status
     /// Of the drop itself. Its light reaches past this, over what is around it: the page is 1.6 times it (`PAD` in ni-orb.ts).
     let size: CGFloat
+    /// A look that is being picked, instead of the one it has.
+    var wearing: [String: String]?
+    /// The bottom bar's: one drawing goes along from place to place, so it doesn't start again at each.
+    var kept = false
     @ObservedObject private var account = SupabaseManager.shared
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     var body: some View {
         Color.clear
             .frame(width: size, height: size)
-            .overlay { OrbPage(status: status, look: look, saver: lowPower).frame(width: size * 1.6, height: size * 1.6) }
+            .overlay { OrbPage(status: status, look: look, saver: lowPower, kept: kept).frame(width: size * 1.6, height: size * 1.6) }
             // Posted on no particular thread.
             .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
                 lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -35,6 +39,7 @@ struct iOSAgentOrb: View {
 
     /// Passed on as it is: the drawing takes only what it knows.
     private var look: [String: String] {
+        if let wearing { return wearing }
         guard let saved = account.currentUser?.userMetadata["agent_orb"]?.objectValue else { return [:] }
         return saved.compactMapValues(\.stringValue)
     }
@@ -45,13 +50,23 @@ private struct OrbPage: UIViewRepresentable {
     let look: [String: String]
     /// Low Power Mode: it draws half as often, at two pixels a point.
     let saver: Bool
+    let kept: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { kept ? .kept : Coordinator() }
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makeUIView(context: Context) -> UIView {
+        let holder = UIView()
+        let web = context.coordinator.page ?? makePage(context)
+        web.frame = holder.bounds
+        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        holder.addSubview(web)
+        return holder
+    }
+
+    private func makePage(_ context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let web = WKWebView(frame: .zero, configuration: config)
@@ -61,24 +76,28 @@ private struct OrbPage: UIViewRepresentable {
         web.scrollView.isScrollEnabled = false
         web.isAccessibilityElement = false
         web.navigationDelegate = context.coordinator
-        context.coordinator.web = web
+        context.coordinator.page = web
         Coordinator.load(web)
         return web
     }
 
-    func updateUIView(_ web: WKWebView, context: Context) {
+    func updateUIView(_ holder: UIView, context: Context) {
+        // The kept one may have moved on to the next place.
+        if kept, context.coordinator.page?.superview !== holder { return }
         context.coordinator.config = ["state": status.rawValue, "dark": colorScheme == .dark,
                                        "paused": scenePhase != .active, "reduceMotion": reduceMotion, "look": look, "saver": saver]
         context.coordinator.render()
     }
 
-    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
-        web.stopLoading()
-        web.navigationDelegate = nil
+    static func dismantleUIView(_ holder: UIView, coordinator: Coordinator) {
+        guard coordinator !== Coordinator.kept else { return }
+        coordinator.page?.stopLoading()
+        coordinator.page?.navigationDelegate = nil
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
-        weak var web: WKWebView?
+        static let kept = Coordinator()
+        var page: WKWebView?
         var config: [String: Any] = [:]
         private var ready = false
         private var lastJSON: String?
@@ -102,7 +121,7 @@ private struct OrbPage: UIViewRepresentable {
             guard ready, let data = try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys]),
                   let json = String(data: data, encoding: .utf8), json != lastJSON else { return }
             lastJSON = json
-            web?.evaluateJavaScript("window.setOrb(\(json))")
+            page?.evaluateJavaScript("window.setOrb(\(json))")
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
