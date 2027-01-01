@@ -27,7 +27,8 @@
  * just mounted says them as its own until its read lands (`pending`).
  *
  * Flat cost: one module-level list and one entry per workspace, written when
- * a card's list changes; no timer, no fetch of its own.
+ * a card's list changes, or as the column's list reads them without a card
+ * (keepTeamChat); no timer, no fetch of its own.
  *
  * Client-safe: no server imports.
  */
@@ -116,6 +117,12 @@ export function publishTeamChatCard(controls: TeamChatCardControls): void {
       last.set(controls.workspaceId, { conversations: controls.conversations, meetings })
     }
   }
+  notify()
+}
+
+/** Keep what was read without a card (page-panel/team-chat-list.ts), as a card's own last ones are. */
+export function keepTeamChat(workspaceId: string, read: TeamChatLast): void {
+  last.set(workspaceId, read)
   notify()
 }
 

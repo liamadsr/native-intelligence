@@ -84,15 +84,28 @@
  * The wide layout (lib/app-layout.ts; Liam, 12-28, design B): the bar is one
  * labeled column, the window's whole height, as wide as the person drags it.
  * Create, Home and the pages are rows with their names, their icons in their
- * section's colour (nav-icon.tsx); the open section's own list unfolds under
- * its row, Home's under them all (page-panel/nav-slots.ts); Customize is the
- * last row, and in the column's right-click menu; the person's picture and
- * name stay at its foot. The header's first button closes and opens it all.
+ * section's colour (nav-icon.tsx); each section's own list stands under its
+ * row (page-panel/nav-slots.ts); Customize is the last row, and in the
+ * column's right-click menu; the person's picture and name stay at its foot.
+ * The header's first button closes and opens it all.
  *
- * Flat cost: no animation, no polling; it redraws when the selected place
- * changes, or the workspace's edition changes.
+ * A section there opens and closes only by its own row (Liam, 12-30, "the
+ * smoother side menu"; ./open-sections.ts, page-panel/nav-fold.tsx):
+ *   a press     on a closed one opens it and goes to the page last used in
+ *               it, or stays when one of its pages is on screen; on an open
+ *               one puts it away, the page staying. A section with one page
+ *               has no list, and its row just opens that page.
+ *   the keys    Enter and Space as a press, the focus staying on the name.
+ *               Right opens it without leaving the page, then goes to its
+ *               first row; Left comes back to the name, then puts it away.
+ *   the words   Show or Hide on the row, on hover and keyboard focus.
+ *   its blue    the row wears it while its page is on screen and the list
+ *               doesn't show which.
+ *
+ * Flat cost: no polling; it redraws when the selected place changes, or the
+ * workspace's edition changes. A press redraws the one row and its list.
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
 import { House, LayoutList, Plus, Search, Settings2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getMountedServerSnapshot, getMountedSnapshot, subscribeMounted, useHasTrafficLights, useIsDesktop } from '@/components/desktop-titlebar'
@@ -116,6 +129,7 @@ import { HOME_PRESS_GOES_TO_AGENT } from '../chat/one-home-decisions'
 import { CardHistoryButtons } from '@/components/chat-cards/card-history'
 import { trailWalk } from '@/lib/navigation/app-trail'
 import { COLUMN_CARD_SKIN } from '@/components/attention/card-skin'
+import { useScrollFades } from '@/components/attention/scroll-fades'
 import { isDefaultRailPrefs, type RailPrefs } from '@/lib/rail-prefs'
 import { saveRailPrefs, useRailPrefs } from '@/lib/rail-prefs-store'
 import { useInboxUnread } from '@/components/inbox/inbox-store'
@@ -137,6 +151,8 @@ import {
 import { startRailDrag } from './rail-drag'
 import { groupOpenSlug, isPageGroupId } from './page-groups'
 import { GROUP_PAGE_ICONS, RAIL_ICONS, loneMemberSlug } from './rail-icons'
+import { openSectionPage } from './open-section-page'
+import { isSectionOpen, sectionHasList, sectionListId, setSectionOpen, useSectionOpen } from './open-sections'
 import { useSelectedPlace } from './selected-place'
 import { NavIcon } from './nav-icon'
 import { ColumnResizeHandle } from '../column-resize-handle'
@@ -291,6 +307,12 @@ function ReviewsDot({ id, named }: { id: string; named: boolean }) {
   )
 }
 
+/** To the first row of an open section's list. */
+function focusFirstRow(section: string): void {
+  const list = document.getElementById(sectionListId(section))
+  ;(list?.querySelector<HTMLElement>('li button') ?? list?.querySelector<HTMLElement>('button'))?.focus()
+}
+
 /** Save the bar (when it changed): the bar moves at once, then the account takes it. */
 function commit(next: RailPrefs | null): boolean {
   if (!next) return false
@@ -328,22 +350,41 @@ function PageButton({
   const dotId = useId()
   const lone = GROUP_PAGE_ICONS[loneMemberSlug(entry) ?? '']
   const Icon = GROUP_PAGE_ICONS[loneMemberSlug(entry) ?? ''] ?? RAIL_ICONS[def.id] ?? LayoutList
+  // In the column: whether it has a list under it, and whether that is open.
+  const lists = named && sectionHasList(entry)
+  const open = useSectionOpen(def.id) && lists
   const button = (
     <button
       type="button"
       aria-label={label}
       aria-describedby={def.id === 'reviews' ? dotId : undefined}
-      aria-current={active ? 'page' : undefined}
+      // Open, its list says which page.
+      aria-current={active && !open ? 'page' : undefined}
+      aria-expanded={lists ? open : undefined}
+      aria-controls={lists ? sectionListId(def.id) : undefined}
       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
       data-app-rail-item={def.id}
       data-app-rail-page=""
-      onClick={onOpen}
+      data-current={named && active ? '' : undefined}
+      onClick={(e) => {
+        // Pressed with a key, the name keeps the focus when its page comes (show-tool-card.tsx).
+        if (named && e.detail === 0) e.currentTarget.setAttribute('data-keep-focus', '')
+        onOpen()
+      }}
+      onBlur={(e) => e.currentTarget.removeAttribute('data-keep-focus')}
       onPointerDown={(e) => {
         if (e.button !== 0 || e.ctrlKey || e.metaKey) return
         startRailDrag(e.currentTarget, e.pointerId, e.clientY, onMoveTo)
       }}
       onKeyDown={(e) => {
-        if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return
+        if (!e.altKey) {
+          if (!lists || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return
+          e.preventDefault()
+          if (e.key === 'ArrowRight' && open) focusFirstRow(def.id)
+          else setSectionOpen(def.id, e.key === 'ArrowRight')
+          return
+        }
         if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
         e.preventDefault()
         onMoveTo(index + (e.key === 'ArrowUp' ? -1 : 1))
@@ -360,6 +401,8 @@ function PageButton({
         <Icon className="size-[18px]" strokeWidth={1.75} />
       )}
       {def.id === 'reviews' && <ReviewsDot id={dotId} named={named} />}
+      {/* Show or Hide, by whether it is open (app-layout-wide.css): never read out. */}
+      {lists && <span aria-hidden data-nav-word="" />}
     </button>
   )
   return (
@@ -510,11 +553,34 @@ function RailFoot() {
   )
 }
 
+/** How far the column's fades reach, px. */
+const NAV_FADE_PX = 20
+
 /** A row of the wide layout's column (its colours: styles/app-layout-wide.css). */
 const NAV_ROW =
   'ni-nav-row relative flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[dragging]:opacity-40'
 
-/** Where a section's own list unfolds. */
+/** What the column scrolls: soft at an end while there is more past it. Its own component, so reaching an end redraws nothing else. */
+function NavScroller({ children, ref, ...rest }: ComponentProps<'div'>) {
+  const { scrollerRef, contentRef, onScroll, style, which } = useScrollFades<HTMLDivElement>(0, NAV_FADE_PX)
+  const both = useCallback(
+    (el: HTMLDivElement | null) => {
+      scrollerRef.current = el
+      if (typeof ref === 'function') ref(el)
+      else if (ref) ref.current = el
+    },
+    [ref, scrollerRef],
+  )
+  return (
+    <div {...rest} ref={both} onScroll={onScroll} style={style} data-nav-scroller="" data-nav-fade={which} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 [scrollbar-width:none]">
+      <div ref={contentRef} className="pb-3">
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** Where a section's own list stands. */
 function NavSlot({ section }: { section: string }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -654,12 +720,21 @@ export function AppRail() {
         count={layout.shown.length}
         active={active === def.id}
         onOpen={() => {
+          const lists = column && sectionHasList(entry)
+          // The list answers the press at once; the page comes after it.
+          if (lists) {
+            const open = !isSectionOpen(def.id)
+            setSectionOpen(def.id, open)
+            if (!open) return
+            if (active === def.id) return leaveFullChat()
+          }
           // A group: its member last used here, else its default (Liam, 11-11: page groups).
           const slug = members && isPageGroupId(def.id) ? (groupOpenSlug(def.id, members.map((m) => m.slug)) ?? page.slug) : page.slug
           // Already in front, on screen: back to its main page, whatever is open in it. Under the full chat, the page
           // comes back as it was left.
           const front = frontCard()
           const again = active === def.id && !isFullChat() && !!front && ownPageOfCard(front.spec)?.slug === slug
+          if (lists) return openSectionPage(def.id, slug)
           openTarget({ type: 'page', slug }, { from: 'rail' })
           // The page takes the keys back (a click left them on this button).
           if (active === def.id) {
@@ -678,15 +753,6 @@ export function AppRail() {
       />
     )
   }
-
-  // A section opened low in the column: its list comes into view with it.
-  useEffect(() => {
-    if (!column || active === 'home' || !active) return
-    const frame = requestAnimationFrame(() => {
-      document.querySelector(`[data-nav-slot="${active}"]`)?.scrollIntoView?.({ block: 'nearest' })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [column, active])
 
   const customize = (
     <CustomizeBar
@@ -708,7 +774,7 @@ export function AppRail() {
         <TooltipProvider delayDuration={300}>
           <ContextMenu modal={false}>
             <ContextMenuTrigger asChild>
-              <div data-nav-scroller="" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 pb-3 [scrollbar-width:none]">
+              <NavScroller>
                 {/* The drag's own frame (rail-drag.ts). */}
                 <div data-app-rail-pill="pages" className="relative flex flex-col">
                   <button type="button" data-app-rail-item="create" aria-keyshortcuts="C" title="Create (C)" onClick={() => openCreateDialog()} className={NAV_ROW}>
@@ -744,7 +810,7 @@ export function AppRail() {
                   <div aria-hidden data-app-rail-drop-line="" className="pointer-events-none absolute inset-x-2 hidden h-0.5 -translate-y-1/2 rounded-full bg-primary" />
                 </div>
                 {customize}
-              </div>
+              </NavScroller>
             </ContextMenuTrigger>
             <ContextMenuContent className="min-w-44" onCloseAutoFocus={onMenuClosed(active === 'home' ? 'drive' : (active as RailPageId))}>
               <ContextMenuItem
