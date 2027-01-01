@@ -173,6 +173,8 @@ export type TakeFile = {
    */
   uploadKey?: string
   pieces?: number
+  /** Saved already, by a try that another file of the take failed: trying again sends only what is not. */
+  savedKey?: string
   /** Upload it whole from the computer, never from what went up while it recorded (sent again after a refusal). */
   whole?: boolean
   /** True when the Studio refused the end of this track: it holds only the start of the recording. */

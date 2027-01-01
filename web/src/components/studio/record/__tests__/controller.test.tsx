@@ -340,3 +340,46 @@ describe('a take that presents a slide deck', () => {
     expect(controller.getSnapshot().presenting).toBeNull()
   })
 })
+
+describe('a file that was not saved', () => {
+  const threeFiles = () => { const f = (role: string, slot?: string) => ({ role, slot, name: `${role}.webm`, bytes: 10, offsetSeconds: 0 }) as unknown as TakeFile
+    fake.stop = async () => ({ kind: 'browser', sessionId: 'browser-take', files: [f('screen'), f('camera'), f('camera-1', 'B')], trace: null, sourceCursorHidden: false, transcript: null, durationSeconds: 12 }) }
+  const breakB = () => { const upload = fake.upload.bind(fake), state = { broken: true }; fake.upload = async (t, file, p) => { if (state.broken && file.role === 'camera-1') throw new Error('No connection'); return upload(t, file, p) }; return state }
+
+  it('waits with the others saved; Try again sends only that one, and the video is made', async () => {
+    threeFiles(); const camera = breakB()
+    await mountStudio(); await act(async () => { await seen!.start(START) })
+    await act(async () => { void seen!.stop(seen!.active!.id) }); await settle()
+    expect(studio.recordings).toBe(0)
+    expect(seen!.uploads.map(u => [u.role, u.done, !!u.failed])).toEqual([['screen', true, false], ['camera', true, false], ['camera-1', false, true]])
+    camera.broken = false
+    await act(async () => { seen!.retryFile('camera-1') }); await settle()
+    expect(fake.uploads).toEqual(['screen', 'camera', 'camera-1'])
+    expect(studio.recordings).toBe(1)
+    expect(statusOf()).toBe('completed')
+  })
+  it('makes it without that camera when asked', async () => {
+    threeFiles(); breakB()
+    await mountStudio(); await act(async () => { await seen!.start(START) })
+    await act(async () => { void seen!.stop(seen!.active!.id) }); await settle()
+    await act(async () => { seen!.makeWithout() }); await settle()
+    const body = JSON.parse((vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).includes('/recordings?') && init?.method === 'POST')![1]!.body) as string)
+    expect(body.left).toMatchObject([{ role: 'camera-1', slot: 'B' }])
+    expect(statusOf()).toBe('completed')
+  })
+})
+
+describe('a device that dropped out', () => {
+  it('is asked for again through the recorder, where it can join the same file', async () => {
+    const asked: unknown[] = []
+    Object.assign(fake, { bringBack: async (...a: unknown[]) => { asked.push(a); return true } })
+    await mountStudio(); await act(async () => { await seen!.start(START) })
+    expect(seen!.canBringBack).toBe(true)
+    await act(async () => { await seen!.bringBack('microphone', 'own-microphone') })
+    expect(asked).toEqual([['microphone', 'own-microphone']])
+  })
+  it('is not offered where the recorder can’t', async () => {
+    await mountStudio(); await act(async () => { await seen!.start(START) })
+    expect(seen!.canBringBack).toBe(false)
+  })
+})

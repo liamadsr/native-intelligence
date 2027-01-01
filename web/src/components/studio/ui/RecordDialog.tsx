@@ -11,6 +11,7 @@ import { localDeckRefusal, readLocalDeck } from '../record/local-deck';
 import { SlidesPresenter } from '../prompter/SlidesPresenter';
 import { Modal, StudioSelect } from './controls';
 import type { TrackInputs } from '@/lib/studio/engine/storyboard';
+import type { TakeRole } from '../record/types';
 import { camerasNow, COUNTDOWN_SECONDS, countdownLine, microphoneNow, missingLine, readyLine, startCameras, startWord } from '../record/inputs';
 import { MORE_CAMERAS_NEED_UPDATE } from '../record/desktop';
 import { CameraPictures } from './CameraPictures';
@@ -134,22 +135,32 @@ const ROLE_ICONS: Record<string, IconName> = { screen: 'screen', camera: 'camera
  * Each file of the take on its way up: name, bar, how far. Read loosely (the recorder may add fields, and may report
  * while the take still records), so an item needs only a role or a label and a fraction.
  */
-function Uploads({ items }: { items: ReadonlyArray<Upload> }) {
+function Uploads({ items, again }: { items: ReadonlyArray<Upload>; again: (role: Upload['role']) => void }) {
   const several = items.some(item => item.role?.startsWith('camera-'));
   return <ul className="sx-card rd-list" aria-label="Files being saved">{items.map((item, index) => {
-    const fraction = Math.max(0, Math.min(1, Number(item.fraction) || 0)), done = !!item.done || fraction >= 1, name = fileWords(item, several), percent = Math.round(fraction * 100);
+    const fraction = Math.max(0, Math.min(1, Number(item.fraction) || 0)), done = !item.failed && (!!item.done || fraction >= 1), name = fileWords(item, several), percent = Math.round(fraction * 100);
     return <li key={item.role ?? index} className="sx-li">
       <Icon name={ROLE_ICONS[item.role ?? ''] ?? 'file'} /><div className="sx-main"><p className="sx-t">{name}</p></div>
-      {done ? null : <Bar label={`${name} saved`} percent={percent} />}<span className="sx-s">{done ? 'Saved' : `${percent}%`}</span>
+      {done || item.failed ? null : <Bar label={`${name} saved`} percent={percent} />}<span className={item.failed ? 'sx-s is-amber' : 'sx-s'} title={item.failed}>{item.failed ? 'Not saved yet' : !done ? `${percent}%` : item.upTo === undefined ? 'Saved' : `Saved, up to ${clockLabel(item.upTo * 1000)}`}</span>
+      {item.failed ? <button type="button" className="sx-b is-sm" onClick={() => again(item.role)}>Try again</button> : null}
     </li>;
   })}</ul>;
 }
 const FILE_WORDS: Record<string, string> = { screen: 'Your screen', camera: 'Camera', microphone: 'Your voice', 'system-audio': 'Sound' };
-type Upload = { role?: string; label?: string; device?: string; fraction?: number; done?: boolean };
+type Upload = { role?: string; label?: string; device?: string; fraction?: number; done?: boolean; failed?: string; upTo?: number };
 /** "Your screen", "Camera B, Desk camera" (one camera alone is just "Camera"). */
 function fileWords(item: Upload, several: boolean): string {
   if (several && item.role?.startsWith('camera')) return [item.role === 'camera' ? 'Camera A' : item.label, item.device].filter(Boolean).join(', ');
   return FILE_WORDS[item.role ?? ''] ?? item.label ?? item.role ?? 'File';
+}
+
+const shortName = (item: Upload) => item.role?.startsWith('camera-') ? item.label ?? 'Camera' : item.role === 'camera' ? 'Camera A' : item.role === 'microphone' ? 'your voice' : 'the sound';
+const shortNames = (items: ReadonlyArray<Upload>) => items.map(shortName).join(' and ');
+/** What happens to files that were not saved: kept on a Mac, only in the open tab of a browser. */
+function unsavedLine(items: ReadonlyArray<Upload>, mac: boolean): string {
+  const names = shortNames(items), one = items.length === 1, it = one ? 'it' : 'them', start = `${names.charAt(0).toUpperCase()}${names.slice(1)} ${one ? 'is' : 'are'} still`;
+  return mac ? `${start} on this Mac, so nothing is lost. The video can be put together without ${it}, and you can add ${it} later.`
+    : `${start} in this tab. The video can be put together without ${it}, but ${one ? 'it' : 'they'} can’t be added later.`;
 }
 
 /** The window. `close` is the window's; the rest is the recorder's. */
@@ -244,6 +255,7 @@ function LiveTake({ session, close, ...props }: Props & Extra & { session: Recor
   }, [!!presenting, recording, slide]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (recording && !keepOpen && !closedOnRecord.has(session.id)) { closedOnRecord.add(session.id); close(); } }, [recording, keepOpen, session.id, close]);
   const uploads = rec.uploads as ReadonlyArray<Upload>;
+  const unsaved = uploads.every(item => item.done || item.failed) ? uploads.filter(item => item.failed) : [];
   const counting = session.status === 'countdown', cameras = session.cameras ?? [], streams = counting ? rec.cameraStreams?.() ?? [] : [];
   // Finishing has two parts: the last of the files go up (short when they went up while recording), then the Studio
   // makes them a video, which it finishes on its own whether or not anyone watches.
@@ -267,7 +279,8 @@ function LiveTake({ session, close, ...props }: Props & Extra & { session: Recor
     </div>}
     {counting && cameras.length ? <CameraPictures cameras={cameras} streamOf={slot => streams.find(s => s.slot === slot)?.stream ?? null} /> : null}
     {counting && readyLine(cameras.length, session.microphone) ? <p className="sx-s rd-center">{readyLine(cameras.length, session.microphone)}</p> : null}
-    {finishing && uploads.length ? <Uploads items={uploads} /> : null}
+    {finishing && uploads.length ? <Uploads items={uploads} again={role => rec.retryFile(role as TakeRole)} /> : null}
+    {finishing && unsaved.length ? <div className="sx-group"><p className="sx-s">{unsavedLine(unsaved, kind === 'desktop')}</p><div><button type="button" className="sx-b is-sm" onClick={rec.makeWithout}>Make it without {shortNames(unsaved)}</button></div></div> : null}
     {preparing ? <div className="sx-group"><p className="sx-s">{plainStep(session.step)}, {progress}%</p><Bar label="Preparing the video" percent={progress} /></div> : null}
     {saved ? <p className={cn(saved.tone === 'warn' ? 'sx-note is-warn' : 'sx-s rd-center')}>{saved.tone === 'warn' ? <Icon name="warning" /> : null}<span>{saved.text}</span></p> : null}
     <p className={cn('xd-say', !finishing && 'rd-center')}>{says}</p>

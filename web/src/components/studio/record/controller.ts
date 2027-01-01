@@ -19,7 +19,8 @@ import { nativeDraftStore, provisionalRecord, type Draft, type DraftBridge, type
 import { Filer, localTracks, settleRecording, type FilingApi, type Settled } from './filing'
 import { inUseReason, keptFor, listedTakes, localTakeActions, localTakeRows, takeOverFromSession, takesInFlight, type LocalTakeRow } from './local-takes'
 import { normalizeStop, takesBeingSent } from './desktop'
-import type { Dropped, ExtraCamera, TakeLiveInfo, TakeWord } from './types'
+import type { BringBack, Dropped, ExtraCamera, TakeLiveInfo, TakeRole, TakeWord } from './types'
+import type { SavingChoice } from './finish'
 import { floatingCount, keepControlCameras, type ControlCamera, type CountControl } from './count-control'
 import { checkWorkspace, pinWorkspace, unpinWorkspace, WorkspaceMovedError } from './workspace-pin'
 import { request } from '../ui/client'
@@ -262,7 +263,7 @@ export class RecordingController {
         } else {
           const desktop = opened.recorder as DesktopRecorder; const store = nativeDraftStore(desktop.app as unknown as DraftBridge);
           this.filer = new Filer({ store, api: this.api, native: desktop.app, leases: desktop.leases, sleep, alive: live,
-            uploadTake: (take, whole, onFraction) => { if (whole) for (const file of take.files) { delete file.uploadKey; delete file.pieces; file.whole = true; } return uploadTake(desktop, take, files => { const total = files.reduce((n, f) => n + f.bytes, 0) || 1; onFraction(files.reduce((n, f) => n + f.bytes * f.fraction, 0) / total); }); },
+            uploadTake: (take, whole, onFraction) => { if (whole) for (const file of take.files) { delete file.savedKey; delete file.uploadKey; delete file.pieces; file.whole = true; } return uploadTake(desktop, take, files => { const total = files.reduce((n, f) => n + f.bytes, 0) || 1; onFraction(files.reduce((n, f) => n + f.bytes * f.fraction, 0) / total); }); },
             sendUnfinished: () => desktop.sendUnfinished(),
             onState: (projectId, next) => { if (live()) this.set(s => { const copy = { ...s.filing }; if (next) copy[projectId] = next; else delete copy[projectId]; return { filing: copy }; }); },
             onFiled: (projectId) => { if (!live()) return; this.markFiled(projectId); if (!this.says.size) postRecordingNotice({ id: `filed:${projectId}`, text: 'Recording saved', tone: 'ok', videoId: projectId }); },
@@ -373,7 +374,7 @@ export class RecordingController {
     this.pending = { id, take, placement, ...(title ? { title } : {}) };
     this.patch(id, { status: 'finalizing', step: 'Uploading', retry: false, error: undefined });
     await this.inFlight.during(take.sessionId, async () => { void this.refreshLocalTakes(); try {
-      const keys = await uploadTake(rec, take, files => { if (live()) this.set({ uploads: files }); });
+      const keys = await uploadTake(rec, take, files => { if (live()) this.set({ uploads: files }); }, () => new Promise<SavingChoice>(resolve => { this.saving = resolve; }));
       this.set({ liveTracks: [] });
       this.patch(id, { step: 'Preparing your recording', ...(take.note ? { note: take.note } : {}) });
       const answer = await submitTake(recordingRequest(take, keys, placement, title), view => this.patch(id, { step: view.step, progress: view.progress, ...(view.note ? { note: view.note } : {}) }), live);
@@ -478,6 +479,19 @@ export class RecordingController {
   };
 
   /** Start now: the rest of the countdown is skipped. */
+  /** Waiting to hear what to do about a file that was not saved (finish.ts uploadTake). */
+  private saving: ((choice: SavingChoice) => void) | null = null;
+  private choose(choice: SavingChoice) { const answer = this.saving; this.saving = null; answer?.(choice); }
+  /** Send one file again; the others are saved. */
+  retryFile = (role: TakeRole) => this.choose({ retry: role });
+  /** Make the video without what is not saved. It can be added later where the recorder keeps it. */
+  makeWithout = () => this.choose('without');
+  /** A camera or the microphone that dropped out: look for it again, or record with the computer's own microphone. */
+  bringBack = async (role: TakeRole, action: BringBack): Promise<void> => {
+    try { if (!(await this.recorder?.bringBack?.(role, action))) this.notify(action === 'own-microphone' ? 'The Mac’s own microphone could not be used.' : 'It isn’t back yet. Check that it’s on and plugged in.'); }
+    catch (cause) { this.notify(message(cause), true); }
+  };
+  canBringBack = () => typeof this.recorder?.bringBack === 'function';
   startNow = (id: string) => { if (this.current === id) this.countdownSkip?.(); };
   stop = async (id: string) => {
     const session = this.snap.sessions.find(item => item.id === id);

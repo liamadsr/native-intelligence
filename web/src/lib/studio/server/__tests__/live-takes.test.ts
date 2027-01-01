@@ -828,6 +828,24 @@ describe('a track that did not make it, sent again', () => {
     return write.key
   }
 
+  it('a camera left out because it was not saved yet: the video is made without it, and it goes in when it is sent', async () => {
+    const take = await newTake(env.ctx, ['screen'])
+    await send(take.id, 'screen', 0, mp4(6000))
+    const later = { role: 'camera-2', name: 'Camera C.mp4', offsetSeconds: 0.25, slot: 'C', gaps: [[2, 3]] }
+    await expect(startRecording(env.ctx, { screen: { uploadKey: take.keys.screen, name: 'Screen.mp4', pieces: 1 }, left: [later, later] }, 0)).rejects.toThrow()
+    const { recording } = await startRecording(env.ctx, { recorder: 'desktop', screen: { uploadKey: take.keys.screen, name: 'Screen.mp4', pieces: 1 }, left: [later] }, 0)
+    await finishImport((await claimJob(deps(), 'w', ['import']))!.id, 'w', asset('a'))
+    const made = (await advanceRecording(env.ctx, recording.id, 0)).recording
+    expect(made).toMatchObject({ status: 'done', lost: [{ role: 'camera-2', reason: 'it was not saved yet' }], note: 'Camera C could not be added to this take: it was not saved yet.' })
+    await attachTrack(env.ctx, recording.id, { role: 'camera-2', uploadKey: await upload(50) })
+    const job = (await claimJob(deps(), 'w', ['import']))!
+    expect(job.input).toMatchObject({ name: 'Camera C.mp4', provenance: { role: 'camera-2', gaps: [[2, 3]] } })
+    await finishImport(job.id, 'w', asset('c'))
+    const after = await advanceRecording(env.ctx, recording.id, 0)
+    expect(after.recording.lost).toBeUndefined()
+    expect(after.project!.sources).toMatchObject([{ name: 'Camera C', assetId: 'c'.repeat(64), sync: { offsetSeconds: 0.25 } }])
+  })
+
   it('a microphone whose bytes are not the recorder’s is lost, said so, and sent again whole: the voice arrives in the video', async () => {
     const take = await newTake(env.ctx, ['screen', 'microphone'])
     await send(take.id, 'screen', 0, mp4(6000))

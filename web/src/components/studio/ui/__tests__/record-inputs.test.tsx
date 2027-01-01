@@ -116,3 +116,21 @@ describe('the countdown and saving', () => {
     expect([...dialog().querySelectorAll('[aria-label="Files being saved"] .sx-t')].map((t) => t.textContent)).toEqual(['Your screen', 'Camera A, Front camera', 'Camera C, Overhead', 'Your voice'])
   })
 })
+
+describe('saving, one line per file', () => {
+  const up = (role: string, over: Record<string, unknown> = {}) => ({ role, label: role, fraction: 1, done: true, bytes: 1, live: false, ...over })
+  const files = [up('screen'), up('camera', { device: 'Front camera' }), up('camera-1', { label: 'Camera B', device: 'Phone', upTo: 51 }), up('camera-2', { label: 'Camera C', device: 'Desk camera', done: false, fraction: 0.4, failed: 'No connection' })]
+  const saving = { id: 's1', status: 'finalizing', createdAt: '2027-01-01T10:00:00.000Z', camera: true, microphone: true, elapsedMs: 60_000, step: 'Uploading' }
+  it('says what is saved, how far a dropped camera got, and offers the one that is not', async () => {
+    const retryFile = vi.fn(), makeWithout = vi.fn()
+    await render(recording({ recorderState: { state: 'desktop' }, active: saving, sessions: [saving], uploads: files, retryFile, makeWithout }), INPUTS)
+    expect([...dialog().querySelectorAll('[aria-label="Files being saved"] li')].map(li => li.textContent)).toEqual(['Your screenSaved', 'Camera A, Front cameraSaved', 'Camera B, PhoneSaved, up to 0:51', 'Camera C, Desk cameraNot saved yetTry again'])
+    expect(dialog().textContent).toContain('Camera C is still on this Mac, so nothing is lost. The video can be put together without it, and you can add it later.')
+    await press('Try again'); expect(retryFile).toHaveBeenCalledWith('camera-2')
+    await press('Make it without Camera C'); expect(makeWithout).toHaveBeenCalledOnce()
+  })
+  it('promises nothing a browser can’t keep', async () => {
+    await render(recording({ active: saving, sessions: [saving], uploads: files }), INPUTS)
+    expect(dialog().textContent).toContain('Camera C is still in this tab. The video can be put together without it, but it can’t be added later.')
+  })
+})
