@@ -78,7 +78,7 @@ export function freshTokens<T extends Pick<PushTokenRow, 'last_seen_at'>>(rows: 
 let shared: { key: string; sender: ApnsSender } | null = null
 
 /** The process's sender for these settings (one cached provider token, one connection per host). */
-function senderFor(config: ApnsConfig): ApnsSender {
+export function senderFor(config: ApnsConfig): ApnsSender {
   const key = `${config.keyId}:${config.teamId}:${config.bundleId}`
   if (shared?.key !== key) {
     shared?.sender.close()
