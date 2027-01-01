@@ -43,6 +43,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { toast } from '@/lib/toast'
+import { remindToTellEveryone } from '@/lib/capture-reminder'
 import { createClient } from '@/lib/supabase/client'
 import { lazyComponent } from '@/lib/lazy-component'
 import { TeamCallSession, type CallEnd, type TeamCallJoin } from '@/lib/team-calls/call-session'
@@ -560,6 +561,7 @@ export function TeamCallsProvider({
       if (res.line) toast(res.line)
       return
     }
+    if (on && res.notes) remindToTellEveryone('notes')
     // The row's Realtime update follows; this is the person's own press, drawn now.
     if (activeRef.current?.callId === cur.callId) activeRef.current.session.setNotesMode(res.notes)
     setActive((a) => (a && a.callId === cur.callId ? { ...a, notes: { ...a.notes, notes: res.notes, notes_by: a.memberId, notes_state: res.notes ? 'capturing' : a.notes.notes_state } } : a))
@@ -573,7 +575,9 @@ export function TeamCallsProvider({
       toast(res.line)
       return
     }
-    if (action === 'start') setActive((a) => (a && a.callId === cur.callId && a.notes.recording !== 'on' ? { ...a, notes: { ...a.notes, recording: 'starting', recording_by: a.memberId } } : a))
+    if (action !== 'start') return
+    remindToTellEveryone('recording')
+    setActive((a) => (a && a.callId === cur.callId && a.notes.recording !== 'on' ? { ...a, notes: { ...a.notes, recording: 'starting', recording_by: a.memberId } } : a))
   }, [])
 
   const decideGuest = useCallback<TeamCallsApi['decideGuest']>(async (guestId, admit) => {

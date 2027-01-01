@@ -393,6 +393,16 @@ struct iOSActiveRecordingView: View {
 
     @ViewBuilder
     private var banners: some View {
+        // A reminder, not a gate: the capture has started. Shown for its first seconds
+        // only, and never for a session that failed to start.
+        if recordingService.isRecording, recordingService.elapsedSeconds < 10 {
+            bannerRow(
+                icon: "person.2",
+                message: "Let everyone know you're capturing this, and make sure they're okay with it.",
+                dismissable: false
+            )
+            .transition(.opacity)
+        }
         if let error = recordingService.errorMessage {
             bannerRow(icon: "exclamationmark.triangle", message: error, dismissable: true)
         }

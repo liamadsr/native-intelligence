@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { saysNoAi } from '@/lib/no-ai'
 import { toast } from '@/lib/toast'
+import { remindToTellEveryone } from '@/lib/capture-reminder'
 import { useRecording, type AgentActivityEvent } from './use-recording'
 import type { AudioLevelPayload } from '@/lib/tauri-bridge'
 import { captureDetailCache, captureRowReady, registerPendingCaptureCreate, seedCaptureCache } from '@/lib/capture-cache'
@@ -1322,6 +1323,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     window.dispatchEvent(
       new CustomEvent('ni:capture-started', { detail: { captureId: id } }),
     )
+    remindToTellEveryone('capture')
 
     // Live mode: get-or-create the capture's chat conversation so the meeting
     // agent can greet and post its findings there, in the HUD's chat.
@@ -1427,6 +1429,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     }
     // A Stop that raced the mic start already ended this session: open nothing.
     if (captureIdRef.current !== existingCaptureId) return
+    remindToTellEveryone('capture')
     if (liveModeEnabledRef.current) {
       // Every recording is live, but a row made outside the Capture button (a
       // calendar sync placeholder, from-event, an older capture being resumed)

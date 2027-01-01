@@ -89,6 +89,10 @@ vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }),
 }))
 
+// The consent reminder: asserted by the tests at the end of this file.
+const { remindToTellEveryone } = vi.hoisted(() => ({ remindToTellEveryone: vi.fn() }))
+vi.mock('@/lib/capture-reminder', () => ({ remindToTellEveryone }))
+
 import { RecordingProvider, useRecordingStable } from '../recording-context'
 import { seedCaptureCache } from '@/lib/capture-cache'
 import { wasRecentlyMutatedLocally } from '@/lib/entity-events'
@@ -215,6 +219,7 @@ beforeEach(() => {
   mockRecording.startRecording.mockClear()
   mockRecording.clearSessionAccumulators.mockClear()
   vi.mocked(seedCaptureCache).mockClear()
+  remindToTellEveryone.mockClear()
   holder.navCalls = []
   holder.navOptions = []
   holder.backCalls = []
@@ -724,5 +729,41 @@ describe('stop-path local fan-out', () => {
     } finally {
       window.removeEventListener('ni:entity-updated', onUpdated)
     }
+  })
+})
+
+describe('the reminder to tell everyone', () => {
+  it('shows once the Capture button’s capture is running, and holds nothing back', async () => {
+    await mount()
+    let startDone: Promise<void>
+    await act(async () => { startDone = holder.startFn!() })
+    // The mic is already starting: no answer is waited for.
+    expect(startRecordingCalls).toBe(1)
+    expect(remindToTellEveryone).not.toHaveBeenCalled()
+    await act(async () => {
+      micDeferred.resolve()
+      postResolve!({ capture: { id: holder.captureId } })
+      await startDone
+    })
+    expect(remindToTellEveryone).toHaveBeenCalledExactlyOnceWith('capture')
+  })
+
+  it('shows for a calendar, tray, detected-meeting or resumed start', async () => {
+    await mount()
+    let startDone: Promise<void>
+    await act(async () => { startDone = holder.startForCaptureFn!('cap-ev') })
+    await act(async () => { micDeferred.resolve(); await startDone })
+    expect(remindToTellEveryone).toHaveBeenCalledExactlyOnceWith('capture')
+  })
+
+  it('does not show when the mic fails', async () => {
+    await mount()
+    let startDone: Promise<void>
+    await act(async () => { startDone = holder.startForCaptureFn!('cap-ev') })
+    await act(async () => {
+      micDeferred.reject(new Error('already active'))
+      await startDone!.catch(() => {})
+    })
+    expect(remindToTellEveryone).not.toHaveBeenCalled()
   })
 })

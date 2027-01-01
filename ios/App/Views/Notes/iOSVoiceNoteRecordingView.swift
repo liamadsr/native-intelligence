@@ -157,9 +157,14 @@ struct iOSVoiceNoteRecordingView: View {
                     .foregroundStyle(.orange)
                     .multilineTextAlignment(.center)
             } else {
-                Text("Tap to start recording")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                VStack(spacing: 6) {
+                    Text("Tap to start recording")
+                        .font(.subheadline)
+                    Text("If others are with you, make sure they're okay with it.")
+                        .font(.caption)
+                        .multilineTextAlignment(.center)
+                }
+                .foregroundStyle(.secondary)
             }
         }
     }
