@@ -51,9 +51,8 @@ enum SupabaseConfig {
                 // Your development Supabase project (current/existing one)
                 return "https://edrjddsxjoigpbecqgfb.supabase.co"
             case .production:
-                // Your production Supabase project (to be created)
-                // TODO: Replace with your production project URL after creating it
-                return "https://bzfthjzyzevjokbuhqci.supabase.co"
+                // Our own server (deploy/supabase). The hosted project production used before is gone.
+                return "https://sb.nativeintelligence.dev"
             }
         }
 
@@ -63,8 +62,7 @@ enum SupabaseConfig {
                 // Development anon key (current/existing one)
                 return "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVkcmpkZHN4am9pZ3BiZWNxZ2ZiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTYzMTgwOTEsImV4cCI6MjA3MTg5NDA5MX0.bUXL02fAi1mBmW-ox8KxVkMaA9Xkr8ydcngIjvqXVJA"
             case .production:
-                // Production anon key (to be filled in)
-                // TODO: Replace with your production anon key after creating the project
+                // Our own server's public key, the one the website uses. It still names the earlier project.
                 return "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ6ZnRoanp5emV2am9rYnVocWNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjI1MzEyODMsImV4cCI6MjA3ODEwNzI4M30.kkzsbKZxFSuJgpkri_cVtSLHBp3BzxKns79Kz1WtL4w"
             }
         }
