@@ -167,6 +167,17 @@ describe('a push', () => {
     })
   })
 
+  it('to a widget: Apple’s type and topic, when the phone’s power allows, and only "read again"', async () => {
+    await sender().sendWidget({ token: TOKEN, environment: 'production' })
+    const h = seen[0].headers
+    expect(h[':path']).toBe(`/3/device/${TOKEN}`)
+    expect(h['apns-push-type']).toBe('widgets')
+    expect(h['apns-topic']).toBe('com.example.app.push-type.widgets')
+    expect(h['apns-priority']).toBe('5')
+    expect(h).not.toHaveProperty('apns-collapse-id')
+    expect(JSON.parse(seen[0].body)).toEqual({ aps: { 'content-changed': true } })
+  })
+
   it('no badge: the icon is left as it is; a collapse id is cut to Apple’s 64 bytes', async () => {
     await sender().send({ token: TOKEN, environment: 'sandbox', notification: { title: 't', body: 'b', collapseId: 'x'.repeat(80) } })
     expect(JSON.parse(seen[0].body).aps).not.toHaveProperty('badge')
