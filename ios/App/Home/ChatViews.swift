@@ -291,7 +291,11 @@ struct ApprovalCardView: View {
                 if let detail = item?.detail { Text(detail).ni(.sub).foregroundStyle(NI.quiet).padding(.top, 4) }
                 HStack(spacing: 8) {
                     Button("No") { say(.dismiss) }.buttonStyle(.niCard(.second))
-                    Button("Yes") { say(.accept) }.buttonStyle(.niCard(.primary))
+                    if let item, let site = item.site {
+                        Button("Sign in") { Task { await BrowserWatch.shared.signIn(.init(card: item.id, site: site)) } }.buttonStyle(.niCard(.primary))
+                    } else {
+                        Button("Yes") { say(.accept) }.buttonStyle(.niCard(.primary))
+                    }
                 }
                 .disabled(busy)
                 .padding(.top, 14)

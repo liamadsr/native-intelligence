@@ -57,7 +57,7 @@ struct iOSTeamChatComposer: View {
         }
         .padding(.horizontal, 14)
         .padding(.top, 8)
-        .padding(.bottom, focused ? 8 : -8)
+        .padding(.bottom, focused || !NIDock.hasHomeIndicator ? 8 : -8)
         // Its own ground: the box never sits over the messages scrolling under it.
         .background(NI.background.ignoresSafeArea(edges: .bottom))
         .animation(.easeOut(duration: 0.15), value: model.typingLine)

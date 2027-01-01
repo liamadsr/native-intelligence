@@ -23,7 +23,7 @@ struct AgentHome: View {
             hero
             NISegments(options: [(.work, place ? "To do" : "Work"), (.notes, "Notes"), (.done, "Done")], selection: $part)
             switch part {
-            case .work: if place { TodoLists(onAgent: true) } else { OwnWorkList(work: work, doing: doing) }
+            case .work: if place { BrowserCard(); TodoLists(onAgent: true) } else { OwnWorkList(work: work, doing: doing) }
             case .notes: AgentNotes(load: notes)
             case .done: OwnDoneList(work: work)
             }

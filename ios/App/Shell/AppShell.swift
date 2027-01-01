@@ -80,6 +80,7 @@ struct AppShell: View {
             if NIBar.used == .agent { await TeamChatStore.shared.refresh() }
             _ = await (name, needs)
         }
+        .task { await BrowserWatch.shared.keep() }
         .task {
             ChatSessionStore.shared.prewarm()
             newPassword = NewPassword.wanted != nil
@@ -90,7 +91,6 @@ struct AppShell: View {
             #if DEBUG
             if PreviewServer.on { await TeamChatStore.shared.refresh() }
             #endif
-            Task { await BrowserWatch.shared.keep() }
             // The Action Button on a cold launch: the request was parked, because nothing was listening yet.
             if PendingCaptureStart.consume() { router.cover = .recording }
             await NeedsYou.shared.keepFresh()

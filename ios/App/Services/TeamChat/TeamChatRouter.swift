@@ -61,10 +61,11 @@ final class TeamChatRouter: ObservableObject {
 
     private init() {}
 
-    /// Opens a page in place of the one in front, so Back goes past it.
+    /// Opens what was picked on the New message page in its place, so Back goes past it. Not once the person has gone elsewhere.
     func replace(with route: TeamChatRoute) {
         var path = AppRouter.shared.path
-        if !path.isEmpty { path.removeLast() }
+        guard path.last == .team(.new) else { return }
+        path.removeLast()
         path.append(.team(route))
         AppRouter.shared.path = path
     }

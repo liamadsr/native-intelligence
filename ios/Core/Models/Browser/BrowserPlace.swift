@@ -34,7 +34,8 @@ struct BrowserPlace: Equatable {
     /// Nothing holds it any more, so it may go by itself.
     var mayLeave: Bool { window == .small && byItself && !state.busy && !state.driving }
 
-    /// The website's latest word. A job that begins brings the window up, unless the person put it away.
+    /// The website's latest word. A job that begins brings the window up, unless the person put it away, and the
+    /// line says that they still drive, here after the app was closed or on the website.
     mutating func now(_ state: BrowserState) {
         self.state = state
         guard state.isUp else {
@@ -43,6 +44,7 @@ struct BrowserPlace: Equatable {
             return
         }
         if state.busy, window == .none { window = .small; byItself = true }
+        else if state.driving, window == .none { window = .away }
     }
 
     /// The agent asks for it to be seen.

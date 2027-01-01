@@ -38,6 +38,8 @@ final class BrowserWatch: ObservableObject {
     /// A sign-in that starts as soon as the browser is awake.
     private var waiting: SignIn?
     private var failures = 0
+    /// Counts up with every look at the server and every take over, so an older answer never undoes a newer one.
+    private var asks = 0
     /// Counts up with every connection, and when one is let go.
     private var turn = 0
     private var connecting: Task<Void, Never>?
@@ -70,7 +72,8 @@ final class BrowserWatch: ObservableObject {
             await join()
             await refresh()
             // The rings say when something changes; this is for one that was missed, and it keeps a browser that is watched awake.
-            try? await Task.sleep(for: .seconds(place.window == .none ? 300 : 30))
+            // On a cold launch the space isn't known yet.
+            try? await Task.sleep(for: .seconds(AppAPI.workspace == nil ? 2 : place.window == .none ? 300 : 30))
         }
     }
 
@@ -132,7 +135,9 @@ final class BrowserWatch: ObservableObject {
     func refresh() async {
         guard !previewing, let space = AppAPI.workspace else { return }
         self.space = space
-        guard let live: Live = try? await AppAPI.call("GET", "/api/account/browser/live", in: space), space == AppAPI.workspace, !turning else { return }
+        asks += 1
+        let mine = asks
+        guard let live: Live = try? await AppAPI.call("GET", "/api/account/browser/live", in: space), space == AppAPI.workspace, !turning, mine == asks else { return }
         take(BrowserState(status: live.exists == true ? live.status.flatMap(BrowserState.Status.init) ?? .none : .none, busy: live.busy == true, driving: live.driver == "person"))
     }
 
@@ -239,7 +244,7 @@ final class BrowserWatch: ObservableObject {
     private func turn(to person: Bool) async -> Bool {
         guard let space = AppAPI.workspace else { return false }
         turning = true
-        defer { turning = false }
+        defer { turning = false; asks += 1 }
         do {
             let _: Driver = try await AppAPI.call("POST", "/api/account/browser/driver", body: ["driver": person ? "person" : "agent"], in: space)
         } catch {
@@ -370,9 +375,15 @@ final class BrowserWatch: ObservableObject {
 
     // MARK: - Another space, or nobody
 
+    /// While the session can still say so: what the person drives goes back to the agent.
+    func signingOut() async {
+        guard driving, let space, !previewing else { return }
+        let _: Driver? = try? await AppAPI.call("POST", "/api/account/browser/driver", body: ["driver": "agent"], in: space)
+    }
+
     func forget(signedOut: Bool) {
         // What the person drove in the space they leave goes back to its agent.
-        if driving, let space, !previewing { giveBack(in: space) }
+        if !signedOut, driving, let space, !previewing { giveBack(in: space) }
         waiting = nil
         leaving?.cancel()
         leaving = nil

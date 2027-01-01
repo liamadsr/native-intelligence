@@ -374,6 +374,7 @@ class SupabaseManager: ObservableObject {
         // This install stops getting the person's pushes first, while the session can still say so.
         await PushNotificationService.shared.unregister()
         await VoIPPushService.shared.unregister()
+        await BrowserWatch.shared.signingOut()
         do {
             try await client.auth.signOut()
             // Files opened from Drive stay on the phone until then.

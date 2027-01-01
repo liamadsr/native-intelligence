@@ -31,6 +31,8 @@ final class TeamChatSearchModel: ObservableObject {
     private var otherChannels: [TeamChatChannel] = []
     /// What `found` and `otherChannels` answer.
     private var answered = ""
+    /// Who wrote it and the files by name are in too.
+    private var complete = false
     private var sent: [TeamChatFound]?
 
     init(narrow: TeamChatNarrow = TeamChatNarrow(), store: TeamChatStore? = nil) {
@@ -57,7 +59,7 @@ final class TeamChatSearchModel: ObservableObject {
     func shows(_ one: Tab) -> Bool { tab == .all || tab == one }
 
     var nothing: Bool {
-        phase == .done && (!shows(.people) || people.isEmpty) && (!shows(.channels) || channels.isEmpty)
+        phase == .done && answered == query && (!shows(.people) || people.isEmpty) && (!shows(.channels) || channels.isEmpty)
             && (!shows(.messages) || messages.isEmpty) && (!shows(.files) || files.isEmpty)
     }
 
@@ -70,7 +72,7 @@ final class TeamChatSearchModel: ObservableObject {
             (found, otherChannels, full, phase, answered) = ([], [], false, .idle, "")
             return
         }
-        if answered == asked, phase == .done { return }
+        if answered == asked, phase == .done, complete { return }
         if wait { try? await Task.sleep(for: .milliseconds(250)) }
         guard !Task.isCancelled else { return }
         phase = .looking
@@ -83,18 +85,19 @@ final class TeamChatSearchModel: ObservableObject {
             full = hits.count >= TeamChatSearch.most
             let named = (sent ?? []).filter { TeamChatSearch.matches([$0.file?.name], asked) }
             found = merged(hits, named)
-            answered = asked
+            (answered, complete) = (asked, false)
             phase = .done
-            await complete(hits, asked)
+            await fill(hits, asked)
         } catch {
             guard !Task.isCancelled, asked == query else { return }
+            (found, otherChannels, full, answered) = ([], [], false, "")
             phase = .failed(AppAPI.words(error))
         }
     }
 
     /// The route says who wrote a message by name only, and a file's words without the file: the messages
     /// themselves say the rest. Without them the search still stands.
-    private func complete(_ hits: [TeamChatFound], _ asked: String) async {
+    private func fill(_ hits: [TeamChatFound], _ asked: String) async {
         if sent == nil { sent = try? await TeamChatSearches.files(in: nil, store: store) }
         let rows = await TeamChatSearches.messages(hits.map(\.messageId), store: store)
         guard !Task.isCancelled, asked == query else { return }
@@ -108,6 +111,7 @@ final class TeamChatSearchModel: ObservableObject {
             return hit
         }
         found = merged(whole, (sent ?? []).filter { TeamChatSearch.matches([$0.file?.name], asked) })
+        complete = true
     }
 
     private func merged(_ hits: [TeamChatFound], _ named: [TeamChatFound]) -> [TeamChatFound] {
@@ -117,7 +121,7 @@ final class TeamChatSearchModel: ObservableObject {
 
     /// A search that led somewhere is one to keep.
     func keep() {
-        guard phase == .done else { return }
+        guard phase == .done, answered == query else { return }
         recent = TeamChatSearches.keep(query)
     }
 

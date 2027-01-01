@@ -59,6 +59,10 @@ enum BrowserTests {
         p.left()
         check(p.window == .none, "gone")
 
+        var q = BrowserPlace()
+        q.now(mine)
+        check(q.window == .away && q.line, "still driving after the app was closed: the line says so")
+
         p.now(busy); p.putAway()
         check(p.window == .away && p.line, "put away leaves the line")
         p.now(idle)

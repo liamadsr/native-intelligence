@@ -30,7 +30,7 @@ struct ChatsPage: View {
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .refreshable { await home.loadChatHistory() }
+            .refreshable { if await home.loadChatHistory() { looked = true } }
         }
         .task(id: space.workspaceId) { await look() }
     }

@@ -10,7 +10,7 @@ struct NIDock: View {
     @FocusState private var typing: Bool
 
     /// A phone with a Home button keeps no space at the bottom.
-    private static var hasHomeIndicator: Bool {
+    static var hasHomeIndicator: Bool {
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first.map { $0.safeAreaInsets.bottom > 0 } ?? true
     }
 

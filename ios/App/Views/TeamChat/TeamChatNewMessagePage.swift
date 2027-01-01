@@ -47,6 +47,7 @@ struct TeamChatNewMessagePage: View {
                         NIRow(title: store.name(of: one), detail: one.topic.flatMap { $0.isEmpty ? nil : Text($0) }, minHeight: 56, line: false) { NIIcon("hash", size: 20).foregroundStyle(NI.quiet) }
                     }
                     .buttonStyle(.niPress)
+                    .disabled(working)
                 }
             }
             if people.isEmpty, channels.isEmpty { Text("Nobody and no channel called that.").ni(.body).foregroundStyle(NI.quiet).padding(.top, 24) }
