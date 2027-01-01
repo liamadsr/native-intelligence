@@ -29,7 +29,7 @@
     /* What the chat takes from the page: nothing while it is hidden. */
     --wide-chat-room: var(--wide-right-w);
     --wide-line: hsl(var(--foreground) / 0.09);
-    /* The outer columns and the middle one: see-through over the sky or a photo, solid on the plain background (below). */
+    /* The outer columns and the middle one: see-through over a photo or Glass, solid on the plain background (below). */
     --wide-outer: hsl(var(--background) / 0.8);
     --wide-main: hsl(var(--background) / 0.66);
     /* After the left column while it is open (--page-panel-w is 0 while it isn't). */
@@ -784,16 +784,6 @@
   /* What scrolls up under the header fades out. */
   html[data-app-layout='wide'] #ni-chat-strip-slot [data-chat-thread-stage] {
     mask-image: linear-gradient(to bottom, transparent var(--chat-top-inset, 0px), black calc(var(--chat-top-inset, 0px) + 28px));
-  }
-
-  /* On the plain background the chat's own lines (the date, a message's time) are written on the column, not on the sky. */
-  html[data-app-layout='wide'][data-app-bg='none'] #ni-chat-strip-slot {
-    --sky-ink: var(--foreground);
-  }
-
-  /* The greeting's halo is for reading it over the sky. */
-  html[data-app-layout='wide'][data-app-bg='none'] [data-sky-conditions] {
-    text-shadow: none;
   }
 
   /* On one flat surface the glass has nothing behind it: the composer and the messages take a tint of their own. */

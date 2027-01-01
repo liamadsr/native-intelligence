@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Loader2, RotateCcw } from 'lucide-react'
 import { HOME_ADOPTED_KEY_PREFIX } from '@/app/account/(dashboard)/use-home-conversation-adoption'
-import { SkyPreviewSection } from './sky-preview-section'
 
 export function DevSettingsView() {
   const [resetting, setResetting] = useState(false)
@@ -52,9 +51,6 @@ export function DevSettingsView() {
 
   return (
     <div className="space-y-6">
-      {/* What the sky looks like in any weather, at any time, anywhere */}
-      <SkyPreviewSection />
-
       {/* Onboarding reset */}
       <div className="rounded-lg border p-6">
         <h3 className="text-sm font-semibold">Reset Onboarding</h3>

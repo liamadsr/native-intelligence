@@ -10,7 +10,6 @@ import { useEffect, useRef, useState } from 'react'
 import { AppToaster } from '@/components/toast/app-toaster'
 import { EmailThreadDetail, type ThreadKeyActions } from '@/components/email/email-thread-detail'
 import type { UnsubscribeOffer } from '@/lib/email/unsubscribe-offer'
-import { MarketingSky } from '@/components/sky/marketing-sky'
 
 const ME = 'jordan@northwind.example'
 
@@ -198,7 +197,6 @@ export default function MailThreadPreview() {
   if (!ready) return null
   return (
     <>
-      <MarketingSky />
       <AppToaster topBar={false} />
       <main className="relative flex h-dvh gap-3 p-4">
         <section className="hidden w-[340px] shrink-0 flex-col overflow-hidden rounded-3xl bg-background/80 shadow-sm backdrop-blur-xl md:flex">

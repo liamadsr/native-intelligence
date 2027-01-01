@@ -46,7 +46,8 @@ export async function readHandedContext(
   return null
 }
 
-/** What every message says, wherever the person is: never by itself a reason to tell an open session. */
+/** What every message says, wherever the person is: never by itself a reason to tell an open session.
+ * `surroundings`: the weather a message carried until 2026-12-30, still on the saved ones this compares with. */
 const AMBIENT: ReadonlySet<string> = new Set(['timeZone', 'surroundings', 'isDesktopClient', 'assistantName'])
 
 const said = (c: unknown): string => {

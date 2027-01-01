@@ -27,7 +27,6 @@ import {
   reconcileCustomBackground,
   CUSTOM_BACKGROUND_ID,
   DEFAULT_BACKGROUND_ID,
-  SKY_BACKGROUND_ID,
   isGlassBackground,
   type BackgroundDefinition,
 } from '@/lib/app-background'
@@ -37,7 +36,6 @@ import {
   DEFAULT_GLASS_OPACITY,
   GLASS_WINDOW_UNSUPPORTED_ATTR,
 } from '@/lib/window-backdrop'
-import { SKY_WEATHER_CREDIT, SKY_WEATHER_CREDIT_URL } from '@/lib/sky/weather'
 import {
   processBackgroundFile,
   setCustomBackground,
@@ -46,7 +44,6 @@ import {
   type BackgroundMode,
 } from '@/lib/custom-background'
 import { AssistantSection } from './assistant-section'
-import { WeatherLocationSection } from './weather-location-section'
 import { mediaMatches, subscribeMedia } from '@/lib/media-query'
 import { applyAppLayout, type AppLayout } from '@/lib/app-layout'
 import { useAppLayout } from '@/components/use-app-layout'
@@ -165,7 +162,7 @@ function BackgroundSwatch({
   // shows the user's uploaded preview (or a placeholder); "None" is flat.
   const src = isCustom
     ? customPreview ?? null
-    : images && images !== 'sky' && images !== 'window'
+    : images && images !== 'window'
       ? (isDark ? images.dark : images.light)
       : null
 
@@ -185,12 +182,6 @@ function BackgroundSwatch({
       >
         {src ? (
           <img src={src} alt="" className="h-full w-full object-cover" draggable={false} />
-        ) : images === 'sky' ? (
-          // The live sky: a still of a soft day-to-golden sky.
-          <div
-            className="h-full w-full"
-            style={{ background: isDark ? 'linear-gradient(to bottom, #16223f, #3b3550 70%, #6b4a46)' : 'linear-gradient(to bottom, #6f9fdc, #b9d3ef 60%, #f1d2a6)' }}
-          />
         ) : images === 'window' ? (
           // Glass: a checkerboard (the "see-through" convention) with a
           // frosted pane over it.
@@ -684,22 +675,12 @@ export function PreferencesView() {
               )}
             </div>
 
-            {/* The sky's weather comes from MET Norway, whose licence (CC BY 4.0) asks for credit. */}
-            {mounted && activeBackgroundId === SKY_BACKGROUND_ID && (
-              <p className="mt-2 px-1 text-[11px] text-muted-foreground/80">
-                Follows the time of day and the weather where you are.{' '}
-                <a href={SKY_WEATHER_CREDIT_URL} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">
-                  {SKY_WEATHER_CREDIT}
-                </a>
-              </p>
-            )}
-
             {/* Glass: how solid the window is, from frosted glass to near solid. */}
             {mounted && isGlassBackground(activeBackgroundId) && (
               <div className="mt-3 rounded-lg bg-muted/40 px-4 py-3">
                 {windowBackdropUnsupported ? (
                   <p className="text-[12px] text-muted-foreground">
-                    Update the Native Intelligence desktop app to see through the window. Until then it shows the Sky.
+                    Update the Native Intelligence desktop app to see through the window. Until then the background is plain.
                   </p>
                 ) : (
                   <>
@@ -751,9 +732,6 @@ export function PreferencesView() {
           </div>
         </div>
       </div>
-
-      {/* Weather location — on the account: where the sky's weather is for. */}
-      <WeatherLocationSection />
 
       {/* Sounds — every platform; the setting lives on this device. */}
       <div>

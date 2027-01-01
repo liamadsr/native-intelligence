@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * A reply's controls that sit straight on the sky (Copy / Read aloud / thumbs,
- * "Stopped") carry `data-on-sky` in the main chat, so their ink follows the
- * sky's tone (tailwind.css, lib/sky/sky-tone.ts); outside it (a bot's card,
- * any host that doesn't say so) they keep the theme's own.
+ * A reply's controls that sit straight on the app's background (Copy / Read
+ * aloud / thumbs, "Stopped") carry `data-on-backdrop` in the main chat, so they
+ * take the chat's ink (tailwind.css); outside it (a bot's card, any host that
+ * doesn't say so) they keep the theme's own.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -19,11 +19,11 @@ vi.mock('../../../workspace-switcher', () => ({ useWorkspaceEdition: () => 'full
 vi.mock('@/lib/clipboard', () => ({ copyTextToClipboard: vi.fn() }))
 
 import { ChatMessage } from '../chat-message'
-import { OnSkyContext } from '@/components/sky/on-sky'
+import { OnBackdropContext } from '@/lib/chat/on-backdrop'
 
 const reply = { id: 'm1', role: 'assistant', parts: [{ type: 'text', text: 'Done.' }], metadata: { eve_written: true, stopped: true } } as unknown as UIMessage
 
-describe('ChatMessage — controls on the sky', () => {
+describe('ChatMessage — controls on the background', () => {
   let container: HTMLDivElement
   let root: Root
   beforeEach(() => {
@@ -35,23 +35,23 @@ describe('ChatMessage — controls on the sky', () => {
     act(() => root.unmount())
     container.remove()
   })
-  const render = (onSky: boolean | null) => {
+  const render = (onBackdrop: boolean | null) => {
     const msg = h(ChatMessage, { message: reply, userAvatarUrl: null, userInitials: 'LA' })
-    act(() => root.render(onSky === null ? msg : h(OnSkyContext.Provider, { value: onSky }, msg)))
+    act(() => root.render(onBackdrop === null ? msg : h(OnBackdropContext.Provider, { value: onBackdrop }, msg)))
   }
   const actions = () => container.querySelector<HTMLElement>('[data-message-actions]')!
 
   it('marks the action row (and the Stopped label) in the main chat', () => {
     render(true)
-    expect(actions().hasAttribute('data-on-sky')).toBe(true)
-    expect(container.querySelector<HTMLElement>('[data-chat-reply-stopped]')!.hasAttribute('data-on-sky')).toBe(true)
+    expect(actions().hasAttribute('data-on-backdrop')).toBe(true)
+    expect(container.querySelector<HTMLElement>('[data-chat-reply-stopped]')!.hasAttribute('data-on-backdrop')).toBe(true)
   })
 
   it('leaves them unmarked anywhere else, and in a host that says no', () => {
     render(null)
-    expect(actions().hasAttribute('data-on-sky')).toBe(false)
+    expect(actions().hasAttribute('data-on-backdrop')).toBe(false)
     render(false)
-    expect(actions().hasAttribute('data-on-sky')).toBe(false)
-    expect(container.querySelector('[data-on-sky]')).toBeNull()
+    expect(actions().hasAttribute('data-on-backdrop')).toBe(false)
+    expect(container.querySelector('[data-on-backdrop]')).toBeNull()
   })
 })

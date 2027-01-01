@@ -27,15 +27,14 @@ describe('the app layout', () => {
     expect(window.localStorage.getItem(APP_LAYOUT_STORAGE_KEY)).toBe('wide')
   })
 
-  it('keeps a background per layout: the sky floating, plain full width until picked', () => {
-    expect(getStoredBackgroundId()).toBe('sky')
+  it('keeps a background per layout, both plain until picked', () => {
+    expect(getStoredBackgroundId()).toBe('none')
     applyAppLayout('wide')
     expect(getStoredBackgroundId()).toBe('none')
-    applyBackground('sky')
-    expect(getStoredBackgroundId()).toBe('sky')
-    applyBackground('none')
+    applyBackground('custom')
+    expect(getStoredBackgroundId()).toBe('custom')
     applyAppLayout('floating')
-    expect(getStoredBackgroundId()).toBe('sky')
+    expect(getStoredBackgroundId()).toBe('none')
   })
 
   it('full width keeps the background picked before it was the default, until it has one of its own', () => {

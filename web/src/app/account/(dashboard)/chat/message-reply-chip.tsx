@@ -313,6 +313,7 @@ export function ReplyCapsule({
         <div
           ref={capsuleRef}
           inert
+          data-reply-capsule=""
           className={cn(
             'rounded-[22px] border border-border/60 bg-background/50 px-4 py-2.5 text-[15px] leading-6 text-foreground/80 shadow-sm shadow-black/[0.03] transition-colors group-hover/capsule:bg-background/70 motion-reduce:transition-none dark:border-white/10',
             body ? 'prose w-fit max-w-none break-words whitespace-normal' : 'w-fit max-w-full truncate',

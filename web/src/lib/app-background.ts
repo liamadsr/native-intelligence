@@ -2,8 +2,8 @@
  * App background preference for Native Intelligence.
  *
  * The dashboard shell can paint a photo behind the header + chat strip (see
- * `dashboard-shell.tsx`). The default is no photo: plain in the wide layout,
- * the live sky in the floating one (backgroundSlot). The user can upload their own image(s) — persisted in localStorage
+ * `dashboard-shell.tsx`). The default is no photo: a plain
+ * surface, in both layouts. The user can upload their own image(s) — persisted in localStorage
  * and reflected onto `<html data-app-bg="...">` so plain CSS in the shell can
  * react to it without threading React state through the tree.
  *
@@ -28,11 +28,10 @@ export interface BackgroundDefinition {
    * - `{ light, dark }` — fixed asset paths in /public (built-in photos).
    * - `null` — no photo (flat surface).
    * - `'custom'` — user-uploaded images, read from CSS vars (see custom-background.ts).
-   * - `'sky'` — the live sky (components/sky): time of day and weather where you are.
    * - `'window'` — no image: the desktop window itself turns see-through
    *   (Glass, window-backdrop.ts), so the page floats over the desktop.
    */
-  images: { light: string; dark: string } | null | 'custom' | 'sky' | 'window'
+  images: { light: string; dark: string } | null | 'custom' | 'window'
   /** Only offered (and only honoured) inside the Mac app: the Windows app
    *  can't make its window see-through. */
   desktopOnly?: boolean
@@ -40,9 +39,6 @@ export interface BackgroundDefinition {
 
 /** The id of the user-uploaded background option. */
 export const CUSTOM_BACKGROUND_ID = 'custom'
-
-/** The id of the live sky (components/sky/sky-canvas.tsx). */
-export const SKY_BACKGROUND_ID = 'sky'
 
 /** See-through window: macOS frosted glass behind the page, its strength on
  * the Opacity slider (window-backdrop.ts). Desktop only. */
@@ -54,12 +50,6 @@ export function isGlassBackground(id: string | null | undefined): boolean {
 }
 
 export const backgrounds: BackgroundDefinition[] = [
-  {
-    id: SKY_BACKGROUND_ID,
-    name: 'Sky',
-    description: 'The sky where you are: time of day and live weather',
-    images: 'sky',
-  },
   {
     id: GLASS_BACKGROUND_ID,
     name: 'Glass',
@@ -94,26 +84,24 @@ function isUsableBackground(id: string): boolean {
 
 export const BACKGROUND_STORAGE_KEY = 'ni-app-background'
 
-/** The floating layout's, when nothing is stored yet. A stale stored id from a removed
- * option (e.g. the old built-in 'photo') fails `getBackgroundById` and falls
+/** Plain, in both layouts, when nothing is stored yet. A stale stored id from a removed
+ * option (the live 'sky', the old built-in 'photo') fails `getBackgroundById` and falls
  * back here too. */
-export const DEFAULT_BACKGROUND_ID = SKY_BACKGROUND_ID
+export const DEFAULT_BACKGROUND_ID = 'none'
 
 /**
  * The wide layout (lib/app-layout.ts), the app's default, keeps a background
  * of its own: picking one there never changes the floating layout's. Until one
  * is picked it has the floating layout's pick, which people made before the
- * wide layout was the default; with neither it is plain. The Sky, the floating
- * layout's default, was never stored, so only a pick made since then counts.
+ * wide layout was the default; with neither it is plain.
  */
 export const WIDE_BACKGROUND_STORAGE_KEY = 'ni-app-background-wide'
-export const WIDE_DEFAULT_BACKGROUND_ID = 'none'
 
-/** Where the layout on screen keeps its background, where it looks for one, and what it has when nothing is stored. */
-function backgroundSlot(): { key: string; read: string[]; fallback: string } {
+/** Where the layout on screen keeps its background, and where it looks for one. */
+function backgroundSlot(): { key: string; read: string[] } {
   return getAppLayout() === 'wide'
-    ? { key: WIDE_BACKGROUND_STORAGE_KEY, read: [WIDE_BACKGROUND_STORAGE_KEY, BACKGROUND_STORAGE_KEY], fallback: WIDE_DEFAULT_BACKGROUND_ID }
-    : { key: BACKGROUND_STORAGE_KEY, read: [BACKGROUND_STORAGE_KEY], fallback: DEFAULT_BACKGROUND_ID }
+    ? { key: WIDE_BACKGROUND_STORAGE_KEY, read: [WIDE_BACKGROUND_STORAGE_KEY, BACKGROUND_STORAGE_KEY] }
+    : { key: BACKGROUND_STORAGE_KEY, read: [BACKGROUND_STORAGE_KEY] }
 }
 
 export function getBackgroundById(id: string): BackgroundDefinition | undefined {
@@ -122,9 +110,9 @@ export function getBackgroundById(id: string): BackgroundDefinition | undefined 
 
 export function getStoredBackgroundId(): string {
   if (typeof window === 'undefined') return DEFAULT_BACKGROUND_ID
-  const { read, fallback } = backgroundSlot()
+  const { read } = backgroundSlot()
   const stored = read.map((key) => localStorage.getItem(key)).find(Boolean)
-  return stored && isUsableBackground(stored) ? stored : fallback
+  return stored && isUsableBackground(stored) ? stored : DEFAULT_BACKGROUND_ID
 }
 
 /** The stored background on screen, storing nothing: after the layout changed. */
@@ -140,8 +128,8 @@ export function showStoredBackground(): string {
  * The shell's CSS keys off the attribute, so this is all that's needed.
  */
 export function applyBackground(id: string) {
-  const { key, fallback } = backgroundSlot()
-  const bg = isUsableBackground(id) ? id : fallback
+  const { key } = backgroundSlot()
+  const bg = isUsableBackground(id) ? id : DEFAULT_BACKGROUND_ID
   document.documentElement.setAttribute('data-app-bg', bg)
   localStorage.setItem(key, bg)
 }
