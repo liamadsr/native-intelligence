@@ -126,9 +126,9 @@ describe('migration 454, part C: the router', () => {
   it("sms_message.kind is 428's list plus away: every kind the app writes", () => {
     const listed = smsKinds(BODY)
     expect(listed).toEqual([...smsKinds(read('428_guest_texts.sql')), 'away'])
-    // 457 adds the sign-up kinds (src/lib/sms/__tests__/migration-457.test.ts).
+    // 457 adds the sign-up kinds (src/lib/sms/__tests__/migration-457.test.ts), 764 'setup'.
     const inbound: Record<Exclude<SmsInboundKind, 'signup_code_miss'>, true> = { text: true, stop: true, start: true, help: true, unknown: true, limited: true, approval: true, code_miss: true, guest_text: true, guest_invite: true, guest_join: true }
-    const outbound: Record<Exclude<SmsOutboundKind, 'signup_code' | 'connected'>, true> = {
+    const outbound: Record<Exclude<SmsOutboundKind, 'signup_code' | 'connected' | 'setup'>, true> = {
       verification: true, welcome: true, reply: true, notice: true, unknown_reply: true, auto_reply: true, needs_you: true, approval_result: true, away: true,
       guest_reply: true, guest_welcome: true, guest_notice: true,
     }
@@ -143,7 +143,7 @@ describe('migration 454, part C: the router', () => {
 
   it('was the newest word on every check it widens until 560', () => {
     const newest = (re: RegExp) => [...migrationsInOrder()].filter((m) => m.num < 560).reverse().find((m) => re.test(m.sql))!.file
-    // sms_message_kind_check's newest word is 457's (src/lib/sms/__tests__/migration-457.test.ts); 560 widens these three again.
+    // sms_message_kind_check's newest word is 764's (src/lib/sms/__tests__/migration-764.pglite.test.ts); 560 widens these three again.
     for (const check of ['reach_notice_ref_type_check', 'reach_notice_channel_check', 'notification_type_check']) {
       expect(newest(new RegExp(`add constraint ${check}`, 'i')), check).toBe('454_presence_and_reach_route.sql')
     }

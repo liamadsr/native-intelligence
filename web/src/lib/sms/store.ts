@@ -27,7 +27,7 @@ export type SmsInboundKind =
   | 'guest_text'
   | 'guest_invite'
   | 'guest_join'
-  // A wrong sign-up code (457): from before sign-ups got a link (750). Kept for the rows that have it.
+  // A wrong sign-up code (457): from before sign-ups got a link (764). Kept for the rows that have it.
   | 'signup_code_miss'
 /** Kinds of outbound ledger rows. */
 export type SmsOutboundKind =
@@ -48,6 +48,8 @@ export type SmsOutboundKind =
   // Signing up by text (457): the sign-up's question and link, and the "Google is connected" text after a texted link.
   | 'signup_code'
   | 'connected'
+  // The scripted setup after signing up with a phone (764, ./setup/).
+  | 'setup'
 
 /** Texts one number may send in RATE_WINDOW_MS before the rest are ignored. */
 export const SMS_INBOUND_RATE_LIMIT = 20

@@ -633,6 +633,8 @@ describe('utility kinds keep their pre-port model surface', () => {
     // Leads: one mail read, one caller's reply (migration 743).
     lead_intake: 'drafting',
     lead_reply: 'drafting',
+    setup_first_look: 'drafting',
+    setup_reword: 'drafting',
     // Mail's lanes: a few emails sorted (migration 751).
     mail_sort: 'drafting',
     mail_steps: 'drafting',

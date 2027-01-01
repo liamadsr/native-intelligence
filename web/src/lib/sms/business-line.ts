@@ -23,6 +23,7 @@
  *     number may have changed hands). Best effort.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { isLentEmail } from '@/lib/auth/phone-session'
 import { activeBusinessNumber } from '@/lib/customers/numbers'
 import { sendEmail } from '@/lib/email'
 import { escapeHtml } from '@/lib/email/plain-text-to-html'
@@ -39,7 +40,7 @@ export async function isBusinessWorkspace(supabase: SupabaseClient, workspaceId:
 
 /** Whether `email` can be written to: a real address, never a placeholder. Pure. */
 export function isDeliverableEmail(email: string | null | undefined): email is string {
-  return typeof email === 'string' && /^[^@\s]+@[^@\s]+$/.test(email.trim()) && !email.trim().endsWith('@unknown')
+  return typeof email === 'string' && /^[^@\s]+@[^@\s]+$/.test(email.trim()) && !email.trim().endsWith('@unknown') && !isLentEmail(email.trim())
 }
 
 /**

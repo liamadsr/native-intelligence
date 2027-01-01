@@ -11,6 +11,7 @@ import {
   emailHoldExpiry,
 } from '@/lib/inngest/email-functions'
 import { websiteFormEntry } from '@/lib/inngest/website-form-functions'
+import { textSetupJob, textSetupRemind } from '@/lib/inngest/text-setup-functions'
 import { leadMailArrived, leadArrived, leadWriteReply } from '@/lib/inngest/lead-functions'
 import { attachmentIndex } from '@/lib/inngest/attachment-embedding'
 import { teamChatFileIndex } from '@/lib/inngest/team-chat-file-index'
@@ -133,6 +134,8 @@ export const { GET, POST, PUT } = serve({
     emailWriteFollowUp,
     emailHoldExpiry,
     websiteFormEntry,
+    textSetupJob,
+    textSetupRemind,
     leadMailArrived,
     leadArrived, leadWriteReply,
     attachmentIndex,

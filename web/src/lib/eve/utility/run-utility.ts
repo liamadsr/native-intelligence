@@ -47,6 +47,7 @@
  * rules, but the text is forwarded delta by delta as eve emits it.
  */
 import { refuseOurModels } from '@/lib/billing/free-account.server'
+import { textSetupPays } from '@/lib/sms/setup/ai-allowance'
 import { after } from 'next/server'
 import { eveDispatchOrigin } from '@/lib/eve/dispatch-origin'
 import { Client, isCurrentTurnBoundaryEvent } from 'eve/client'
@@ -572,7 +573,10 @@ async function runUtilityTaskOnce<T>(
       timer = setTimeout(() => controller.abort(), Math.max(0, deadline - Date.now()))
     }
     // Never one of our models for a free account, however the call got here.
-    if (utilityEngineForModel(model) === 'ours') await Promise.race([refuseOurModels(userId, `utility ${kind}`, workspaceId), aborted])
+    // One exception: the free look of somebody who signed up with a phone, whose price is taken off their allowance first.
+    if (utilityEngineForModel(model) === 'ours' && !(await Promise.race([textSetupPays(kind, userId), aborted]))) {
+      await Promise.race([refuseOurModels(userId, `utility ${kind}`, workspaceId), aborted])
+    }
     createAt = performance.now()
     assertLive()
     client = utilityClient({ kind, workspaceId, userId, model, params: args.params ?? {}, secret, until: deadline })

@@ -8,6 +8,11 @@ import { redirect } from 'next/navigation'
 import WorkspacePage from './workspace-page'
 import { HOME_DESCRIPTION, HOME_TITLE } from './home-meta'
 import { PlansProvider } from '@/hooks/use-plans'
+import { isGoogleSignInEnabled } from '@/lib/auth/google-sign-in'
+import { openSignupOn } from '@/lib/billing/free-account.server'
+import { getServiceClient } from '@/lib/supabase/service'
+import { homeSignupOpen } from '@/lib/sms/phone-web-code'
+import { twilioPhoneNumber } from '@/lib/twilio/config'
 import { getPlans } from '@/lib/billing/plans.server'
 import { HomeRoadmapSlot } from '@/components/roadmap/home-roadmap'
 import {
@@ -39,6 +44,11 @@ export default async function Home() {
     redirect('/account')
   }
 
+  // Off until the carriers have approved its words (text_signup_limits.home_open, migration 764).
+  const [plans, phoneOpen, signupOpen] = await Promise.all([getPlans(), homeSignupOpen(getServiceClient()), openSignupOn()])
+  const number = phoneOpen && signupOpen ? twilioPhoneNumber() : null
+  const phoneSignup = number ? { number, google: isGoogleSignInEnabled() } : null
+
   return (
     <>
       <StructuredData
@@ -48,8 +58,8 @@ export default async function Home() {
           the server and through its five-minute cache, never from the
           browser. It streams in behind its own Suspense boundary, so the
           page never waits on it. */}
-      <PlansProvider plans={await getPlans()}>
-        <WorkspacePage roadmap={<HomeRoadmapSlot />} />
+      <PlansProvider plans={plans}>
+        <WorkspacePage roadmap={<HomeRoadmapSlot />} phoneSignup={phoneSignup} />
       </PlansProvider>
     </>
   )

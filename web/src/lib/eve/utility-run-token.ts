@@ -91,6 +91,8 @@ export const UTILITY_KINDS = [
   'meeting_condense',
   'lead_intake',
   'lead_reply',
+  'setup_first_look',
+  'setup_reword',
   'mail_sort',
   'mail_steps',
   'mail_summary',

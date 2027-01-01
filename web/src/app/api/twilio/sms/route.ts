@@ -3,6 +3,7 @@ import { getServiceClient } from '@/lib/supabase/service'
 import { handleInboundSms, supabaseInboundDeps } from '@/lib/sms/inbound'
 import { deliverTextToHomeThread } from '@/lib/sms/deliver'
 import { mediaFromParams } from '@/lib/sms/media'
+import { handleSetupText } from '@/lib/sms/setup/conversation'
 import { handleSignupText, supabaseSignupDeps } from '@/lib/sms/signup'
 import { appOrigin, twilioAuthToken } from '@/lib/twilio/config'
 import { TWILIO_SIGNATURE_HEADER, twilioRequestUrl, validateTwilioSignature } from '@/lib/twilio/signature'
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
         deliverText: async (args) => {
           await deliverTextToHomeThread(supabase, args)
         },
+        setupText: (args) => handleSetupText(supabase, { ...args, origin }),
         signupText: (input, tools) =>
           handleSignupText(input, supabaseSignupDeps(supabase, { autoReply: tools.autoReply, origin, now: Date.now() })),
       }),

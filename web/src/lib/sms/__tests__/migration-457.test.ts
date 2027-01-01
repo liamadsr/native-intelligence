@@ -61,9 +61,10 @@ describe('migration 457', () => {
     expect(BODY).not.toMatch(/\btoken text\b/)
   })
 
-  it("one_time_link.purpose is exactly the app's purposes", () => {
+  // 764 adds the other purposes and the setup texts' kind (./migration-764.pglite.test.ts).
+  it("one_time_link.purpose is the connect link's", () => {
     const listed = [...(/add constraint one_time_link_purpose_check check \(purpose in \(([^)]*)\)\)/.exec(BODY)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
-    expect(listed).toEqual([...ONE_TIME_LINK_PURPOSES])
+    expect(listed).toEqual(ONE_TIME_LINK_PURPOSES.filter((p) => p === 'oauth_connect'))
   })
 
   it("sms_message.kind is 454's list plus the sign-up kinds: every kind the app writes", () => {
@@ -73,15 +74,15 @@ describe('migration 457', () => {
       text: true, stop: true, start: true, help: true, unknown: true, limited: true, approval: true, code_miss: true,
       guest_text: true, guest_invite: true, guest_join: true, signup_code_miss: true,
     }
-    const outbound: Record<SmsOutboundKind, true> = {
+    const outbound: Record<Exclude<SmsOutboundKind, 'setup'>, true> = {
       verification: true, welcome: true, reply: true, notice: true, unknown_reply: true, auto_reply: true, needs_you: true, approval_result: true, away: true,
       guest_reply: true, guest_welcome: true, guest_notice: true, signup_code: true, connected: true,
     }
     expect([...listed].sort()).toEqual([...Object.keys(inbound), ...Object.keys(outbound)].sort())
   })
 
-  it('is the newest word on the sms_message kind check', () => {
-    const newest = [...migrationsInOrder()].reverse().find((m) => /add constraint sms_message_kind_check/i.test(m.sql))!.file
+  it('was the newest word on the sms_message kind check until 764', () => {
+    const newest = [...migrationsInOrder()].filter((m) => m.num < 764).reverse().find((m) => /add constraint sms_message_kind_check/i.test(m.sql))!.file
     expect(newest).toBe('457_signup_by_text.sql')
   })
 

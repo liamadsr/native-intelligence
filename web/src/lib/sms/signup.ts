@@ -6,7 +6,7 @@
  *
  *   1. only a US/Canada number can sign up (a +1 long code under 10DLC, and
  *      the allow-list against SMS pumping); anything else gets silence;
- *   2. the first text gets a question back: what is the business called;
+ *   2. the first text gets a question back: their name, and the business's;
  *   3. the answer is read for the name ({@link businessNameIn}: plain rules,
  *      no model, since nobody has an account yet) and gets a link. A text
  *      that holds no name is asked once more;
@@ -21,8 +21,8 @@
  *
  * Caps: SIGNUP_TEXTS_PER_WINDOW in SIGNUP_WINDOW_MS and SIGNUP_TEXTS_PER_DAY a
  * day for one number; across all numbers SIGNUP_TEXTS_PER_HOUR an hour (their
- * own cap, so sign-ups never starve HELP and START), SIGNUP_ACCOUNTS_PER_DAY
- * new accounts a day (checked again at the tap), and only while the global
+ * own cap, so sign-ups never starve HELP and START), the day's accounts and
+ * money (text_signup_limits, migration 764; claimed at the tap), and only while the global
  * auto-reply cap holds. Past any of them: silence.
  *
  * Never says whether a number has an account: a number reaches this only when
@@ -31,7 +31,7 @@
  * treated the same, and a number an older account once held is freed for the
  * new one only after the tap proved who holds it (./signup-account.ts).
  *
- * One row per pending sign-up (phone_signup_code, migrations 457 and 750):
+ * One row per pending sign-up (phone_signup_code, migrations 457 and 764):
  * only the link token's hash is stored. Pure over {@link SignupDeps} and
  * {@link FinishSignupDeps}.
  */
@@ -40,7 +40,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { isNanpNumber } from '@/lib/twilio/phone'
 import { SMS_TEXT_SIGNUP_CONSENT_VERSION, SIGNUP_QUESTION_AGAIN_TEXT, SIGNUP_QUESTION_TEXT, signupLinkText } from './consent'
 import { countOutboundKindsSince, unlinkedNumberOptedOut } from './store'
-import { createPhoneAccount, welcomeNewAccount, type PhoneAccount } from './signup-account'
+import { nameAndBusinessIn } from './setup/read'
+import { makeTextAccount, welcomeTextAccount } from './setup/account'
 
 /** How long the question waits for its answer, and how long a link works. */
 export const SIGNUP_TTL_MS = 24 * 60 * 60_000
@@ -52,8 +53,6 @@ export const SIGNUP_WINDOW_MS = 10 * 60_000
 export const SIGNUP_TEXTS_PER_DAY = 5
 /** Sign-up texts sent to anyone in an hour (against SMS pumping and mass sign-ups): two each, so 60 people. */
 export const SIGNUP_TEXTS_PER_HOUR = 120
-/** New accounts by text in a day, across all numbers. */
-export const SIGNUP_ACCOUNTS_PER_DAY = 200
 /** The longest business name kept, and the most of their own words. */
 export const BUSINESS_NAME_MAX = 60
 export const SIGNUP_SAID_MAX = 600
@@ -71,6 +70,7 @@ export interface SignupResult {
 /** A number's pending sign-up: asked (no name yet), or holding a link. */
 export interface PendingSignup {
   id: string
+  ownerName: string | null
   businessName: string | null
   said: string | null
   createdAt: string
@@ -84,11 +84,11 @@ export interface SignupDeps {
   countTextsSince(phone: string, sinceMs: number): Promise<number>
   /** Sign-up texts sent to anyone since `sinceMs`. */
   countAllTextsSince(sinceMs: number): Promise<number>
-  /** Accounts made by text since `sinceMs` (a Settings → Phone link is not one). */
-  countSignupsSince(sinceMs: number): Promise<number>
+  /** Whether the day still has a place for a new account. */
+  placesLeft(): Promise<boolean>
   pending(phone: string): Promise<PendingSignup | null>
   /** Store the number's pending sign-up in place of the one just read (`replaces`). False when a parallel text got there first. */
-  store(row: { phone: string; tokenHash: string; businessName: string | null; said: string | null; expiresAt: string; replaces: string | null }, nowMs: number): Promise<boolean>
+  store(row: { phone: string; tokenHash: string; ownerName: string | null; businessName: string | null; said: string | null; expiresAt: string; replaces: string | null }, nowMs: number): Promise<boolean>
   /** Add their words to a pending sign-up. */
   addWords(id: string, said: string): Promise<void>
   token?: () => string
@@ -187,19 +187,23 @@ export async function handleSignupText(input: { phone: string; text: string }, d
 
   const [recent, today] = await Promise.all([deps.countTextsSince(phone, now - SIGNUP_WINDOW_MS), deps.countTextsSince(phone, now - DAY_MS)])
   if (recent >= SIGNUP_TEXTS_PER_WINDOW || today >= SIGNUP_TEXTS_PER_DAY) return { outcome: 'signup_limited', reply: null }
-  const [hour, accounts] = await Promise.all([deps.countAllTextsSince(now - HOUR_MS), deps.countSignupsSince(now - DAY_MS)])
-  if (hour >= SIGNUP_TEXTS_PER_HOUR || accounts >= SIGNUP_ACCOUNTS_PER_DAY) {
+  const [hour, places] = await Promise.all([deps.countAllTextsSince(now - HOUR_MS), deps.placesLeft()])
+  if (hour >= SIGNUP_TEXTS_PER_HOUR || !places) {
     console.warn('[sms-signup] ALERT sign-up cap reached: nothing sent')
     return { outcome: 'signup_limited', reply: null }
   }
 
-  const name = pending ? (corrected ?? pending.businessName ?? businessNameIn(input.text, pending.said !== null)) : null
+  // Both in one answer ("Alex, Fernhill Flowers"); one name alone is the business's, which the page needs.
+  const both = pending && !pending.businessName ? nameAndBusinessIn(input.text) : null
+  const owner = pending?.ownerName ?? (both?.business ? both.name : null)
+  const named = both?.name && both.business && both.business.length <= BUSINESS_NAME_MAX ? both.business : null
+  const name = pending ? (corrected ?? pending.businessName ?? named ?? businessNameIn(input.text, pending.said !== null)) : null
   const token = (deps.token ?? newToken)()
   const reply = await deps.autoReply('signup_code', name ? signupLinkText(`${deps.origin.replace(/\/$/, '')}/start/${token}`) : pending ? SIGNUP_QUESTION_AGAIN_TEXT : SIGNUP_QUESTION_TEXT)
   if (!reply) return { outcome: 'signup_limited', reply: null }
   const kept = !pending ? null : words([pending.said, said].filter(Boolean).join(' ')) || null
   // The question's row holds a token nobody was sent. Two texts at once: the first one's link stands, and this one is read again after it.
-  if (!(await deps.store({ phone, tokenHash: signupTokenHash(token), businessName: name, said: kept, expiresAt: new Date(now + SIGNUP_TTL_MS).toISOString(), replaces: found?.id ?? null }, now))) {
+  if (!(await deps.store({ phone, tokenHash: signupTokenHash(token), ownerName: owner, businessName: name, said: kept, expiresAt: new Date(now + SIGNUP_TTL_MS).toISOString(), replaces: found?.id ?? null }, now))) {
     if (!again) return handleSignupText(input, deps, true)
     return { outcome: 'signup_limited', reply: null }
   }
@@ -222,18 +226,18 @@ export function supabaseSignupDeps(supabase: SupabaseClient, args: { autoReply: 
       return count ?? 0
     },
     countAllTextsSince: (sinceMs) => countOutboundKindsSince(supabase, ['signup_code'], sinceMs),
-    countSignupsSince: (sinceMs) => countSignups(supabase, sinceMs),
+    placesLeft: () => placesLeft(supabase, args.now),
     pending: async (phone) => {
       const { data, error } = await supabase
         .from('phone_signup_code')
-        .select('id, business_name, said, created_at, expires_at')
+        .select('id, owner_name, business_name, said, created_at, expires_at')
         .eq('phone_e164', phone)
         .is('consumed_at', null)
         .order('created_at', { ascending: false })
         .limit(1)
-        .maybeSingle<{ id: string; business_name: string | null; said: string | null; created_at: string; expires_at: string }>()
+        .maybeSingle<{ id: string; owner_name: string | null; business_name: string | null; said: string | null; created_at: string; expires_at: string }>()
       if (error) throw new Error(`phone_signup_code read failed: ${error.message}`)
-      return data ? { id: data.id, businessName: data.business_name, said: data.said, createdAt: data.created_at, expiresAt: data.expires_at } : null
+      return data ? { id: data.id, ownerName: data.owner_name, businessName: data.business_name, said: data.said, createdAt: data.created_at, expiresAt: data.expires_at } : null
     },
     store: async (row, nowMs) => {
       // Only the newest works. Only the row that was read is void, never one a parallel text stored since.
@@ -244,7 +248,7 @@ export function supabaseSignupDeps(supabase: SupabaseClient, args: { autoReply: 
       }
       const { error } = await supabase
         .from('phone_signup_code')
-        .insert({ phone_e164: row.phone, code_hash: row.tokenHash, business_name: row.businessName, said: row.said, expires_at: row.expiresAt })
+        .insert({ phone_e164: row.phone, code_hash: row.tokenHash, owner_name: row.ownerName, business_name: row.businessName, said: row.said, expires_at: row.expiresAt })
       // One pending per number (457's partial unique index): a parallel text stored one first.
       if (error?.code === '23505') return false
       if (error) throw new Error(`phone_signup_code insert failed: ${error.message}`)
@@ -257,18 +261,17 @@ export function supabaseSignupDeps(supabase: SupabaseClient, args: { autoReply: 
   }
 }
 
-/** Sign-ups by a texted code, before the link (750): the day it changes, both count. */
-const CODE_SIGNUP_CONSENT_VERSION = '2026-11-02'
-
-async function countSignups(supabase: SupabaseClient, sinceMs: number): Promise<number> {
-  // A text sign-up's number carries the sign-up words' consent version (./signup-account.ts).
-  const { count, error } = await supabase
-    .from('user_phone')
-    .select('id', { count: 'exact', head: true })
-    .in('consent_version', [SMS_TEXT_SIGNUP_CONSENT_VERSION, CODE_SIGNUP_CONSENT_VERSION])
-    .gte('created_at', new Date(sinceMs).toISOString())
-  if (error) throw new Error(`user_phone count failed: ${error.message}`)
-  return count ?? 0
+/**
+ * Whether today (UTC, as the database counts) still has a place and money for
+ * one more account. Only a look: claim_text_signup decides. Throws on a failed read.
+ */
+export async function placesLeft(supabase: SupabaseClient, nowMs: number): Promise<boolean> {
+  const [limits, day] = await Promise.all([
+    supabase.from('text_signup_limits').select('accounts_per_day, day_cap_usd').maybeSingle<{ accounts_per_day: number; day_cap_usd: number | string }>(),
+    supabase.from('text_signup_day').select('accounts, spent_usd').eq('day', new Date(nowMs).toISOString().slice(0, 10)).maybeSingle<{ accounts: number; spent_usd: number | string }>(),
+  ])
+  if (limits.error || day.error) throw new Error(`text_signup limits read failed: ${(limits.error ?? day.error)!.message}`)
+  return !!limits.data && (day.data?.accounts ?? 0) < limits.data.accounts_per_day && Number(day.data?.spent_usd ?? 0) < Number(limits.data.day_cap_usd)
 }
 
 // ── The page and its button ─────────────────────────────────────────────────
@@ -282,6 +285,7 @@ const WORKING_MS = 2 * 60_000
 interface LinkRow {
   id: string
   phone_e164: string
+  owner_name: string | null
   business_name: string | null
   said: string | null
   expires_at: string
@@ -290,7 +294,7 @@ interface LinkRow {
   signed_up_at: string | null
 }
 
-const LINK_COLUMNS = 'id, phone_e164, business_name, said, expires_at, consumed_at, claimed_at, signed_up_at'
+const LINK_COLUMNS = 'id, phone_e164, owner_name, business_name, said, expires_at, consumed_at, claimed_at, signed_up_at'
 
 /** What the page shows, using nothing up. Throws on a failed read. */
 export async function viewSignupLink(supabase: SupabaseClient, token: string, nowMs: number = Date.now()): Promise<SignupLinkView> {
@@ -308,8 +312,8 @@ export type FinishSignupResult = 'signed_up' | 'not_usable' | 'failed'
 /** Seams for the tests. */
 export interface FinishSignupDeps {
   now?: () => number
-  createAccount?: typeof createPhoneAccount
-  welcome?: (supabase: SupabaseClient, account: PhoneAccount, args: { origin: string; nowMs: number }) => Promise<unknown>
+  makeAccount?: typeof makeTextAccount
+  welcome?: typeof welcomeTextAccount
 }
 
 /**
@@ -348,17 +352,24 @@ export async function finishSignup(supabase: SupabaseClient, token: string, args
       await supabase.from('phone_signup_code').update({ claimed_at: null, said: null }).eq('id', id)
       return 'not_usable'
     }
-    if ((await countSignups(supabase, nowMs - DAY_MS)) >= SIGNUP_ACCOUNTS_PER_DAY) throw new Error('ALERT sign-up cap reached')
 
-    const created = await (deps.createAccount ?? createPhoneAccount)(supabase, { phone: row.phone_e164, nowMs, businessName: row.business_name, said: row.said })
-    if (!created.ok) throw new Error(created.error)
+    const created = await (deps.makeAccount ?? makeTextAccount)(supabase, {
+      phone: row.phone_e164,
+      source: 'text',
+      consentVersion: SMS_TEXT_SIGNUP_CONSENT_VERSION,
+      ownerName: row.owner_name,
+      businessName: row.business_name,
+      said: row.said,
+      nowMs,
+    })
+    if (!created.ok) throw new Error(`no account: ${created.reason}`)
     // The account is made: nothing after this gives the link back.
     const madeId = id
     id = null
     // Their words now live with the account.
     const { error: doneError } = await supabase.from('phone_signup_code').update({ signed_up_at: at, said: null }).eq('id', madeId)
     if (doneError) console.warn('[sms-signup] sign-up not marked done:', doneError.message)
-    await (deps.welcome ?? welcomeNewAccount)(supabase, created.account, { origin: args.origin, nowMs })
+    await (deps.welcome ?? welcomeTextAccount)(supabase, created.account, { origin: args.origin })
     console.info(`[sms-signup] signed up user=${created.account.userId}`)
     return 'signed_up'
   } catch (err) {

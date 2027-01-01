@@ -15,7 +15,7 @@
  * its token is scrubbed from these events too (to the walk's depth,
  * MAX_DEPTH; its page sends no pageview at all).
  *
- * A text sign-up's link (/start/<token>, migration 750) makes an account for
+ * A text sign-up's link (/start/<token>, migration 764) makes an account for
  * the number it was texted to, so its token is blanked too, in the page's path
  * and its button's (/api/start/<token>).
  */

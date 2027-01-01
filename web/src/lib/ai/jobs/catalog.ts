@@ -885,6 +885,9 @@ export const UTILITY_KIND_JOB: Record<UtilityKind, JobKey> = {
   // Leads: reading a new mail or a call's alert, and the reply written for a caller.
   lead_intake: 'drafts',
   lead_reply: 'drafts',
+  // Signing up by text: the free first look at a mailbox, and its reply changed.
+  setup_first_look: 'drafts',
+  setup_reword: 'drafts',
   // Mail's lanes: what each new email wants, and which lane it fits.
   mail_sort: 'drafts',
   // What a reply promises, for the steps under it.

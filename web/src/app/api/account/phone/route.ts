@@ -3,6 +3,7 @@ import { apiError, badRequest, rateLimited, serverError } from '@/lib/api-errors
 import { NEEDS_SEAT_CODE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
 import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { getServiceClient } from '@/lib/supabase/service'
+import { mayMoveNumber } from '@/lib/sms/number-moved'
 import { startPhoneVerification } from '@/lib/sms/phone-verification'
 import { twilioConfig, twilioPhoneNumber } from '@/lib/twilio/config'
 import { agentNumbersAvailable } from '@/lib/sms/agent-number'
@@ -69,7 +70,8 @@ export async function POST(req: Request) {
   if (auth instanceof Response) return auth
   const { user, workspaceId } = auth
   // Texts cost money no trial cap sees (migration 740).
-  if (await lacksPaidSeat(user.id)) return apiError(NEEDS_SEAT_MESSAGE, { status: 403, code: NEEDS_SEAT_CODE })
+  // Somebody who signed up with their phone may replace it: it is how they sign in.
+  if ((await lacksPaidSeat(user.id)) && !(await mayMoveNumber(getServiceClient(), user.id))) return apiError(NEEDS_SEAT_MESSAGE, { status: 403, code: NEEDS_SEAT_CODE })
 
   let body: { phone?: unknown; consent?: unknown; consentVersion?: unknown }
   try {

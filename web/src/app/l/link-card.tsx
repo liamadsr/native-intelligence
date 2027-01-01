@@ -1,51 +1,83 @@
-import type { ReactNode } from 'react'
-import { Mark } from '@/components/logo'
+'use client'
+
+import { useState, type ReactNode } from 'react'
+import { ORB_BUTTON, OrbScreen } from '@/components/orb-screen'
+import type { OrbState } from '@/components/agent-orb/agent-orb'
+import { GoogleMark } from '@/components/google-mark'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { LinkPurposeView } from '@/lib/links/purposes'
 
-/** What /l/done says for each way a link's flow ends (the agent says the rest by text). */
-export const LINK_DONE_COPY: Record<string, { title: string; description: string }> = {
-  connected: { title: "You're connected", description: "You can close this page. I've texted you what's next." },
-  partial: { title: 'Partly connected', description: "Part of it connected. I've texted you what happened." },
-  failed: { title: "That didn't connect", description: 'Nothing was connected. Text Native Intelligence for a new link and try again.' },
-  invalid: { title: 'This link no longer works', description: 'It was already used or it expired. Text Native Intelligence for a new one.' },
+/** The page a single-use link's pages share (src/app/l/[token], src/app/l/done). `messages`: our number, for the way back. */
+export function LinkCard({ orb = 'resting', title, description, messages, children }: { orb?: OrbState; title: string; description: ReactNode; messages?: string | null; children?: ReactNode }) {
+  return (
+    <OrbScreen orb={orb} title={title}>
+      <p className="mt-3 max-w-sm text-lg text-muted-foreground">{description}</p>
+      {children}
+      {messages && (
+        <Button asChild className={`${ORB_BUTTON} mt-8 max-w-sm sm:hidden`}>
+          <a href={`sms:${messages}`}>Back to my messages</a>
+        </Button>
+      )}
+    </OrbScreen>
+  )
 }
 
-/** The card a single-use link's pages share (src/app/l/[token], src/app/l/done). */
-export function LinkCard({ title, description, children }: { title: string; description: ReactNode; children?: ReactNode }) {
+/** A link that ran out: a fresh one to the same phone, in one press. */
+export function LinkExpired({ action }: { action: string | null }) {
   return (
-    <div className="flex min-h-dvh items-center justify-center p-6 text-foreground lg:p-8">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <div className="flex items-start">
-            <Mark className="h-9 fill-foreground" />
-          </div>
-          <CardTitle className="mt-4">{title}</CardTitle>
-          <CardDescription>{description}</CardDescription>
-        </CardHeader>
-        {children && <CardContent className="space-y-4">{children}</CardContent>}
-      </Card>
-    </div>
+    <LinkCard title="This link ran out" description="They work once, for 15 minutes, so an old one is no use to anybody else.">
+      {action ? (
+        <form method="post" action={action} className="mt-8 w-full max-w-sm">
+          <input type="hidden" name="again" value="1" />
+          <Button type="submit" className={ORB_BUTTON}>
+            Text me a new one
+          </Button>
+        </form>
+      ) : (
+        <p className="mt-3 text-muted-foreground">Text me and I’ll send a new one.</p>
+      )}
+    </LinkCard>
   )
 }
 
 /**
- * An unused link's page: what it does, the (masked) number it was sent to,
+ * An unused link's page: what it does, the end of the number it was sent to,
  * and the button, a plain form POST to /api/links/<token> (no script needed).
+ * `file`: the form takes a customer list.
  */
-export function LinkConfirm({ view, maskedPhone, action }: { view: LinkPurposeView; maskedPhone: string; action: string }) {
+export function LinkConfirm({ view, lastFour, action, file = false, problem = null }: { view: LinkPurposeView; lastFour: string | null; action: string; file?: boolean; problem?: string | null }) {
+  const [busy, setBusy] = useState(false)
   return (
-    <LinkCard title={view.title} description={view.body}>
-      <p className="text-sm text-muted-foreground" data-link-phone>
-        For the Native Intelligence account texting <strong className="whitespace-nowrap text-foreground">{maskedPhone}</strong>. Only continue if Native Intelligence sent this link to your phone.
-      </p>
-      <form method="post" action={action}>
-        <Button type="submit" className="w-full" data-link-continue>
+    <OrbScreen orb={busy ? 'working' : 'needs'} title={view.title}>
+      <div className="mt-4 max-w-sm space-y-1 text-lg text-muted-foreground">
+        <p>{view.body}</p>
+        {view.facts?.map((fact) => (
+          <p key={fact}>{fact}</p>
+        ))}
+      </div>
+      <form method="post" action={action} encType={file ? 'multipart/form-data' : undefined} onSubmit={() => setBusy(true)} className="mt-8 w-full max-w-sm">
+        {file && (
+          <label className="mb-4 block text-left text-sm text-muted-foreground">
+            CSV, Excel or contacts file
+            <input type="file" name="file" required accept=".csv,.tsv,.txt,.xlsx,.vcf,.vcard" className="mt-2 block w-full rounded-2xl border bg-background p-3 text-sm text-foreground file:mr-3 file:rounded-full file:border-0 file:bg-muted file:px-4 file:py-2 file:text-foreground" />
+          </label>
+        )}
+        {problem && (
+          <p role="alert" className="mb-4 text-sm text-destructive">
+            {problem}
+          </p>
+        )}
+        <Button type="submit" disabled={busy} className={ORB_BUTTON} data-link-continue>
+          {view.google && <GoogleMark className="h-5 w-5" />}
           {view.button}
         </Button>
       </form>
-      <p className="text-center text-xs text-muted-foreground">This link works once, and only for a few minutes.</p>
-    </LinkCard>
+      {lastFour && (
+        <p className="mt-6 max-w-sm text-sm text-muted-foreground" data-link-phone>
+          For the account texting <span className="whitespace-nowrap">(•••) •••-{lastFour}</span>. If we didn’t text this link to you, close it.
+        </p>
+      )}
+      <p className="mt-2 text-sm text-muted-foreground">Works once, for 15 minutes.</p>
+    </OrbScreen>
   )
 }

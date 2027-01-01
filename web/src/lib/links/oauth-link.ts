@@ -50,6 +50,7 @@ import { maskPhone } from '@/lib/twilio/phone'
 import { sendEmail } from '@/lib/email'
 import { closedToFreeAccount } from '@/lib/billing/free-account.server'
 import { escapeHtml } from '@/lib/email/plain-text-to-html'
+import { setupConnected } from '@/lib/sms/setup/connected'
 import { createOneTimeLink, type CreateLinkResult, type OneTimeLink } from './one-time'
 
 /** The providers a texted link connects, and what each may connect, in order. */
@@ -255,6 +256,8 @@ export interface ConfirmTextConnectDeps {
   send?: (to: string, body: string, deps?: { from?: string }) => Promise<SendSmsResult>
   /** A GitHub connect's website choices (default src/lib/website/repos.ts websiteRepoChoices). */
   websiteRepos?: (userId: string, workspaceId: string) => Promise<string[] | null>
+  /** The scripted setup's own answer to a connect (src/lib/sms/setup/connected.ts). */
+  setup?: typeof setupConnected
   email?: (args: { to: string; provider: TextConnectProvider; maskedPhone: string | null }) => Promise<boolean>
 }
 
@@ -266,7 +269,8 @@ export interface ConfirmTextConnectDeps {
  * makes the thread write idempotent (the leg's nonce). Texts only their
  * verified number that hasn't said STOP. The provider's address is never made
  * the account's sign-in email: a forwarded link would tie a stranger's
- * address to this account. Never throws.
+ * address to this account. (One exception, in the scripted setup of an account
+ * that has no email: src/lib/sms/setup/connected.ts adoptSignInEmail.) Never throws.
  */
 export async function confirmTextConnect(
   supabase: SupabaseClient,
@@ -274,6 +278,14 @@ export async function confirmTextConnect(
   deps: ConfirmTextConnectDeps = {},
 ): Promise<{ texted: boolean }> {
   try {
+    // Somebody in the scripted setup (src/lib/sms/setup/): it says what happens next, in its own words.
+    if (await (deps.setup ?? setupConnected)(supabase, args)) {
+      if (args.first && !args.failed && args.email && isTextConnectProvider(args.provider)) {
+        const phone = await linkedPhoneForUser(supabase, args.userId)
+        await (deps.email ?? sendConnectedNotice)({ to: args.email, provider: args.provider, maskedPhone: phone ? maskPhone(phone.phone) : null }).catch(() => false)
+      }
+      return { texted: false }
+    }
     const inSetup = args.first && (await inTextSetup(supabase, args.userId, args.workspaceId))
     // GitHub by text is a business's website (roadmap track E): ask which repo it is, as a numbered list.
     const websiteRepos =

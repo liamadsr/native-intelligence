@@ -1,6 +1,7 @@
 import { requireUser } from '@/lib/api-auth'
 import { apiError, badRequest, rateLimited, serverError } from '@/lib/api-errors'
 import { getServiceClient } from '@/lib/supabase/service'
+import { tellNumberMoved } from '@/lib/sms/number-moved'
 import { verifyPhoneCode } from '@/lib/sms/phone-verification'
 import { maskPhone } from '@/lib/twilio/phone'
 
@@ -24,6 +25,7 @@ export async function POST(req: Request) {
   }
 
   const result = await verifyPhoneCode(getServiceClient(), { userId: user.id, code: body.code })
+  if (result.ok && result.replaced) await tellNumberMoved(getServiceClient(), { userId: user.id, from: result.replaced })
   if (result.ok) return Response.json({ phone: result.phone, masked: maskPhone(result.phone), welcomed: result.welcomed })
   switch (result.reason) {
     case 'invalid_code':

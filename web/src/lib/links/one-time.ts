@@ -27,8 +27,8 @@ export const ONE_TIME_LINK_TTL_MS = 15 * 60_000
 /** The longest a caller may ask a link to live. */
 export const ONE_TIME_LINK_MAX_TTL_MS = 24 * 60 * 60_000
 
-/** What a link may do (migration 457's check). */
-export const ONE_TIME_LINK_PURPOSES = ['oauth_connect'] as const
+/** What a link may do (the check of migrations 457 and 764). */
+export const ONE_TIME_LINK_PURPOSES = ['oauth_connect', 'customer_list', 'sign_in'] as const
 export type OneTimeLinkPurpose = (typeof ONE_TIME_LINK_PURPOSES)[number]
 
 /** The token's bytes: 18 → 24 base64url characters. */

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { memoryDb } from '@/test/memory-db'
 import { SIGNUP_QUESTION_AGAIN_TEXT, SIGNUP_QUESTION_TEXT, SMS_TEXT_SIGNUP_CONSENT_VERSION, signupLinkText } from '../consent'
 import {
-  SIGNUP_ACCOUNTS_PER_DAY,
   SIGNUP_MORE_WORDS_MS,
   SIGNUP_TEXTS_PER_DAY,
   SIGNUP_TEXTS_PER_HOUR,
@@ -30,7 +29,7 @@ const T0 = Date.parse('2026-12-29T23:12:00Z')
 const iso = (ms: number) => new Date(ms).toISOString()
 
 function harness(over: { capReached?: boolean } = {}) {
-  const tables = { phone_signup_code: [] as Record<string, unknown>[], user_phone: [] as Record<string, unknown>[], sms_message: [] as Record<string, unknown>[] }
+  const tables = { phone_signup_code: [] as Record<string, unknown>[], user_phone: [] as Record<string, unknown>[], sms_message: [] as Record<string, unknown>[], text_signup_limits: [{ id: true, accounts_per_day: 50, day_cap_usd: 30, home_open: false }] as Record<string, unknown>[], text_signup_day: [] as Record<string, unknown>[], text_signup: [] as Record<string, unknown>[] }
   // 457's partial unique index: one pending row per number.
   const db = memoryDb(tables, { unique: { phone_signup_code: (a: Record<string, unknown>, b: Record<string, unknown>) => a.phone_e164 === b.phone_e164 && !a.consumed_at && !b.consumed_at } } as never)
   let now = T0
@@ -64,10 +63,10 @@ async function linked(h = harness()) {
 }
 
 function finishing(h: ReturnType<typeof harness>, over: Partial<FinishSignupDeps> = {}) {
-  const createAccount = vi.fn(async (_db: unknown, args: { phone: string }) => ({ ok: true as const, account: { userId: 'user-new', workspaceId: 'ws-new', phone: args.phone } }))
-  const welcome = vi.fn(async () => 'welcome')
-  const deps = { now: h.now, createAccount, welcome, ...over } as FinishSignupDeps
-  return { deps, createAccount, welcome }
+  const makeAccount = vi.fn(async (_db: unknown, args: { phone: string }) => ({ ok: true as const, account: { userId: 'user-new', workspaceId: 'ws-new', phone: args.phone } }))
+  const welcome = vi.fn(async () => true)
+  const deps = { now: h.now, makeAccount, welcome, ...over } as FinishSignupDeps
+  return { deps, makeAccount, welcome }
 }
 
 beforeEach(() => {
@@ -179,7 +178,7 @@ describe('the texts', () => {
     expect((await hour.text('hi')).outcome).toBe('signup_limited')
 
     const day = harness()
-    day.tables.user_phone.push(...Array.from({ length: SIGNUP_ACCOUNTS_PER_DAY }, () => ({ consent_version: SMS_TEXT_SIGNUP_CONSENT_VERSION, created_at: iso(T0) })))
+    day.tables.text_signup_day.push({ day: iso(T0).slice(0, 10), accounts: 50, spent_usd: 0 })
     expect((await day.text('hi')).outcome).toBe('signup_limited')
 
     const global = harness({ capReached: true })
@@ -197,22 +196,22 @@ describe('the link', () => {
     const h = await linked()
     const f = finishing(h)
     for (let i = 0; i < 3; i++) expect(await viewSignupLink(h.db, h.token, h.now())).toEqual({ state: 'ready', businessName: 'Fernhill Flowers' })
-    expect(f.createAccount).not.toHaveBeenCalled()
+    expect(f.makeAccount).not.toHaveBeenCalled()
     expect(await finishSignup(h.db, h.token, { origin: ORIGIN }, f.deps)).toBe('signed_up')
-    expect(f.createAccount).toHaveBeenCalledWith(h.db, { phone: PHONE, nowMs: h.now(), businessName: 'Fernhill Flowers', said: "Fernhill Flowers. I've got two shops." })
+    expect(f.makeAccount).toHaveBeenCalledWith(h.db, { phone: PHONE, source: 'text', consentVersion: SMS_TEXT_SIGNUP_CONSENT_VERSION, nowMs: h.now(), ownerName: null, businessName: 'Fernhill Flowers', said: "Fernhill Flowers. I've got two shops." })
     expect(f.welcome).toHaveBeenCalledTimes(1)
     expect(await viewSignupLink(h.db, h.token, h.now())).toEqual({ state: 'done', businessName: 'Fernhill Flowers' })
     // Their words now live with the account alone.
     expect(h.tables.phone_signup_code.at(-1)!.said).toBeNull()
     expect(await finishSignup(h.db, h.token, { origin: ORIGIN }, f.deps)).toBe('not_usable')
-    expect(f.createAccount).toHaveBeenCalledTimes(1)
+    expect(f.makeAccount).toHaveBeenCalledTimes(1)
   })
 
   it('two taps at once make one account; the second one’s page waits', async () => {
     const h = await linked()
     let made!: () => void
     const gate = new Promise<void>((r) => (made = r))
-    const f = finishing(h, { createAccount: (async (_: unknown, a: { phone: string }) => (await gate, { ok: true, account: { userId: 'u', workspaceId: 'w', phone: a.phone } })) as never })
+    const f = finishing(h, { makeAccount: (async (_: unknown, a: { phone: string }) => (await gate, { ok: true, account: { userId: 'u', workspaceId: 'w', phone: a.phone } })) as never })
     const first = finishSignup(h.db, h.token, { origin: ORIGIN }, f.deps)
     expect(await finishSignup(h.db, h.token, { origin: ORIGIN }, f.deps)).toBe('not_usable')
     expect(await viewSignupLink(h.db, h.token, h.now())).toEqual({ state: 'working', businessName: 'Fernhill Flowers' })
@@ -222,7 +221,7 @@ describe('the link', () => {
 
   it('a failure gives the link back; a welcome that fails after the account is made does not', async () => {
     const h = await linked()
-    const bad = finishing(h, { createAccount: (async () => ({ ok: false, error: 'down' })) as never })
+    const bad = finishing(h, { makeAccount: (async () => ({ ok: false, reason: 'failed' })) as never })
     expect(await finishSignup(h.db, h.token, { origin: ORIGIN }, bad.deps)).toBe('failed')
     expect((await viewSignupLink(h.db, h.token, h.now())).state).toBe('ready')
     const late = finishing(h, { welcome: async () => Promise.reject(new Error('no text')) })
@@ -239,7 +238,7 @@ describe('the link', () => {
     for (const h of [taken, stopped]) {
       const f = finishing(h)
       expect(await finishSignup(h.db, h.token, { origin: ORIGIN }, f.deps)).toBe('not_usable')
-      expect(f.createAccount).not.toHaveBeenCalled()
+      expect(f.makeAccount).not.toHaveBeenCalled()
       expect(await viewSignupLink(h.db, h.token, h.now())).toEqual({ state: 'gone' })
     }
   })
@@ -252,6 +251,6 @@ describe('the link', () => {
       expect(await viewSignupLink(h.db, token, h.now())).toEqual({ state: 'gone' })
       expect(await finishSignup(h.db, token, { origin: ORIGIN }, f.deps)).toBe('not_usable')
     }
-    expect(f.createAccount).not.toHaveBeenCalled()
+    expect(f.makeAccount).not.toHaveBeenCalled()
   })
 })

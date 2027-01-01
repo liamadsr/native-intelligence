@@ -180,7 +180,8 @@ async function countCodes(supabase: SupabaseClient, match: { user_id?: string; p
 }
 
 export type VerifyPhoneResult =
-  | { ok: true; phone: string; welcomed: boolean; line: PhoneLine }
+  /** `replaced`: the number this account had before, when it was another. */
+  | { ok: true; phone: string; welcomed: boolean; line: PhoneLine; replaced?: string }
   | { ok: false; reason: 'invalid_code' | 'no_pending' | 'expired' | 'too_many_attempts' | 'not_configured' | 'lookup_failed' }
 
 interface PendingRow {
@@ -312,5 +313,6 @@ export async function verifyPhoneCode(
       await recordOutbound(supabase, { phone: pending.phone_e164, kind: 'welcome', sid: sent.sid, userId: args.userId })
     }
   }
-  return { ok: true, phone: pending.phone_e164, welcomed, line }
+  const replaced = before?.verified_at && before.phone_e164 !== pending.phone_e164 ? before.phone_e164 : null
+  return { ok: true, phone: pending.phone_e164, welcomed, line, ...(replaced ? { replaced } : {}) }
 }

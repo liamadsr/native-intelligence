@@ -49,9 +49,9 @@ export function verificationText(code: string): string {
 }
 
 /**
- * Signing up by text (src/lib/sms/signup.ts, migration 750; the master design
- * file, page "Launch video: by text"): someone texts the Native Intelligence
- * number from a number nobody linked, is asked what their business is called,
+ * Signing up by text (src/lib/sms/signup.ts, migration 764; the master design
+ * file, page "Signing up by text"): someone texts the Native Intelligence
+ * number from a number nobody linked, is asked their name and the business's,
  * and gets a link. The button on its page (src/app/start/[token]) is the
  * opt-in, with {@link SIGNUP_CONSENT_TEXT} right under it, and its version is
  * stored on user_phone like the Settings checkbox's. The words cover what
@@ -67,7 +67,7 @@ export const SIGNUP_CONSENT_TEXT =
 
 /** The answer to a stranger's first text (exact copy for carrier review). */
 export const SIGNUP_QUESTION_TEXT =
-  "Hi, I'm here to help run your business. What's it called?\n\nThis is Dial8's AI assistant. Msg & data rates may apply. Reply STOP to opt out, HELP for help."
+  "Hi, I'm here to help run your business. What's your name, and what's your business called?\n\nThis is Dial8's AI assistant. Msg & data rates may apply. Reply STOP to opt out, HELP for help."
 
 /** Asked once more when their answer held no name. */
 export const SIGNUP_QUESTION_AGAIN_TEXT = "I didn't catch the name. What's your business called?"

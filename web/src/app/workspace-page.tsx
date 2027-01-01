@@ -55,6 +55,7 @@ import { AppScreen } from '@/components/demo/app-screen'
 import { HeroDay } from '@/components/landing/hero-day'
 import { AgentTextThread } from '@/components/landing/agent-text-thread'
 import { StackCalculator, type CalculatorWords } from '@/components/site/stack-calculator'
+import { HomePhoneSignup } from '@/components/phone-entry/home-phone-signup'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { DEFAULT_ORB_LOOK } from '@/lib/agent-orb/orb-look'
 import { GROUP, IN, MEMBER } from '@/components/landing/motion'
@@ -338,7 +339,10 @@ const HERO_FACTS = [
 // THE HERO IS THE AGENT AND THE WORDS: its orb, the headline, two sentences,
 // the two buttons and what it costs. The app's own screens come further down,
 // each beside the thing it does.
-function Hero() {
+/** Our number, and whether Google's button can start from here. */
+type PhoneSignup = { number: string; google: boolean }
+
+function Hero({ phoneSignup }: { phoneSignup: PhoneSignup | null }) {
   const price = usePrice()
   return (
     <section id="hero" className="relative flex flex-col">
@@ -367,7 +371,8 @@ function Hero() {
           them. You don’t need to know anything about AI. If you can make a phone call, you can use it.
         </motion.p>
 
-        <motion.div
+        {phoneSignup && <HomePhoneSignup {...phoneSignup} price={price} />}
+        {!phoneSignup && <motion.div
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.16, ease: IN }}
@@ -375,16 +380,16 @@ function Hero() {
         >
           <PrimaryCta location="home_hero" />
           <DayCta />
-        </motion.div>
+        </motion.div>}
 
-        <motion.p
+        {!phoneSignup && <motion.p
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.5, delay: 0.24 }}
           className="mt-6 text-[15px] text-foreground text-pretty"
         >
           {priceLine(price)}
-        </motion.p>
+        </motion.p>}
 
         <motion.ul
           initial={{ opacity: 0 }}
@@ -750,12 +755,13 @@ function CTASection() {
 }
 
 /**
+ * `phoneSignup` is there while signing up by text is open from here, else null.
  * `roadmap` is the "What we're building" section, rendered on the server by
  * page.tsx (it reads GitHub) and passed in as a ready node. It sits after the
  * FAQ, just before the closing CTA, and renders nothing when there is nothing
  * to show.
  */
-export default function WorkspacePage({ roadmap }: { roadmap?: React.ReactNode }) {
+export default function WorkspacePage({ roadmap, phoneSignup = null }: { roadmap?: React.ReactNode; phoneSignup?: PhoneSignup | null }) {
   const router = useRouter()
 
   // The desktop app never shows this page: the script in <head> has left it
@@ -771,7 +777,7 @@ export default function WorkspacePage({ roadmap }: { roadmap?: React.ReactNode }
   return (
     <div data-home-page="" className="contents">
       <SiteShell outline={OUTLINE}>
-        <Hero />
+        <Hero phoneSignup={phoneSignup} />
         <main>
           <AlwaysOnSection />
           <DaySection />
