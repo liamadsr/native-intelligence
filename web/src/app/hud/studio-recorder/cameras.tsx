@@ -7,6 +7,8 @@
  * the recorder itself (`studio-recorder://previews`), so no camera is ever opened twice during a take.
  */
 import { openNamedCamera } from '@/components/studio/record/browser'
+import { lostBox } from '@/components/studio/record/inputs'
+import type { BringBack, Dropped } from '@/components/studio/record/types'
 import type { ControlCamera, ControlCount } from '@/components/studio/record/count-control'
 import { readyLine } from '@/components/studio/record/inputs'
 import { useEffect, useRef, useState } from 'react'
@@ -77,8 +79,34 @@ export function CountFace({ count, press }: { count: ControlCount; press: (kind:
   )
 }
 
+/** What each box under the pill takes of the window. */
+export const LOST_HEIGHT = 120
+
+/** A camera or the microphone that went away while the rest records. Looking for it takes a moment: the button says so. */
+export function LostBox({ lost, ask }: { lost: Dropped; ask: (role: Dropped['role'], action: BringBack) => Promise<boolean> }) {
+  const [state, setState] = useState<'idle' | 'looking' | 'missing'>('idle')
+  const box = lostBox(lost)
+  const press = async (action: BringBack) => {
+    setState('looking')
+    const live = await ask(lost.role, action).catch(() => false)
+    setState(live ? 'idle' : 'missing')
+  }
+  const button = 'h-7 rounded-full px-3 text-xs font-medium disabled:opacity-40'
+  return (
+    <section role="alert" className={`${card} shrink-0 p-3`}>
+      <p className="text-sm font-semibold">{box.title}</p>
+      <p className="text-xs text-neutral-600 dark:text-neutral-300">{box.text}</p>
+      <div className="mt-2 flex items-center gap-1.5">
+        {lost.role === 'microphone' ? <button type="button" disabled={state === 'looking'} onClick={() => void press('own-microphone')} className={`${button} bg-neutral-900 text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200`}>Use the Mac’s mic</button> : null}
+        <button type="button" disabled={state === 'looking'} onClick={() => void press('retry')} className={`${button} bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15`}>Try again</button>
+        <span role="status" className="text-xs text-neutral-600 dark:text-neutral-300">{state === 'looking' ? 'Looking…' : state === 'missing' ? 'Not there yet' : ''}</span>
+      </div>
+    </section>
+  )
+}
+
 /** The cameras recording now. `pictures`: each file's latest still, by role (`camera` is A, then `camera-1`, … in order). */
-export function CamerasRow({ cameras, pictures }: { cameras: ControlCamera[]; pictures: Record<string, string> }) {
+export function CamerasRow({ cameras, pictures, all = true }: { cameras: ControlCamera[]; pictures: Record<string, string>; /** False while one is away (its own box says so). */ all?: boolean }) {
   let extra = 0
   const roles = new Map(cameras.map((camera) => [camera.slot, camera.slot === 'A' ? 'camera' : `camera-${++extra}`]))
   return (
@@ -88,7 +116,7 @@ export function CamerasRow({ cameras, pictures }: { cameras: ControlCamera[]; pi
         // eslint-disable-next-line @next/next/no-img-element -- a still from the recorder, in memory
         return still ? <img src={`data:image/jpeg;base64,${still}`} alt={`Camera ${camera.slot}`} className="size-full object-cover" /> : null
       }} />
-      <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-300">{WORDS[cameras.length]} are recording. Choose between them later.</p>
+      <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-300">{all ? `${WORDS[cameras.length]} are recording. ` : ''}Choose between them later.</p>
     </section>
   )
 }

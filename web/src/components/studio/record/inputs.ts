@@ -97,6 +97,12 @@ export const droppedWords = (dropped: readonly Dropped[]): string => dropped
   .map((d) => d.role === 'microphone' ? `Your voice stopped at ${clockLabel(d.atMs)}.` : `${d.name || (isExtraCamera(d.role) ? cameraName(slotOfRole(d.role)) : 'Camera A')} dropped out at ${clockLabel(d.atMs)}.`)
   .join(' ')
 
+/** One that is away now, as its own box: what stopped, what goes on, and what can be done. */
+export function lostBox(d: Dropped): { title: string; text: string } {
+  if (d.role === 'microphone') return { title: `Your voice stopped at ${clockLabel(d.atMs)}`, text: `${d.name || 'Your microphone'} disconnected. Everything else is still recording, without your voice.` }
+  return { title: droppedWords([d]).replace(/\.$/, ''), text: 'Everything else is still recording. It joins again by itself when it’s back.' }
+}
+
 /** Where a device was gone and came back, said with the finished take (a stretch too short to notice is not). */
 export const gapWords = (files: readonly Pick<TakeFile, 'role' | 'slot' | 'device' | 'gaps'>[]): string => files
   .flatMap((f) => { const gaps = (f.gaps ?? []).filter(([from, to]) => to - from >= 1).map(([from, to]) => `from ${clockLabel(from * 1000)} to ${clockLabel(to * 1000)}`)
