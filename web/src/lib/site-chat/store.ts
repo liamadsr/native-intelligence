@@ -18,7 +18,7 @@ function fail(what: string, error: { message: string } | null): void {
 
 const SITE = 'id, workspace_id, key, origins, state, answers, ask_contact, offer_times, waits, hours, time_zone, look, tell, agent_daily_cap, keep_days, pages_read_at, other_chat, put_on_at, seen_at, gone_at, told_gone_at, created_by'
 const THREAD =
-  'id, workspace_id, site_id, visitor_hash, connection_hash, state, trial, page_url, page_title, visitor_name, visitor_email, visitor_phone, is_returning, contact_id, person_id, need, need_since, reminded_at, emailed_at, summary, last_text, last_at, visitor_seen_at, visitor_left_at, visitor_typing_at, person_typing_at, answering_at, mail_user_id, mail_thread_id, booking_id, finished_at, finished_why, created_at'
+  'id, workspace_id, site_id, visitor_hash, connection_hash, state, trial, page_url, page_title, visitor_name, visitor_email, visitor_phone, is_returning, contact_id, person_id, need, need_since, reminded_at, emailed_at, summary, last_text, last_at, visitor_seen_at, visitor_left_at, visitor_typing_at, person_typing_at, answering_at, mail_user_id, mail_thread_id, booking_id, finished_at, finished_why, person_seen_at, created_at'
 const MESSAGE = 'id, author, person_id, body, photos, extra, via, failed, created_at'
 
 const site = (r: Row): SiteChat => ({
@@ -78,6 +78,7 @@ const thread = (r: Row): Thread => ({
   bookingId: (r.booking_id as string) ?? null,
   finishedAt: (r.finished_at as string) ?? null,
   finishedWhy: (r.finished_why as Thread['finishedWhy']) ?? null,
+  personSeenAt: (r.person_seen_at as string) ?? null,
   createdAt: r.created_at as string,
 })
 const message = (r: Row): Message => ({
@@ -94,25 +95,51 @@ const message = (r: Row): Message => ({
 
 // ── The website ──────────────────────────────────────────────────────────────
 
+/** Who runs the workspace, when whoever set the chat up is gone. */
+async function runsWorkspace(db: Db, workspaceId: string): Promise<string | null> {
+  const { data, error } = await db.from('member').select('user_id, role').eq('workspace_id', workspaceId).in('role', ['owner', 'admin'])
+  fail('member read', error)
+  const found = (data ?? []) as Array<{ user_id: string; role: string }>
+  return (found.find((m) => m.role === 'owner') ?? found[0])?.user_id ?? null
+}
+/** Its bookings, mail and allowance are somebody's: whoever set it up, until their account is gone. */
+async function owned(db: Db, r: Row | null): Promise<SiteChat | null> {
+  if (!r || r.created_by) return r ? site(r) : null
+  const id = await runsWorkspace(db, r.workspace_id as string)
+  if (!id) return null
+  await updateSite(db, r.workspace_id as string, { created_by: id })
+  return site({ ...r, created_by: id })
+}
+/** Whoever set it up has left the workspace: it goes to who runs it, and nothing more is sent to them. */
+export async function withOwnerHere(db: Db, s: SiteChat): Promise<SiteChat> {
+  const { data, error } = await db.from('member').select('id').eq('workspace_id', s.workspaceId).eq('user_id', s.createdBy).limit(1)
+  fail('member read', error)
+  if (((data ?? []) as unknown[]).length) return s
+  const id = await runsWorkspace(db, s.workspaceId)
+  if (!id) return s
+  await updateSite(db, s.workspaceId, { created_by: id })
+  return { ...s, createdBy: id }
+}
+
 export async function siteByKey(db: Db, key: string): Promise<SiteChat | null> {
   const { data, error } = await db.from('site_chat').select(SITE).eq('key', key).maybeSingle()
   fail('site_chat read', error)
-  return data ? site(data as Row) : null
+  return owned(db, data as Row | null)
 }
 export async function siteOf(db: Db, workspaceId: string): Promise<SiteChat | null> {
   const { data, error } = await db.from('site_chat').select(SITE).eq('workspace_id', workspaceId).maybeSingle()
   fail('site_chat read', error)
-  return data ? site(data as Row) : null
+  return owned(db, data as Row | null)
 }
 export async function siteById(db: Db, id: string): Promise<SiteChat | null> {
   const { data, error } = await db.from('site_chat').select(SITE).eq('id', id).maybeSingle()
   fail('site_chat read', error)
-  return data ? site(data as Row) : null
+  return owned(db, data as Row | null)
 }
 export async function sitesWhere(db: Db, state: SiteChat['state']): Promise<SiteChat[]> {
   const { data, error } = await db.from('site_chat').select(SITE).eq('state', state).order('created_at').limit(1000)
   fail('site_chat read', error)
-  return ((data ?? []) as Row[]).map(site)
+  return (await Promise.all(((data ?? []) as Row[]).map((r) => owned(db, r)))).filter((s): s is SiteChat => !!s)
 }
 export async function insertSite(db: Db, row: Row): Promise<SiteChat> {
   const { data, error } = await db.from('site_chat').insert(row).select(SITE).single()
@@ -159,6 +186,11 @@ export async function getThread(db: Db, workspaceId: string, id: string): Promis
 }
 export async function insertThread(db: Db, row: Row): Promise<Thread> {
   const { data, error } = await db.from('site_chat_thread').insert(row).select(THREAD).single()
+  if (error?.code === '23505') {
+    // Their first two requests came at once: one conversation.
+    const have = await threadOfVisitor(db, row.site_id as string, row.visitor_hash as string, row.trial === true)
+    if (have) return have
+  }
   fail('site_chat_thread insert', error)
   return thread(data as Row)
 }
@@ -235,10 +267,15 @@ export async function messagesOf(db: Db, t: Pick<Thread, 'id' | 'workspaceId'>, 
 }
 export async function dropPhotos(db: Db, threads: ReadonlyArray<Pick<Thread, 'id' | 'workspaceId'>>): Promise<void> {
   for (const t of threads) {
-    const folder = `${t.workspaceId}/${t.id}`
-    const { data, error } = await db.storage.from(PHOTO_BUCKET).list(folder, { limit: 1000 })
-    fail('photo list', error)
-    if (data?.length) fail('photo delete', (await db.storage.from(PHOTO_BUCKET).remove(data.map((f) => `${folder}/${f.name}`))).error)
+    const { data: rows, error: read } = await db.from('site_chat_message').select('photos').eq('workspace_id', t.workspaceId).eq('thread_id', t.id)
+    fail('site_chat_message read', read)
+    // A workspace that was merged into this one named the folder.
+    const sent = ((rows ?? []) as Array<{ photos: Photo[] | null }>).flatMap((r) => (r.photos ?? []).map((p) => p.path.slice(0, p.path.lastIndexOf('/'))))
+    for (const folder of new Set([`${t.workspaceId}/${t.id}`, ...sent])) {
+      const { data, error } = await db.storage.from(PHOTO_BUCKET).list(folder, { limit: 1000 })
+      fail('photo list', error)
+      if (data?.length) fail('photo delete', (await db.storage.from(PHOTO_BUCKET).remove(data.map((f) => `${folder}/${f.name}`))).error)
+    }
   }
 }
 /** Its photos first: a conversation that is gone leaves nothing behind. */

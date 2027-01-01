@@ -298,9 +298,10 @@ export async function textBookingCustomer(
 }
 
 /** The same words to a customer who asked on the website's chat: there, and by email. A number typed on a website is never texted. */
-async function tellBookingCustomer(supabase: SupabaseClient, booking: CustomerBooking, body: string): Promise<boolean> {
+export async function tellBookingCustomer(supabase: SupabaseClient, booking: CustomerBooking, body: string): Promise<boolean> {
   if (booking.source !== 'web') return textBookingCustomer(supabase, booking, body)
   const { tellWebCustomer } = await import('@/lib/site-chat/booking')
+  // It reaches them by email and in the chat: "reply here" is true in both, "text us" isn't.
   const words = body.replace(/ Text us here and we'll find another time\.$/, ' Tell us another time that suits you.')
   return tellWebCustomer(supabase, booking, words).catch(() => false)
 }

@@ -29,7 +29,7 @@
  * A requested booking is the owner's card to answer (yes books it; no asks
  * the customer for another time), so neither tool touches one. Owners and
  * admins only. The customer's text is fixed wording from the business's
- * number (./booking.ts textBookingCustomer: never a number that said STOP);
+ * number (./booking.ts tellBookingCustomer: never a number that said STOP);
  * `tellCustomer: false` skips it, for a customer the owner already told.
  *
  * The customer's own move from their reminder (./reminder-replies.ts) shares
@@ -45,7 +45,7 @@
 import { bookingOffLeads, bookingOnLeads, jobBookingLead } from '@/lib/leads/bookings'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { deleteCalendarEvent, updateCalendarEvent } from '@/lib/integrations/calendar'
-import { textBookingCustomer } from './booking'
+import { tellBookingCustomer } from './booking'
 import { cleanText } from './intake'
 import { remindersCancelled, remindersFollowBooking } from './reminder-store'
 import { bookingSetup, isSlotFree, localDate, localStartInstant, slotLabel, type FindOpenSlotsDeps } from './slots'
@@ -163,8 +163,10 @@ async function confirmedBooking(supabase: SupabaseClient, workspaceId: string, b
 const who = (booking: Pick<CustomerBooking, 'customerName'>) => cleanText(booking.customerName, 40) ?? 'The customer'
 
 /** What the owner reads about the customer's text. Pure. */
-function toldLine(booking: Pick<CustomerBooking, 'customerName'>, tellCustomer: boolean, texted: boolean, what: string): string {
+function toldLine(booking: Pick<CustomerBooking, 'customerName' | 'source'>, tellCustomer: boolean, texted: boolean, what: string): string {
   if (!tellCustomer) return `${who(booking)} wasn't texted.`
+  // Asked for in the chat on the website (766): told there and by email.
+  if (booking.source === 'web') return texted ? `${who(booking)} got an email ${what}.` : `${who(booking)} couldn't be emailed: tell them yourself.`
   return texted ? `${who(booking)} got a text ${what}.` : `${who(booking)} couldn't be texted: tell them yourself.`
 }
 
@@ -248,7 +250,7 @@ export async function ownerMoveBooking(
   let texted = false
   if (args.tellCustomer) {
     const name = await businessName(supabase, booking.workspaceId)
-    texted = await (deps.textCustomer ?? ((b, text) => textBookingCustomer(supabase, b, text)))(current, bookingMovedText(name, current, label)).catch(() => false)
+    texted = await (deps.textCustomer ?? ((b, text) => tellBookingCustomer(supabase, b, text)))(current, bookingMovedText(name, current, label)).catch(() => false)
   }
   const calendar =
     moved.calendar === 'moved'
@@ -319,7 +321,7 @@ export async function ownerCancelBooking(
   let texted = false
   if (args.tellCustomer) {
     const name = await businessName(supabase, booking.workspaceId)
-    texted = await (deps.textCustomer ?? ((b, text) => textBookingCustomer(supabase, b, text)))(cancelled, bookingCancelledText(name, cancelled, label)).catch(() => false)
+    texted = await (deps.textCustomer ?? ((b, text) => tellBookingCustomer(supabase, b, text)))(cancelled, bookingCancelledText(name, cancelled, label)).catch(() => false)
   }
   const onCalendar =
     calendar === 'deleted' ? ' It\'s off your calendar too.' : calendar === 'stuck' ? " Your calendar wouldn't delete its event: remove it yourself." : ''

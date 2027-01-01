@@ -7,9 +7,10 @@ import { sendEmail } from '@/lib/email'
 import { emailHtml, emailText, type OwnerEmail } from '@/lib/email/owner-email'
 import { appUrl } from '@/lib/app-url'
 import { fetchPublic } from '@/lib/website/fetch'
-import { answerThread } from './answer'
+import { answerThread, putToPeople } from './answer'
+import { cut } from './guard'
 import { readSite } from './pages'
-import { deleteThreads, pagesOf, savePages, sitesWhere, updateSite, updateThread, type Db } from './store'
+import { deleteThreads, getThread, messagesOf, pagesOf, savePages, siteById, sitesWhere, updateSite, updateThread, withOwnerHere, type Db } from './store'
 import { siteChatOn } from './switch'
 import { dueIn, emailOwner, remind, settleNotices } from './tell'
 import type { SiteChat } from './types'
@@ -45,6 +46,11 @@ export async function sweep(db: Db, deps: SweepDeps = {}): Promise<Record<string
     if (((data ?? []) as Array<{ author: string }>)[0]?.author !== 'visitor') return
     const did = await (deps.answer ?? answerThread)(db, { siteId: r.site_id, workspaceId: r.workspace_id, threadId: r.id })
     if (did === 'answered' || did === 'asked') out.answered++
+    if (did !== 'nothing') return
+    // Where only people answer: a message that was kept, and then reached nobody.
+    const [site, t] = [await siteById(db, r.site_id), await getThread(db, r.workspace_id, r.id)]
+    const last = t && (await messagesOf(db, t, { limit: 1 }))[0]
+    if (site?.answers === 'people' && t?.state === 'agent' && !t.trial && last?.author === 'visitor') await putToPeople(db, site, t, { question: cut(last.body.replace(/\s+/g, ' '), 200) || 'They sent a photo', note: null, options: [] })
   })
 
   const waiting = await rows<Ref & { need_since: string }>(db.from('site_chat_thread').select('id, workspace_id, site_id, need_since').eq('state', 'waiting').eq('trial', false).is('emailed_at', null).lt('need_since', before(dueIn.remind)).order('need_since').limit(200))
@@ -114,7 +120,7 @@ export async function lookPass(db: Db, deps: { read?: typeof readSite; fetchPage
       if (!site.goneAt) await updateSite(db, site.workspaceId, { gone_at: at })
       else if (now - Date.parse(site.goneAt) > 20 * 3_600_000) {
         await updateSite(db, site.workspaceId, { told_gone_at: at })
-        const to = await (deps.emailOf ?? (async (id) => (await db.auth.admin.getUserById(id)).data.user?.email ?? null))(site.createdBy)
+        const to = await (deps.emailOf ?? (async (id) => (await db.auth.admin.getUserById(id)).data.user?.email ?? null))((await withOwnerHere(db, site)).createdBy)
         const m = goneMail(site)
         if (to) await (deps.send ?? sendEmail)({ to, subject: m.subject, html: emailHtml(m), text: emailText(m) }, { idempotencyKey: `site-chat-gone:${site.id}:${site.goneAt}` })
         out.gone++

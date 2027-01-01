@@ -149,7 +149,10 @@ export async function chatView(db: Db, who: Who, id: string, opts: { now?: numbe
   const { site } = may
   const [cast, names, messages, lead] = await Promise.all([castOf(db, site), peopleNames(db, who.workspaceId), messagesOf(db, t, { limit: 300 }), t.contactId ? leadOfContact(db, t.contactId) : null])
   const urls = await photoUrls(db, messages.flatMap((m) => m.photos.map((p) => p.path)))
-  if (t.state === 'person' && t.personId === who.userId) await settleNotices(db, t, who.userId)
+  if (t.state === 'person' && t.personId === who.userId) {
+    await settleNotices(db, t, who.userId)
+    if (!t.personSeenAt || now - Date.parse(t.personSeenAt) > 4_000) await updateThread(db, t, { person_seen_at: new Date(now).toISOString() })
+  }
   const wrote = messages.filter((m) => m.author === 'visitor').at(-1)
   return {
     ok: true,
@@ -309,6 +312,7 @@ export async function chatAct(db: Db, who: Who, id: string, action: ChatAction, 
     case 'hand_back': {
       if (t.state !== 'person') return { ok: true }
       if (site.answers === 'people') return no(409, 'Only people answer on your website. Change that in the chat’s setup.')
+      if ((await messagesOf(db, t, { limit: 20 })).filter((m) => m.author === 'visitor').at(-1)?.via === 'email') return no(409, 'They write by email now, so only a person can answer.')
       await updateThread(db, t, { state: 'agent', person_id: null, person_since: null, person_typing_at: null, need: null, need_since: null }, { state: 'person' })
       await addMessage(db, t, { author: 'note', personId: who.userId, body: '', extra: { note: 'handed_back' } })
       const run = () => (deps.answer ?? answerThread)(db, { siteId: site.id, workspaceId: site.workspaceId, threadId: t.id })

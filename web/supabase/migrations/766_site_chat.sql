@@ -74,7 +74,8 @@ create table if not exists public.site_chat (
   seen_at timestamptz,
   gone_at timestamptz,
   told_gone_at timestamptz,
-  created_by uuid not null references auth.users (id) on delete cascade,
+  -- Whose bookings, mail and allowance it uses. Their account gone, the next read gives it to who runs the workspace: the customers' conversations stay.
+  created_by uuid references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -129,6 +130,7 @@ create table if not exists public.site_chat_thread (
   visitor_left_at timestamptz,
   visitor_typing_at timestamptz,
   person_typing_at timestamptz,
+  person_seen_at timestamptz,
   -- One answer is written at a time.
   answering_at timestamptz,
   -- The mail conversation an answer went out on, so what comes back lands here.
@@ -140,7 +142,8 @@ create table if not exists public.site_chat_thread (
   created_at timestamptz not null default now()
 );
 create index if not exists site_chat_thread_list_idx on public.site_chat_thread (workspace_id, state, last_at desc);
-create index if not exists site_chat_thread_visitor_idx on public.site_chat_thread (site_id, visitor_hash, created_at desc);
+-- One conversation for each browser, whatever it sends at once.
+create unique index if not exists site_chat_thread_visitor_idx on public.site_chat_thread (site_id, visitor_hash, trial);
 create index if not exists site_chat_thread_contact_idx on public.site_chat_thread (contact_id) where contact_id is not null;
 create index if not exists site_chat_thread_person_idx on public.site_chat_thread (person_id) where person_id is not null;
 create index if not exists site_chat_thread_mail_user_idx on public.site_chat_thread (mail_user_id) where mail_user_id is not null;
@@ -240,7 +243,7 @@ begin
   update public.site_chat_thread
      set person_id = p_user_id, person_since = now(), state = 'person', answering_at = null,
          finished_at = null, finished_why = null
-   where id = p_thread_id and workspace_id = p_workspace_id and (person_id is null or state in ('agent', 'finished'));
+   where id = p_thread_id and workspace_id = p_workspace_id and (person_id is null or state <> 'person');
   select person_id into holder from public.site_chat_thread where id = p_thread_id and workspace_id = p_workspace_id;
   return holder;
 end;

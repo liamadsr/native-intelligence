@@ -118,6 +118,8 @@ export interface Thread {
   visitorLeftAt: string | null
   visitorTypingAt: string | null
   personTypingAt: string | null
+  /** When whoever has it last had it on their screen. */
+  personSeenAt: string | null
   answeringAt: string | null
   mailUserId: string | null
   mailThreadId: string | null

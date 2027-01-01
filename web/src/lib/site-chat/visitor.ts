@@ -17,7 +17,7 @@
 import { apiError, badRequest, notFound, rateLimited, serverError } from '@/lib/api-errors'
 import { agentMayAnswer, answerThread, putToPeople } from './answer'
 import { askForTime } from './booking'
-import { cleanWords, readReach, withoutCards } from './guard'
+import { cleanWords, cut, readReach, withoutCards } from './guard'
 import { isOpen, opensWords, shortHoursWords } from './hours'
 import { chatToLeads } from './leads'
 import { castOf, peopleNames } from './names'
@@ -84,24 +84,48 @@ interface Ctx {
   deps: VisitorDeps
 }
 
+/** The body, up to `max` bytes; null when there is more. What the browser says its length is isn't believed: it may say nothing. */
+async function bodyOf(request: Request, max: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (Number(request.headers.get('content-length') ?? 0) > max) return null
+  const reader = request.body?.getReader()
+  const parts: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const next = await reader?.read()
+    if (!next || next.done) break
+    size += next.value.byteLength
+    if (size > max) {
+      await reader?.cancel().catch(() => undefined)
+      return null
+    }
+    parts.push(next.value)
+  }
+  const whole = new Uint8Array(size)
+  let at = 0
+  for (const p of parts) {
+    whole.set(p, at)
+    at += p.byteLength
+  }
+  return whole
+}
+
 export async function visitorCall(request: Request, key: string, db: Db, deps: VisitorDeps = {}): Promise<Response> {
   const now = (deps.now ?? Date.now)()
   try {
-    const length = Number(request.headers.get('content-length') ?? 0)
-    const isPhoto = (request.headers.get('content-type') ?? '').startsWith('multipart/form-data')
-    if (length > (isPhoto ? LIMITS.photoBytes + 100_000 : 60_000)) return isPhoto ? tooBig() : badRequest('That is too long.')
+    const type = request.headers.get('content-type') ?? ''
+    const isPhoto = type.startsWith('multipart/form-data')
     const site = isKey(key) ? await siteByKey(db, key) : null
     if (!site || !(deps.on ?? siteChatOn)(site.workspaceId)) return notFound('Not found')
 
+    const raw = await bodyOf(request, isPhoto ? LIMITS.photoBytes + 100_000 : 60_000)
+    if (!raw) return isPhoto ? tooBig() : badRequest('That is too long.')
     let form: FormData | null = null
     let body: Record<string, unknown>
     if (isPhoto) {
-      form = await request.formData().catch(() => null)
+      form = await new Response(raw, { headers: { 'content-type': type } }).formData().catch(() => null)
       body = form ? Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === 'string')) : {}
     } else {
-      const text = await request.text()
-      if (text.length > 60_000) return badRequest('That is too long.')
-      const read: unknown = ((): unknown => { try { return JSON.parse(text) } catch { return null } })()
+      const read: unknown = ((): unknown => { try { return JSON.parse(new TextDecoder().decode(raw)) } catch { return null } })()
       if (!read || typeof read !== 'object' || Array.isArray(read)) return badRequest('Send JSON.')
       body = read as Record<string, unknown>
     }
@@ -268,7 +292,7 @@ async function route(c: Ctx, t: Thread, text: string, hasPhoto: boolean): Promis
     await tellHolder(db, site, t)
     return
   }
-  const need: Need = { question: text.replace(/\s+/g, ' ').slice(0, 200) || (hasPhoto ? 'They sent a photo' : 'They wrote on your website'), note: null, options: [] }
+  const need: Need = { question: cut(text.replace(/\s+/g, ' '), 200) || (hasPhoto ? 'They sent a photo' : 'They wrote on your website'), note: null, options: [] }
   // Where people go first, the agent goes on by itself once it has stepped in.
   const peopleFirst = site.answers === 'people' || (site.answers === 'people_first' && !(await messagesOf(db, t, { limit: 200 })).some((m) => m.author === 'agent'))
   if (!t.trial && peopleFirst && t.state === 'agent') {
@@ -301,11 +325,13 @@ async function send(c: Ctx, body: Record<string, unknown>): Promise<Response> {
     const o = p as Partial<Photo> | null
     return o && ownPhoto(t, o.path) && Number.isInteger(o.width) && Number.isInteger(o.height) ? [{ path: o.path, width: o.width!, height: o.height! }] : []
   })
+  if (!text && !kept.length) return badRequest('That photo didn’t go. Add it again.')
   const made = await addMessage(c.db, t, { author: 'visitor', body: text, photos: kept, clientId })
-  // The same message again, because its answer was lost on the way.
+  // The same message again, because its answer was lost on the way. What didn't get as far as anybody the first time does now.
+  if (!made && c.site.answers !== 'agent' && t.state === 'agent' && (await messagesOf(c.db, t, { limit: 1 }))[0]?.author === 'visitor') await route(c, t, text, kept.length > 0)
   if (!made) return Response.json({ ok: true, ...(await view(c, t, 0, false)) })
   const at = new Date(c.now).toISOString()
-  await updateThread(c.db, t, { last_at: at, last_text: (text || 'Sent a photo').slice(0, 200) })
+  await updateThread(c.db, t, { last_at: at, last_text: cut(text || 'Sent a photo', 200) })
   const now = { ...t, lastText: text || 'Sent a photo' }
   if (had) {
     await addMessage(c.db, t, { author: 'agent', body: cardWords, clientId: `card:${made.id}` })
@@ -338,10 +364,10 @@ async function details(c: Ctx, body: Record<string, unknown>): Promise<Response>
   const cast = await castNow(c)
   const line = await addMessage(c.db, t, { author: 'visitor', body: `${name}, ${typeof body.reach === 'string' ? body.reach.trim().slice(0, 320) : ''}`, extra: { note: 'contact' }, clientId: clientId ? `${clientId}-who` : null })
   const wrote = text ? await addMessage(c.db, t, { author: 'visitor', body: text, clientId }) : null
-  await updateThread(c.db, t, { last_at: at, ...(text ? { last_text: text.slice(0, 200) } : {}) })
+  await updateThread(c.db, t, { last_at: at, ...(text ? { last_text: cut(text, 200) } : {}) })
   const now = { ...known, lastText: text || known.lastText }
   if (wrote) await route(c, now, text, false)
-  else if (typeof body.start === 'string') await picked(c, now, body.start, cast.owner)
+  else if (typeof body.start === 'string' && (await offeredTime(c, t, body.start))) await picked(c, now, body.start, cast.owner)
   else if (t.state !== 'person') await addMessage(c.db, t, { author: 'agent', body: thanksWords(firstName(name), known, cast.owner, t.state === 'waiting'), clientId: line ? `thanks:${line.id}` : null })
   await chatToLeads(c.db, c.site, (await getThread(c.db, c.site.workspaceId, t.id)) ?? now, String(wrote?.id ?? line?.id ?? t.id), at)
   return Response.json({ ok: true, ...(await view(c, await getThread(c.db, c.site.workspaceId, t.id), typeof body.seen === 'number' ? body.seen : 0, false)) })
@@ -355,13 +381,14 @@ async function person(c: Ctx, body: Record<string, unknown>): Promise<Response> 
 
 async function picked(c: Ctx, t: Thread, start: string, owner: string): Promise<void> {
   const out = t.trial ? { ok: false, text: 'In the real chat I’d ask for this time now. Nothing was asked: this is only a try.' } : await askForTime(c.db, c.site, t, start, owner)
-  await addMessage(c.db, t, { author: 'agent', body: out.text, clientId: `time:${start}:${c.now}` })
+  await addMessage(c.db, t, { author: 'agent', body: out.text, clientId: `time:${start}:${out.ok ? 'asked' : c.now}` })
 }
+/** Only a time we offered them. */
+const offeredTime = async (c: Ctx, t: Thread, start: string) => (await messagesOf(c.db, t, { limit: 60 })).flatMap((m) => m.extra.times ?? []).find((o) => o.start === start)
 async function time(c: Ctx, body: Record<string, unknown>): Promise<Response> {
   const t = await mine(c)
   if (!t || typeof body.start !== 'string') return badRequest('Pick a time first.')
-  // Only a time we offered them.
-  const offered = (await messagesOf(c.db, t, { limit: 60 })).flatMap((m) => m.extra.times ?? []).find((o) => o.start === body.start)
+  const offered = await offeredTime(c, t, body.start)
   if (!offered) return badRequest('Pick one of the times above.')
   if (!t.name || (!t.email && !t.phone)) return Response.json({ ok: true, needs: 'details' })
   const no = await limited(c, false)

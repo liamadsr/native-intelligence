@@ -44,7 +44,7 @@ export function world(over: { site?: Record<string, unknown>; tables?: Tables } 
     site_chat_thread: [], site_chat_message: [], site_chat_block: [], notification: [], contact: [], lead: [],
     ...over.tables,
   }
-  const base = memoryDb(tables, { site_chat_message: (a, b) => !!a.client_id && a.thread_id === b.thread_id && a.client_id === b.client_id })
+  const base = memoryDb(tables, { site_chat_message: (a, b) => !!a.client_id && a.thread_id === b.thread_id && a.client_id === b.client_id, site_chat_thread: (a, b) => a.site_id === b.site_id && a.visitor_hash === b.visitor_hash && a.trial === b.trial })
   const hits = new Map<string, number>()
   const files = new Map<string, Uint8Array>()
   let n = 0

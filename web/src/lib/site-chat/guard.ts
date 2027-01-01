@@ -38,7 +38,10 @@ export function cleanWords(text: string, max: number): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim()
     .slice(0, max)
+    .replace(/[\uD800-\uDBFF]$/, '')
 }
+/** Its first `max` characters, never half of an emoji: the database refuses one. */
+export const cut = (text: string, max: number): string => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
 
 const PERSON = /\b(?:(?:talk|speak|chat|write|connect|get|put)\b[^.?!\n]{0,24}\b(?:person|human|someone|somebody|representative|operator|owner|manager|real)\b|(?:real|actual|live)\s+(?:person|human|agent)|human please)/i
 const IS_IT = /\b(?:are|r)\s+(?:you|u|this)\b[^.?!\n]{0,20}\b(?:bot|robot|ai|human|person|real|machine|computer)\b|\bis\s+this\b[^.?!\n]{0,16}\b(?:bot|robot|ai|human|person|machine)\b/i

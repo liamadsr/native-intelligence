@@ -19,7 +19,7 @@ import { siteChatPush } from '@/lib/push/compose'
 import { livePushDeps, pushToPerson } from '@/lib/push/send'
 import { isOpen } from './hours'
 import { castOf } from './names'
-import { addMessage, getThread, siteById, updateThread, type Db } from './store'
+import { addMessage, getThread, siteById, updateThread, withOwnerHere, type Db } from './store'
 import { firstName, LIMITS, type SiteChat, type Thread } from './types'
 import { stillWaitingWords } from './words'
 
@@ -84,6 +84,8 @@ export async function tellWaiting(db: Db, site: SiteChat, t: Thread, deps: TellD
 /** The person who has it isn't looking, and the visitor wrote again. */
 export async function tellHolder(db: Db, site: SiteChat, t: Thread, deps: TellDeps = {}): Promise<void> {
   if (!t.personId) return
+  // They have it on their screen now (people.ts chatView).
+  if (t.personSeenAt && (deps.now ?? Date.now)() - Date.parse(t.personSeenAt) < 6_000) return
   try {
     const { data } = await db.from('notification').select('id').eq('group_key', groupKeyOf(t.id)).eq('is_read', false).limit(1)
     if (((data ?? []) as unknown[]).length) return
@@ -143,8 +145,9 @@ export function ownerMail(t: Thread, agent: string): OwnerEmail {
 export async function emailOwner(db: Db, ref: { threadId: string; workspaceId: string; since: string }, deps: TellDeps = {}): Promise<boolean> {
   const t = await getThread(db, ref.workspaceId, ref.threadId)
   if (!stillTheSame(t, ref.since) || t.emailedAt || !t.remindedAt) return false
-  const site = await siteById(db, t.siteId)
-  if (!site) return false
+  const found = await siteById(db, t.siteId)
+  if (!found) return false
+  const site = await withOwnerHere(db, found)
   if (!(await updateThread(db, t, { emailed_at: new Date((deps.now ?? Date.now)()).toISOString() }, { state: 'waiting', emailed_at: null }))) return false
   const to = await (deps.emailOf ?? (async (id) => (await db.auth.admin.getUserById(id)).data.user?.email ?? null))(site.createdBy)
   if (!to) return false

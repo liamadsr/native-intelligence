@@ -6,7 +6,7 @@
 import { makeRfcMessageId, sendEmail } from '@/lib/crm/email-client'
 import { readEmailThread } from '@/lib/email/email-read-service'
 import { plainTextToHtml } from '@/lib/email/plain-text-to-html'
-import { cleanWords, withoutCards } from './guard'
+import { cleanWords, cut, withoutCards } from './guard'
 import { chatToLeads } from './leads'
 import { peopleNames } from './names'
 import { addMessage, messagesOf, siteById, updateThread, type Db } from './store'
@@ -90,10 +90,10 @@ export async function takeChatMail(db: Db, args: { userId: string; workspaceId: 
     if (!last) continue
     taken++
     const at = new Date().toISOString()
-    const need = { question: last.body.replace(/\s+/g, ' ').slice(0, 200), note: null, options: [] }
+    const need = { question: cut(last.body.replace(/\s+/g, ' '), 200), note: null, options: [] }
     const waits = t.state !== 'person'
-    await updateThread(db, t, { last_at: at, last_text: last.body.slice(0, 200), ...(waits ? { state: 'waiting', need, need_since: at, reminded_at: at, emailed_at: at, finished_at: null, finished_why: null } : {}) })
-    const now = { ...t, ...(waits ? { state: 'waiting' as const, need, needSince: null } : {}), lastText: last.body }
+    await updateThread(db, t, { last_at: at, last_text: cut(last.body, 200), ...(waits ? { state: 'waiting', person_id: null, person_since: null, need, need_since: at, reminded_at: at, emailed_at: at, finished_at: null, finished_why: null } : {}) })
+    const now = { ...t, ...(waits ? { state: 'waiting' as const, need, needSince: null, personId: null } : {}), lastText: last.body }
     await chatToLeads(db, site, now, String(last.id), at)
     if (waits) await tellWaiting(db, site, now)
     else await tellHolder(db, site, now)

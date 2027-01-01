@@ -12,7 +12,7 @@ import { LIMITS } from '@/lib/site-chat/types'
  * does nothing. /api/cron/site-chat does the same for an event that was lost.
  */
 export const siteChatWaiting = inngest.createFunction(
-  { id: 'site-chat-waiting', retries: 2, concurrency: [{ limit: 20 }], triggers: [{ event: WAITING_EVENT }] },
+  { id: 'site-chat-waiting', retries: 2, concurrency: [{ limit: 5 }], triggers: [{ event: WAITING_EVENT }] },
   async ({ event, step }) => {
     const ref = event.data as { threadId: string; workspaceId: string; since: string }
     await step.sleep('people-first', LIMITS.peopleFirstMs)

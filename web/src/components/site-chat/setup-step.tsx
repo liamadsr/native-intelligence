@@ -2,7 +2,7 @@
 
 /** Website › Chat: who answers, what from, what waits, who hears about it, and how it looks. Every change saves by itself. */
 import { useId, useState, type ReactNode } from 'react'
-import { CalendarDays, Clock, Contact, FileText, History, Lightbulb, Plus, Users, X, type LucideIcon } from 'lucide-react'
+import { CalendarDays, Clock, Contact, FileText, Gauge, History, Lightbulb, Plus, Users, X, type LucideIcon } from 'lucide-react'
 import { NoteCard, Pill, Rows, Section, StepHead } from '@/components/keep-website/parts'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -139,6 +139,19 @@ export function SetupStep({ setup, site, act, busy, go }: ChatStepProps) {
                   </Select>
                 }
               />
+              {!people && (
+                <Setting
+                  icon={Gauge}
+                  title={`Answers ${agent} can give in a day`}
+                  line="After that, people leave a message and you answer."
+                  control={
+                    <Select value={String(site.agentDailyCap)} onValueChange={(v) => void save({ agentDailyCap: Number(v) })}>
+                      <SelectTrigger aria-label="Answers a day" className="h-7 w-auto gap-1.5 rounded-full border-0 bg-foreground/[0.06] px-3 text-[13px] shadow-none"><SelectValue /></SelectTrigger>
+                      <SelectContent>{[...new Set([100, 300, 600, 1000, site.agentDailyCap])].sort((a, b) => a - b).map((n) => <SelectItem key={n} value={String(n)}>{n.toLocaleString('en-US')}</SelectItem>)}</SelectContent>
+                    </Select>
+                  }
+                />
+              )}
             </Rows>
           </Section>
         </div>

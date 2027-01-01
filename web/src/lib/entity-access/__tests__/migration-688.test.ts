@@ -175,8 +175,9 @@ describe('migration 688: notifications', () => {
     // 711 (comments on a file) restates 695's list with 'attachment' after it
     // (src/lib/drive/__tests__/migration-711.test.ts holds that it adds nothing else), then 754 (a deal's
     // page) 'data_row', the newest word since (src/lib/__tests__/migration-754.test.ts).
+    // 766 adds 'website_chat'.
     const newest = [...all].reverse().find((m) => /add constraint notification_target_type_check/i.test(m.sql))!.file
-    expect(newest).toBe('754_deal_page.sql')
+    expect(newest).toBe('766_site_chat.sql')
   })
 
   it('each check is dropped, added not valid, then validated', () => {

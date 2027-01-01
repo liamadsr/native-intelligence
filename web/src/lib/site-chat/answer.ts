@@ -201,7 +201,8 @@ async function answerOnce(db: Db, ref: Ref, deps: AnswerDeps): Promise<Outcome> 
       if (!t || !agentMayAnswer(site, t, now())) return out
       const messages = await messagesOf(db, t, { limit: 60 })
       last = messages.filter((m) => m.author !== 'note').at(-1)
-      if (!last || last.author !== 'visitor') return out
+      // By email they are no longer here to read it: that is for a person.
+      if (!last || last.author !== 'visitor' || last.via === 'email') return out
       const waiting: string[] = []
       for (const m of [...messages].reverse()) {
         if (m.author === 'note') continue
@@ -239,8 +240,10 @@ async function answerOnce(db: Db, ref: Ref, deps: AnswerDeps): Promise<Outcome> 
         ...(unknown && !done.end && (done.need || (site.askContact === 'always' && answers === 0)) ? { form: 'contact' as const } : {}),
         ...(done.need ? { asked: done.need.question } : {}),
       }
-      await addMessage(db, after, { author: 'agent', body: done.text, extra, clientId: `agent:${last.id}` })
       const patch = { last_at: new Date(now()).toISOString(), ...(done.summary ? { summary: done.summary } : {}) }
+      // A person who took it, or finished it, while the calendar was read has cleared the mark: nothing is said over them.
+      if (!(await updateThread(db, after, patch, { state: after.state, answering_at: mark }))) return out
+      await addMessage(db, after, { author: 'agent', body: done.text, extra, clientId: `agent:${last.id}` })
       if (done.end) {
         await updateThread(db, after, { ...patch, state: 'finished', finished_at: new Date(now()).toISOString(), finished_why: 'abuse', need: null, need_since: null }, { state: after.state })
         return 'answered'
