@@ -6,8 +6,8 @@ import { relativeTime } from '@/components/views/enrichment'
 import { DEMO_CUTS, DEMO_SCREENS, DEMO_WINDOWS } from '../demo-screens'
 
 // Every screen a page can frame has what the recorder writes for it
-// (scripts/record-demo-screens.ts, or scripts/build-demo-screens.ts, which
-// writes the ones the demo workspace has no account for): the answers the app is drawn from, and the
+// (scripts/record-demo-screens.ts, or scripts/build-demo-screens.ts and
+// scripts/build-shop-screens.ts, which write the ones the demo workspace has no account for): the answers the app is drawn from, and the
 // picture that stands in for it. A screen added to the list without a
 // recording would leave a frame with nothing under it.
 describe('the demo screens', () => {
@@ -15,7 +15,8 @@ describe('the demo screens', () => {
     expect(existsSync(`src/lib/demo/snapshots/app/${screen}.json`)).toBe(true)
     expect(readFileSync('src/components/demo/demo-shell.tsx', 'utf8')).toContain(`snapshots/app/${screen}.json`)
     const recorded = new RegExp(`^  ${screen}: \\{`, 'm').test(readFileSync('scripts/record-demo-screens.ts', 'utf8'))
-    expect(recorded || readFileSync('scripts/build-demo-screens.ts', 'utf8').includes(`\nscreens.${screen} = {`)).toBe(true)
+    const written = ['scripts/build-demo-screens.ts', 'scripts/build-shop-screens.ts'].some((script) => readFileSync(script, 'utf8').includes(`\nscreens.${screen} = {`))
+    expect(recorded || written).toBe(true)
     const window = DEMO_WINDOWS[screen]
     for (const theme of ['', '-light']) {
       const picture = await sharp(`public/screens/demo/${screen}${theme}.webp`).metadata()

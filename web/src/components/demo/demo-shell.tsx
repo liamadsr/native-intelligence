@@ -5,7 +5,8 @@
  * account's providers), opened on one screen of the made-up demo workspace.
  * Its requests are answered from a recording of that workspace
  * (scripts/record-demo-screens.ts writes lib/demo/snapshots/app/<screen>.json,
- * and scripts/build-demo-screens.ts the ones it has no account for;
+ * scripts/build-demo-screens.ts the ones it has no account for, and
+ * scripts/build-shop-screens.ts the home page's eight businesses;
  * lib/demo/demo-fetch.ts answers from it), so nothing reaches a server and
  * nobody is signed in.
  *
@@ -75,6 +76,17 @@ const RECORDINGS: Record<DemoScreen, () => Promise<Recording>> = {
   skills: () => import('@/lib/demo/snapshots/app/skills.json').then((m) => m.default as unknown as Recording),
   booking: () => import('@/lib/demo/snapshots/app/booking.json').then((m) => m.default as unknown as Recording),
   rankings: () => import('@/lib/demo/snapshots/app/rankings.json').then((m) => m.default as unknown as Recording),
+  salonCalendar: () => import('@/lib/demo/snapshots/app/salonCalendar.json').then((m) => m.default as unknown as Recording),
+  autoJobs: () => import('@/lib/demo/snapshots/app/autoJobs.json').then((m) => m.default as unknown as Recording),
+  gymBooking: () => import('@/lib/demo/snapshots/app/gymBooking.json').then((m) => m.default as unknown as Recording),
+  plumberMail: () => import('@/lib/demo/snapshots/app/plumberMail.json').then((m) => m.default as unknown as Recording),
+  restaurantChat: () => import('@/lib/demo/snapshots/app/restaurantChat.json').then((m) => m.default as unknown as Recording),
+  flowerDoc: () => import('@/lib/demo/snapshots/app/flowerDoc.json').then((m) => m.default as unknown as Recording),
+  cleanerTickets: () => import('@/lib/demo/snapshots/app/cleanerTickets.json').then((m) => m.default as unknown as Recording),
+  rugFlows: () => import('@/lib/demo/snapshots/app/rugFlows.json').then((m) => m.default as unknown as Recording),
+  autoChat: () => import('@/lib/demo/snapshots/app/autoChat.json').then((m) => m.default as unknown as Recording),
+  cleanerContact: () => import('@/lib/demo/snapshots/app/cleanerContact.json').then((m) => m.default as unknown as Recording),
+  rugList: () => import('@/lib/demo/snapshots/app/rugList.json').then((m) => m.default as unknown as Recording),
 }
 
 interface Profile {

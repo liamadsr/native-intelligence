@@ -15,6 +15,9 @@ export interface DayEvent {
   /** Hours since midnight on the day the line starts; past 24 for the small hours of the next morning. */
   hour: number
   time: string
+  /** Whose day it is at that moment: one of the eight kinds of business. */
+  business: string
+  /** What came up, in the words that follow "Hair salon:". */
   label: string
   did: string
   /** The result itself, as the card shows it: one to three short lines. */
@@ -23,65 +26,72 @@ export interface DayEvent {
 }
 
 // The day, then the night. What happened, what the agent did about it, and
-// the result, at a made-up flower shop (Fernhill Flowers). Every event happens
-// inside the workspace and wears the workspace's own icon for that area; the
-// people and companies are made up too, and the text thread below the page's
-// heading has the same ones.
+// the result, each at one of the page's eight made-up businesses (./shops.ts).
+// Every event happens inside the workspace and wears the workspace's own icon
+// for that area; the people and companies are made up too, and the text
+// thread below the page's heading has the same salon and the same client.
 export const EVENTS: readonly DayEvent[] = [
   {
     hour: 7 + 50 / 60,
     time: '7:50 AM',
-    label: 'An email from Harbor Hotel',
+    business: 'Plumber',
+    label: 'an email from a landlord',
     did: 'Reply drafted',
-    result: ['“Hi Dana, Friday instead of Thursday, got it. Let me check the van and confirm this morning.”'],
+    result: ['“Hi Helen, Friday works. I’ll be there at 9.”'],
     icon: Mail,
   },
   {
     hour: 9.5,
     time: '9:30 AM',
-    label: 'A video call with a bride',
+    business: 'Flower shop',
+    label: 'a video call with a couple',
     did: 'Notes and to-dos written',
-    result: ['Send three centerpiece photos.', 'Quote by Thursday.', 'Date is now June 12.'],
+    result: ['Send three centerpiece photos.', 'The date is now June 12.'],
     icon: AudioLines,
   },
   {
     hour: 11 + 10 / 60,
     time: '11:10 AM',
-    label: 'A message in team chat',
+    business: 'Restaurant',
+    label: 'a message in team chat',
     did: 'To-do added',
-    result: ['Two boxes of vases to Elm Street.', 'Marco, today.'],
+    result: ['Order 8 more wine glasses.', 'Marco, by Wednesday.'],
     icon: MessagesSquare,
   },
   {
     hour: 13,
     time: '1:00 PM',
-    label: 'Your meeting at Harbor Hotel',
+    business: 'Auto repair',
+    label: 'your meeting with the hotel',
     did: 'Notes ready beforehand',
-    result: ['They moved to Friday.', 'Dana is waiting on the lobby quote.'],
+    result: ['Two shuttles, tires first.', 'They asked for the estimate by Friday.'],
     icon: Calendar,
   },
   {
     hour: 14 + 40 / 60,
     time: '2:40 PM',
-    label: 'The wedding checklist',
-    did: 'Date corrected',
-    result: ['June 5 is now June 12, from this morning’s call.'],
+    business: 'Gym',
+    label: 'the January class schedule',
+    did: 'Time corrected',
+    result: ['Spin is at 6:30 now, from this morning’s call.'],
     icon: FileText,
   },
   {
     hour: 15 + 50 / 60,
     time: '3:50 PM',
-    label: 'It texted you',
+    business: 'Hair salon',
+    label: 'it texted you',
     did: 'You said yes',
-    result: ['“Dana asked if Friday at 10 works. Should I say yes?”'],
+    result: ['“Priya asked to move to 4:30 on Saturday. Should I say yes?”'],
     icon: MessageSquareText,
   },
   {
     hour: 16 + 55 / 60,
     time: '4:55 PM',
-    label: 'The hotel’s lobby order',
+    business: 'Rug cleaner',
+    label: 'the hotel’s hallway runners',
     did: 'Moved to “Agreed”',
-    result: ['From Dana’s email this afternoon.'],
+    result: ['From the hotel’s email this afternoon.'],
     icon: Building2,
   },
   // After sunset. Routine things wait for the morning (the agent's quiet
@@ -89,7 +99,8 @@ export const EVENTS: readonly DayEvent[] = [
   {
     hour: 21 + 30 / 60,
     time: '9:30 PM',
-    label: 'A late email',
+    business: 'Dry cleaner',
+    label: 'a late email',
     did: 'Held until morning',
     result: ['It’s routine, so your phone stayed quiet.'],
     icon: MoonStar,
@@ -97,23 +108,26 @@ export const EVENTS: readonly DayEvent[] = [
   {
     hour: 23 + 40 / 60,
     time: '11:40 PM',
-    label: 'Tomorrow’s first meeting',
+    business: 'Hair salon',
+    label: 'tomorrow’s first booking',
     did: 'Notes ready',
-    result: ['Who’s coming and what you promised them.'],
+    result: ['Who’s coming, and what you did last time.'],
     icon: Calendar,
   },
   {
     hour: 26 + 40 / 60,
     time: '2:40 AM',
-    label: 'The job you gave it at six',
+    business: 'Auto repair',
+    label: 'the job you gave it at six',
     did: 'Draft finished',
-    result: ['Next season’s wedding price list, ready for you to read.'],
+    result: ['Your new price list, ready for you to read.'],
     icon: ReceiptText,
   },
   {
     hour: 28 + 50 / 60,
     time: '4:50 AM',
-    label: 'What it learned',
+    business: 'All of them',
+    label: 'what it learned',
     did: 'Written down',
     result: ['You can read it, and remove what’s wrong.'],
     icon: Brain,

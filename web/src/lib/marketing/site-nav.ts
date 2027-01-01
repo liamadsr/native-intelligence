@@ -29,6 +29,7 @@ import {
   Newspaper,
   Plug,
   SearchCheck,
+  Store,
   Sunrise,
   Sparkles,
   Table2,
@@ -96,6 +97,7 @@ export const SITE_NAV: SiteNavGroup[] = [
     label: 'On the home page',
     items: [
       { name: 'Always-on agent', href: '/#always-on', icon: Sunrise },
+      { name: 'Kinds of business', href: '/#shops', icon: Store },
       { name: 'What it does', href: '/#memory', icon: Brain },
       { name: 'One bill', href: '/#workspace', icon: LayoutGrid },
     ],
