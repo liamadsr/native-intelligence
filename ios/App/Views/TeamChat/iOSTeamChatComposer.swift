@@ -23,6 +23,7 @@ struct iOSTeamChatComposer: View {
     @State private var showingFiles = false
     @State private var showingNotes = false
     @State private var adding = false
+    @State private var choosingEmoji = false
     /// Files on their way up, by name: the model only counts them.
     @State private var goingUp: [String] = []
     /// Taken off while still going up: they go as soon as they land.
@@ -35,7 +36,9 @@ struct iOSTeamChatComposer: View {
     @ObservedObject private var call = AgentCall.shared
 
     private var hasWords: Bool { !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var showsSend: Bool { hasWords || model.editing != nil || (!model.attachments.isEmpty && model.uploading == 0) }
+    /// Words in the box: they get a line of their own, with what goes with them under it.
+    private var typed: Bool { hasWords || model.editing != nil }
+    private var showsSend: Bool { hasWords || model.editing != nil || (!model.attachments.isEmpty && model.uploading == 0 && goingUp.isEmpty) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -85,6 +88,9 @@ struct iOSTeamChatComposer: View {
                 NISheetRow(icon: "scroll-text", title: "Add a meeting’s notes") { leave { showingNotes = true } }
             }
         }
+        .sheet(isPresented: $choosingEmoji, onDismiss: { focused = true }) {
+            TeamChatEmojiSheet { model.draft += $0 }
+        }
         .sheet(isPresented: $showingNotes) {
             TeamChatNotesSheet { name, data in attach(data, name: name, type: "text/markdown") }
         }
@@ -125,20 +131,17 @@ struct iOSTeamChatComposer: View {
             } else if !model.attachments.isEmpty || !goingUp.isEmpty {
                 chips
             }
-            HStack(alignment: .bottom, spacing: 0) {
-                if model.editing == nil {
-                    NIRoundButton(icon: "plus", label: "Add a photo, a file or notes", floating: false) { adding = true }.padding(.bottom, 5)
-                } else {
-                    // A sent message's files can't be changed.
-                    Color.clear.frame(width: 12, height: 44)
-                }
+            // One field in both: it keeps the keyboard as the first letter lands.
+            let layout = typed ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 0))
+            layout {
+                if !typed { plus.padding(.bottom, 5) }
                 TextField("", text: $model.draft, prompt: Text(prompt).foregroundStyle(NI.quiet), axis: .vertical)
                     .font(.ni(16)).foregroundStyle(NI.foreground).lineLimit(1...6)
                     .focused($focused)
-                    .padding(.vertical, 16).padding(.horizontal, 2)
+                    .padding(.top, typed ? 22 : 16).padding(.bottom, typed ? 14 : 16).padding(.horizontal, typed ? 14 : 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel(placeholder)
-                trailing.padding(.bottom, 6)
+                if typed { tools } else { trailing.padding(.bottom, 6) }
             }
             .padding(.leading, 4).padding(.trailing, 6)
             .frame(minHeight: 54)
@@ -152,17 +155,41 @@ struct iOSTeamChatComposer: View {
         return dictation.interimText.isEmpty ? "Listening" : dictation.interimText
     }
 
+    private var plus: some View {
+        NIRoundButton(icon: "plus", label: "Add a photo, a file or notes", floating: false) { adding = true }
+    }
+
+    /// Under the words: add, an emoji, someone's name, and Send.
+    private var tools: some View {
+        HStack(spacing: 0) {
+            // A sent message's files can't be changed.
+            if model.editing == nil { plus }
+            NIRoundButton(icon: "smile", label: "Add an emoji", floating: false) { choosingEmoji = true }
+            NIRoundButton(icon: "at-sign", label: "Mention someone", floating: false) { model.startMention(); focused = true }
+            // Still listening: the way to stop it without sending.
+            if dictation.isListening { NIRoundButton(icon: "mic", label: "Stop dictating", floating: false, ink: NI.recordRed) { dictation.stop() } }
+            Spacer(minLength: 0)
+            send
+        }
+        .padding(.bottom, 6)
+    }
+
+    private var send: some View {
+        Button { dictation.stop(); model.send() } label: {
+            NIIcon(model.editing == nil ? "arrow-up" : "check", size: 21).foregroundStyle(NI.onPrimary)
+                .frame(width: 42, height: 42).background(NI.primary, in: Circle())
+                .frame(height: 44)
+        }
+        .buttonStyle(.niPress)
+        .disabled(!model.canSend)
+        .opacity(model.canSend ? 1 : 0.4)
+        .accessibilityLabel(model.editing == nil ? "Send" : "Save")
+        .accessibilityHint(model.uploading > 0 ? "Waits for the file" : "")
+    }
+
     @ViewBuilder private var trailing: some View {
         if showsSend {
-            Button { dictation.stop(); model.send() } label: {
-                NIIcon(model.editing == nil ? "arrow-up" : "check", size: 21).foregroundStyle(NI.onPrimary)
-                    .frame(width: 42, height: 42).background(NI.primary, in: Circle())
-            }
-            .buttonStyle(.niPress)
-            .disabled(!model.canSend)
-            .opacity(model.canSend ? 1 : 0.4)
-            .accessibilityLabel(model.editing == nil ? "Send" : "Save")
-            .accessibilityHint(model.uploading > 0 ? "Waits for the file" : "")
+            send
         } else {
             HStack(spacing: 0) {
                 Button { dictation.isListening ? dictation.stop() : dictation.start() } label: {

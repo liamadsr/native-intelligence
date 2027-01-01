@@ -22,7 +22,7 @@ struct TeamChatHoldSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private static let quick = ["👍", "❤️", "😂", "🎉", "🙏"]
-    private static let all = ["👍", "❤️", "😂", "🎉", "👀", "✅", "🙏", "🔥", "💯", "😊", "😮", "😢", "👏", "🙌", "💪", "🤔", "😅", "🚚", "⭐️", "💡", "📌", "⚡️", "☕️", "🌷"]
+    static let all = ["👍", "❤️", "😂", "🎉", "👀", "✅", "🙏", "🔥", "💯", "😊", "😮", "😢", "👏", "🙌", "💪", "🤔", "😅", "🚚", "⭐️", "💡", "📌", "⚡️", "☕️", "🌷"]
 
     var body: some View {
         NISheet {
@@ -81,6 +81,27 @@ struct TeamChatHoldSheet: View {
     }
 }
 
+/// An emoji for the message being written.
+struct TeamChatEmojiSheet: View {
+    let pick: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NISheet {
+            TeamChatSheetTitle(text: "Add an emoji")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 6), spacing: 10) {
+                ForEach(TeamChatHoldSheet.all, id: \.self) { emoji in
+                    Button { pick(emoji); dismiss() } label: {
+                        Text(emoji).font(.system(size: 25)).frame(width: 52, height: 52).background(NI.tintHover, in: Circle())
+                    }
+                    .buttonStyle(.niPress)
+                }
+            }
+            .padding(.top, 6)
+        }
+    }
+}
+
 /// A message as a to-do for the person, tied to the message it came from.
 @MainActor
 enum TeamChatTodo {
@@ -122,6 +143,14 @@ struct TeamChatBellSheet: View {
         }
     }
 
+    static func short(_ level: TeamChatNotifyLevel) -> String {
+        switch level {
+        case .all: "Every message"
+        case .mentions: "Mentions"
+        case .muted: "Never"
+        }
+    }
+
     private func detail(_ level: TeamChatNotifyLevel) -> String? {
         switch level {
         case .all: nil
@@ -149,36 +178,24 @@ struct TeamChatBellSheet: View {
     }
 }
 
-// MARK: - A new message, a new channel
+// MARK: - A new channel, and its name and topic later
 
-struct TeamChatNewSheet: View {
-    enum Step: String, Identifiable { case who, channel; var id: String { rawValue } }
-    @State var step: Step
+struct TeamChatNewChannelSheet: View {
     @ObservedObject var store: TeamChatStore
     let open: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
     @State private var name = ""
     @State private var topic = ""
     @State private var working = false
     @State private var problem: String?
 
-    private var channels: [TeamChatChannel] { store.channels.filter { $0.kind == .channel && fits(store.name(of: $0)) } }
-    private var people: [TeamChatMember] {
-        // The person themselves goes last: a note to self.
-        store.memberList.filter { $0.displayName != nil && fits($0.name) }.sorted { a, b in a.id != store.me && b.id == store.me }
-    }
-    private func fits(_ name: String) -> Bool {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        return q.isEmpty || name.localizedCaseInsensitiveContains(q)
-    }
-
     var body: some View {
         NISheet {
-            switch step {
-            case .who: who
-            case .channel: channel
-            }
+            TeamChatSheetTitle(text: "Make a channel")
+            NIField(label: "Name", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
+            if let problem { Text(problem).ni(.small).foregroundStyle(NI.Ink.red).padding(.top, 8) }
+            NIField(label: "What it’s for, if you like", text: $topic, prompt: "Flowers for Easter").padding(.top, 14)
+            Button("Make it", action: make).buttonStyle(.niPrimary).disabled(working || name.trimmingCharacters(in: .whitespaces).isEmpty).padding(.top, 18)
         }
         #if DEBUG
         .task {
@@ -189,63 +206,72 @@ struct TeamChatNewSheet: View {
         #endif
     }
 
-    @ViewBuilder private var who: some View {
-        TeamChatSheetTitle(text: "Who’s it for?")
-        if store.memberList.count + store.channels.count > 12 {
-            NIField(label: "Find someone", text: $query).autocorrectionDisabled().padding(.bottom, 8)
-        }
-        if let problem { Text(problem).ni(.small).foregroundStyle(NI.Ink.red).padding(.bottom, 6) }
-        ForEach(people) { person in
-            Button { write(person) } label: {
-                NIRow(title: person.id == store.me ? "\(person.name) (you)" : person.name) { TeamChatAvatar(member: person, size: 36) }
-            }
-            .buttonStyle(.niPress)
-            .disabled(working)
-        }
-        ForEach(channels) { one in
-            Button { finish(one.id) } label: {
-                NIRow(title: store.name(of: one), detail: one.topic.flatMap { $0.isEmpty ? nil : Text($0) } ) { NIIcon("hash", size: 22).foregroundStyle(NI.quiet) }
-            }
-            .buttonStyle(.niPress)
-        }
-        NISheetRow(icon: "plus", title: "Make a channel") { problem = nil; step = .channel }
-    }
-
-    @ViewBuilder private var channel: some View {
-        TeamChatSheetTitle(text: "Make a channel")
-        NIField(label: "Name", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
-        if let problem { Text(problem).ni(.small).foregroundStyle(NI.Ink.red).padding(.top, 8) }
-        NIField(label: "What it’s for, if you like", text: $topic, prompt: "Flowers for Easter").padding(.top, 14)
-        Button("Make it", action: make).buttonStyle(.niPrimary).disabled(working || name.trimmingCharacters(in: .whitespaces).isEmpty).padding(.top, 18)
-    }
-
-    private func finish(_ id: String) {
-        dismiss()
-        Task { try? await Task.sleep(for: .milliseconds(350)); open(id) }
-    }
-
-    private func write(_ person: TeamChatMember) {
-        working = true
-        Task {
-            do { finish(try await store.openDM(with: person.id)) } catch { problem = error.localizedDescription }
-            working = false
-        }
-    }
-
     private func make() {
-        guard let tidy = TeamChatChannelName.tidy(name) else { return problem = "Pick a shorter name." }
-        guard !store.channels.contains(where: { $0.kind == .channel && $0.name?.caseInsensitiveCompare(tidy) == .orderedSame }) else {
-            return problem = "There’s already a channel called \(tidy)."
-        }
-        let about = topic.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard about.count <= 250 else { return problem = "Keep what it’s for to 250 letters." }
+        let checked = TeamChatChannelWords.check(name: name, topic: topic, others: store.channels)
+        guard case .success(let words) = checked else { return problem = checked.problem }
         working = true
         Task {
-            do { finish(try await store.createChannel(name: tidy, topic: about)) }
-            catch let TeamChatAPIError.http(status, message) { problem = status == 409 ? "There’s already a channel called \(tidy)." : message }
-            catch { problem = error.localizedDescription }
+            do {
+                let id = try await store.createChannel(name: words.name, topic: words.topic)
+                dismiss()
+                // One page or sheet moves at a time.
+                try? await Task.sleep(for: .milliseconds(350))
+                open(id)
+            } catch { problem = TeamChatChannelWords.refused(error, name: words.name) }
             working = false
         }
+    }
+}
+
+struct TeamChatEditSheet: View {
+    let channel: TeamChatChannel
+    @ObservedObject var store: TeamChatStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var topic: String
+    @State private var working = false
+    @State private var problem: String?
+
+    init(channel: TeamChatChannel, store: TeamChatStore) {
+        self.channel = channel
+        self.store = store
+        _name = State(initialValue: channel.name ?? "")
+        _topic = State(initialValue: channel.topic ?? "")
+    }
+
+    var body: some View {
+        NISheet {
+            TeamChatSheetTitle(text: "Name and topic")
+            NIField(label: "Name", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
+            if let problem { Text(problem).ni(.small).foregroundStyle(NI.Ink.red).padding(.top, 8) }
+            NIField(label: "Topic", text: $topic).padding(.top, 14)
+            Button("Save", action: save).buttonStyle(.niPrimary).disabled(working || name.trimmingCharacters(in: .whitespaces).isEmpty).padding(.top, 18)
+        }
+    }
+
+    private func save() {
+        let checked = TeamChatChannelWords.check(name: name, topic: topic, others: store.channels.filter { $0.id != channel.id })
+        guard case .success(let words) = checked else { return problem = checked.problem }
+        working = true
+        Task {
+            do {
+                try await store.editChannel(id: channel.id, name: words.name, topic: words.topic)
+                dismiss()
+                Toasts.shared.show("Saved")
+            } catch { problem = TeamChatChannelWords.refused(error, name: words.name) }
+            working = false
+        }
+    }
+}
+
+private extension Result where Success == TeamChatChannelWords, Failure == TeamChatChannelWords.Problem {
+    var problem: String? { if case .failure(let p) = self { p.words } else { nil } }
+}
+
+private extension TeamChatChannelWords {
+    static func refused(_ error: Error, name: String) -> String {
+        if case TeamChatAPIError.http(409, _) = error { return Problem.taken(name).words }
+        return error.localizedDescription
     }
 }
 

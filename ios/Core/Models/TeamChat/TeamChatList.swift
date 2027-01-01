@@ -80,3 +80,27 @@ enum TeamChatPeople {
 
     static func first(_ name: String) -> String { name.split(separator: " ").first.map(String.init) ?? name }
 }
+
+/// A channel's name and topic, as they can be saved.
+struct TeamChatChannelWords: Equatable {
+    let name: String
+    let topic: String
+
+    enum Problem: Error, Equatable {
+        case name, taken(String), topic
+        var words: String {
+            switch self {
+            case .name: "Pick a shorter name."
+            case .taken(let name): "There’s already a channel called \(name)."
+            case .topic: "Keep what it’s for to 250 letters."
+            }
+        }
+    }
+
+    static func check(name: String, topic: String, others: [TeamChatChannel]) -> Result<TeamChatChannelWords, Problem> {
+        guard let tidy = TeamChatChannelName.tidy(name) else { return .failure(.name) }
+        if others.contains(where: { $0.kind == .channel && $0.name?.caseInsensitiveCompare(tidy) == .orderedSame }) { return .failure(.taken(tidy)) }
+        let about = topic.trimmingCharacters(in: .whitespacesAndNewlines)
+        return about.count <= 250 ? .success(TeamChatChannelWords(name: tidy, topic: about)) : .failure(.topic)
+    }
+}

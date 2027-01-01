@@ -156,10 +156,17 @@ struct iOSTeamChatMessageRow: View {
         if !chips.isEmpty { reactions(chips).padding(.top, 6) }
         if let summary, summary.replyCount > 0, let openThread {
             Button { openThread(m) } label: {
-                Text(summary.replyCount == 1 ? "1 reply" : "\(summary.replyCount) replies").font(.ni(14, .semibold)).foregroundStyle(NI.selectedInk)
-                    .frame(minHeight: 36).contentShape(Rectangle())
+                HStack(spacing: 8) {
+                    let known = summary.participantIds.filter { store.members[$0] != nil }
+                    if !known.isEmpty { TeamChatFaces(ids: known, store: store, size: 24, overlap: 6).padding(.trailing, 1) }
+                    Text(summary.replyCount == 1 ? "1 reply" : "\(summary.replyCount) replies").font(.ni(14, .semibold)).foregroundStyle(NI.selectedInk)
+                    Text(TeamChatFormat.listTime(summary.lastReplyAt)).ni(.caption).foregroundStyle(NI.quiet)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.niPress)
+            .padding(.bottom, -8)
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -199,7 +206,11 @@ struct iOSTeamChatMessageRow: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(m.attachments, id: \.path) { a in
                 if a.isImage {
-                    TeamChatFileImage(attachment: a, store: store)
+                    Button { TeamChatGo.open(.file(a, line: TeamChatFileOpener.line(author == "You" ? "You" : TeamChatPeople.first(author), m.createdAt))) } label: {
+                        TeamChatFileImage(attachment: a, store: store)
+                    }
+                    .buttonStyle(.niPress)
+                    .accessibilityHint("Opens it")
                 } else {
                     TeamChatFileChip(attachment: a, store: store)
                 }

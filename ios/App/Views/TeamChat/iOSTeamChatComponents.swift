@@ -31,6 +31,22 @@ enum TeamChatFormat {
         return date.formatted(days < 7 ? .dateTime.weekday(.abbreviated) : .dateTime.month(.abbreviated).day())
     }
 
+    /// The same with AM or PM today: where the search found something.
+    static func foundTime(_ raw: String) -> String {
+        guard let date = TeamChatTime.date(raw), Calendar.current.isDateInToday(date) else { return listTime(raw) }
+        return date.formatted(.dateTime.hour().minute())
+    }
+
+    /// The day inside a line: "today", "yesterday", "Monday" this week, "December 20".
+    static func day(_ raw: String) -> String {
+        guard let date = TeamChatTime.date(raw) else { return "" }
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return "today" }
+        if cal.isDateInYesterday(date) { return "yesterday" }
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: date), to: .now).day ?? 99
+        return days < 7 ? date.formatted(.dateTime.weekday(.wide)) : dayTitle(raw)
+    }
+
     static func messageTime(_ raw: String) -> String { TeamChatTime.date(raw).map(time) ?? "" }
 
     /// The day a run of messages is on: "Today", "Yesterday", "December 27".
@@ -88,6 +104,7 @@ struct TeamChatAvatar: View {
 struct TeamChatFileImage: View {
     let attachment: TeamChatAttachment
     @ObservedObject var store: TeamChatStore
+    var widest: CGFloat = 260
     @State private var url: URL?
 
     var body: some View {
@@ -112,7 +129,7 @@ struct TeamChatFileImage: View {
             }
         }
         .aspectRatio(ratio, contentMode: .fit)
-        .frame(maxWidth: 260)
+        .frame(maxWidth: widest)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .task(id: attachment.path) {
             guard !store.isFixture else { return }

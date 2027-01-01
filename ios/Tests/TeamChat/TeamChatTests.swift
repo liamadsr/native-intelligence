@@ -399,6 +399,10 @@ extension TeamChatTests {
         equal(TeamChatPeople.line(1, agent: "Joseph"), "1 person and Joseph", "one person")
         equal(TeamChatPeople.line(nil, agent: "Joseph"), "One team and Joseph", "a team")
         equal(TeamChatPeople.first("Theo Park"), "Theo", "a first name")
+        let there = [channel("a")]
+        equal(TeamChatChannelWords.check(name: " Spring ", topic: " Easter ", others: there), .success(TeamChatChannelWords(name: TeamChatChannelName.tidy(" Spring ")!, topic: "Easter")), "a name and a topic, tidied")
+        equal(TeamChatChannelWords.check(name: (there[0].name ?? "").uppercased(), topic: "", others: there), .failure(.taken(TeamChatChannelName.tidy((there[0].name ?? "").uppercased())!)), "a name that is taken")
+        equal(TeamChatChannelWords.check(name: "x", topic: String(repeating: "a", count: 251), others: []), .failure(.topic), "a topic that is too long")
     }
 
     static func searchWords() {

@@ -130,7 +130,7 @@ struct AppPages: View {
     }
 }
 
-/// Team chat's own pages, as they are today.
+/// Team chat's own pages.
 struct TeamPages: View {
     let route: TeamChatRoute
 
@@ -142,6 +142,15 @@ struct TeamPages: View {
             iOSTeamChatConversationView(channelId: id, focus: focus).id("\(id):\(focus ?? "")")
         case let .thread(channelId, rootId, focus):
             iOSTeamChatThreadView(channelId: channelId, rootId: rootId, focus: focus).id("\(rootId):\(focus ?? "")")
+        case .unread: TeamChatUnreadPage()
+        case .threads: TeamChatThreadsPage()
+        case .mentions: TeamChatMentionsPage()
+        case .new: TeamChatNewMessagePage()
+        case let .search(narrow): TeamChatSearchPage(narrow: narrow)
+        case let .about(id): TeamChatChannelPage(channelId: id)
+        case let .person(id): TeamChatPersonPage(memberId: id)
+        case let .files(id): TeamChatFilesPage(channelId: id)
+        case let .file(file, line): TeamChatFilePage(file: file, line: line)
         }
     }
 }

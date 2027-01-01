@@ -18,6 +18,24 @@ enum TeamChatRoute: Hashable {
     /// A channel, scrolled to a message when one is named.
     case channel(id: String, focus: String?)
     case thread(channelId: String, rootId: String, focus: String?)
+    /// What is new, by channel.
+    case unread
+    /// The threads with something new.
+    case threads
+    /// What mentions the person: Incoming, on its mentions.
+    case mentions
+    /// Who or where a new message goes.
+    case new
+    /// Team chat's own search, with a person or a place already picked.
+    case search(TeamChatNarrow)
+    /// About a channel.
+    case about(channelId: String)
+    /// About a teammate.
+    case person(memberId: String)
+    /// The files sent in a channel or a direct message.
+    case files(channelId: String)
+    /// One file, with the line that says who sent it and when.
+    case file(TeamChatAttachment, line: String)
 }
 
 @MainActor
@@ -42,6 +60,14 @@ final class TeamChatRouter: ObservableObject {
     var chatOpen = false
 
     private init() {}
+
+    /// Opens a page in place of the one in front, so Back goes past it.
+    func replace(with route: TeamChatRoute) {
+        var path = AppRouter.shared.path
+        if !path.isEmpty { path.removeLast() }
+        path.append(.team(route))
+        AppRouter.shared.path = path
+    }
 
     func openList() {
         path = [.list]

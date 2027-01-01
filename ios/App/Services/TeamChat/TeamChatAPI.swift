@@ -64,6 +64,11 @@ final class TeamChatAPI {
         return out.id.lowercased()
     }
 
+    /// A new name or topic ("" clears the topic). The server decides who may.
+    func editChannel(id: String, name: String, topic: String) async throws {
+        let _: Ok = try await send("PATCH", "/api/account/team-chat/channels/\(id)", ["name": name, "topic": topic])
+    }
+
     func openDM(memberId: String) async throws -> String {
         struct Out: Decodable { let id: String }
         let out: Out = try await send("POST", "/api/account/team-chat/dm", ["memberId": memberId])

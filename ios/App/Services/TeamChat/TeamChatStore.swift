@@ -81,7 +81,10 @@ final class TeamChatStore: ObservableObject {
             }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: .userSignedOut)
-            .sink { [weak self] _ in Task { await self?.switchTo(workspaceId: nil) } }
+            .sink { [weak self] _ in
+                TeamChatSearches.forget()
+                Task { await self?.switchTo(workspaceId: nil) }
+            }
             .store(in: &cancellables)
     }
 
@@ -193,8 +196,8 @@ final class TeamChatStore: ObservableObject {
 
     /// The channel read up to now: its count goes at once, the server's mark follows.
     func markRead(channelId: String) {
-        guard !isFixture else { return }
         channels = TeamChatUnread.markingRead(channels, channelId: channelId)
+        guard !isFixture else { return }
         refreshBadge(local: true)
         Task {
             try? await api.markRead(channelId: channelId)
@@ -203,10 +206,10 @@ final class TeamChatStore: ObservableObject {
     }
 
     func markThreadRead(rootId: String) {
-        guard !isFixture else { return }
         let next = TeamChatUnread.markingThreadRead(channels, threads: threads, rootId: rootId)
         channels = next.channels
         threads = next.threads
+        guard !isFixture else { return }
         refreshBadge(local: true)
         Task {
             try? await api.markThreadRead(rootId: rootId)
@@ -246,7 +249,14 @@ final class TeamChatStore: ObservableObject {
         return id
     }
 
+    func editChannel(id: String, name: String, topic: String) async throws {
+        try await api.editChannel(id: id, name: name, topic: topic)
+        await refresh()
+    }
+
+    /// The person's conversation with a teammate, or with themselves: the one the list has, else a new one.
     func openDM(with memberId: String) async throws -> String {
+        if let known = channels.first(where: { $0.kind == .dm && $0.dmMemberId == memberId }) { return known.id }
         let id = try await api.openDM(memberId: memberId)
         await refresh()
         return id
@@ -433,10 +443,11 @@ final class TeamChatStore: ObservableObject {
     private var fixtureAgentName: String?
 
     /// Fill the store from fixtures (made-up people), for the screens' DEBUG preview build.
-    func loadFixture(channels: [TeamChatChannel], members: [TeamChatMember], me: String, agentName: String) {
+    func loadFixture(channels: [TeamChatChannel], threads: [TeamChatThreadUnread] = [], members: [TeamChatMember], me: String, agentName: String) {
         isFixture = true
         fixtureAgentName = agentName
         self.channels = TeamChatUnread.sorted(channels)
+        self.threads = threads
         self.memberList = members
         self.members = Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         self.me = me

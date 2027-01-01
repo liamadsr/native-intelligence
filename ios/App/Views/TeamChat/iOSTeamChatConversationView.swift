@@ -4,7 +4,8 @@
 //
 //  A channel or a DM: its messages (older ones load as you scroll up), live,
 //  read while on screen; opened at a message from a push, scrolled there and
-//  lit for a moment. The bell says how loud it is.
+//  lit for a moment. Its name is at the left: pressed, it opens the page about
+//  the channel or the person.
 //
 //  The thread view is the same list for one thread: its root on top, then
 //  its replies, and a box that replies there.
@@ -17,7 +18,6 @@ struct iOSTeamChatConversationView: View {
     @ObservedObject private var store: TeamChatStore
     @ObservedObject private var latest = TeamChatLatest.shared
     @ObservedObject private var calls = TeamCallCenter.shared
-    @State private var choosingBell = false
 
     init(channelId: String, focus: String? = nil, store: TeamChatStore? = nil) {
         let store = store ?? .shared
@@ -51,18 +51,35 @@ struct iOSTeamChatConversationView: View {
         return calls.available
     }
 
+    /// A note to self: nobody to call, and no page about them.
+    private var isMine: Bool { channel?.kind == .dm && channel?.dmMemberId == store.me }
+    private var showsCall: Bool { canCall && !isClosed && !isMine && channel != nil }
+
+    private var title: String {
+        guard let channel else { return "" }
+        return isMine ? store.members[channel.dmMemberId ?? ""]?.name ?? "You" : store.heading(of: channel)
+    }
+    private var line: String? {
+        guard let channel else { return nil }
+        if isClosed { return "Closed" }
+        if isMine { return "Only you can read this" }
+        if channel.kind == .dm { return "Direct message" }
+        return TeamChatPeople.line(TeamChatPeople.readers(of: channel, members: store.memberList, teams: latest.teams)?.count, agent: store.agentName)
+    }
+    private var about: (() -> Void)? {
+        guard let channel, !isClosed, !isMine else { return nil }
+        if channel.kind == .channel { return { TeamChatGo.open(.about(channelId: channel.id)) } }
+        return channel.dmMemberId.map { id in { TeamChatGo.open(.person(memberId: id)) } }
+    }
+
     var body: some View {
         NIPageFrame(leading: .back) {
-            NIBarTitle(channel.map(store.heading(of:)) ?? "")
+            TeamChatPill(title: title, detail: line, open: about).opacity(channel == nil ? 0 : 1).teamHeader(full: !showsCall)
         } trailing: {
-            if let channel, !isClosed {
-                if canCall {
-                    NIRoundButton(icon: "phone", label: calls.session?.channelId == channel.id.lowercased() ? "Open the call" : "Call \(name)") {
-                        Task { await calls.call(channelId: channel.id, kind: channel.kind, label: store.title(of: channel)) }
-                    }
+            if let channel, showsCall {
+                NIRoundButton(icon: "phone", label: calls.session?.channelId == channel.id.lowercased() ? "Open the call" : "Call \(name)") {
+                    Task { await calls.call(channelId: channel.id, kind: channel.kind, label: store.title(of: channel)) }
                 }
-                NIRoundButton(icon: "bell", label: "When to hear about it") { choosingBell = true }
-                    .accessibilityValue(TeamChatBellSheet.words(channel.notify))
             }
         } content: {
             TeamChatMessageList(model: model, closed: isClosed, header: { EmptyView() }) { message in
@@ -85,17 +102,14 @@ struct iOSTeamChatConversationView: View {
                         Text("This channel is closed. You can still read it.").ni(.small).foregroundStyle(NI.quiet)
                             .frame(maxWidth: .infinity).padding(.vertical, 14).background(NI.background)
                     } else {
-                        iOSTeamChatComposer(model: model, placeholder: "Message \(name)",
+                        iOSTeamChatComposer(model: model, placeholder: isMine ? "Message yourself" : "Message \(channel?.kind == .dm ? TeamChatPeople.first(name) : name)",
                                             context: "The person is in team chat, in \(channel?.kind == .dm ? "their messages with" : "the channel") \(name) (channel id \(model.channelId)).")
                     }
                 }
             }
         }
-        .task { if channel == nil { await latest.refresh(store) } }
-        .sheet(isPresented: $choosingBell) { if let channel { TeamChatBellSheet(channel: channel, store: store) } }
-        #if DEBUG
-        .task { if PreviewServer.value("-previewPage") == "PhBell" { choosingBell = true } }
-        #endif
+        // A closed channel, or who a team's channel is for.
+        .task { if channel == nil || channel?.teamId != nil { await latest.refresh(store) } }
     }
 }
 
@@ -127,10 +141,7 @@ struct iOSTeamChatThreadView: View {
 
     var body: some View {
         NIPageFrame(leading: .back) {
-            VStack(spacing: 0) {
-                NIBarTitle("Thread")
-                if let channel { Text(store.heading(of: channel)).ni(.caption).foregroundStyle(NI.quiet).lineLimit(1) }
-            }
+            TeamChatPill(title: "Thread", detail: channel.map(store.heading(of:))) { TeamChatGo.channel(model.channelId) }.teamHeader(full: true)
         } trailing: { EmptyView() } content: {
             TeamChatMessageList(model: model, closed: isClosed, header: { root }, openThread: nil)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -201,9 +212,11 @@ struct TeamChatMessageList<Header: View>: View {
                         if before == nil || !TeamChatFormat.sameDay(before!.createdAt, item.message.createdAt) {
                             dayDivider(item.message.createdAt)
                         }
+                        let isNew = item.message.id == model.newFrom
+                        if isNew { TeamChatNewLine().padding(.horizontal, 20) }
                         iOSTeamChatMessageRow(
                             shown: item,
-                            continues: TeamChatTimeline.continues(previous, item.message) && !(previous.map { !TeamChatFormat.sameDay($0.createdAt, item.message.createdAt) } ?? false),
+                            continues: !isNew && TeamChatTimeline.continues(previous, item.message) && !(previous.map { !TeamChatFormat.sameDay($0.createdAt, item.message.createdAt) } ?? false),
                             model: model,
                             closed: closed,
                             highlighted: highlighted == item.message.id || model.editing?.id == item.message.id,
@@ -262,7 +275,7 @@ struct TeamChatMessageList<Header: View>: View {
     }
 
     private func dayDivider(_ raw: String) -> some View {
-        Text(TeamChatFormat.dayTitle(raw)).ni(.small).foregroundStyle(NI.quiet)
+        Text(TeamChatFormat.dayTitle(raw)).font(.ni(16)).foregroundStyle(NI.quiet)
             .frame(maxWidth: .infinity)
             .padding(.top, 2)
             .padding(.bottom, -1)
@@ -273,8 +286,9 @@ struct TeamChatMessageList<Header: View>: View {
         if let channel = model.channel {
             let name = model.store.name(of: channel)
             VStack(spacing: 5) {
-                Text(channel.kind == .channel ? "This is the start of \(name)" : "Nothing between you and \(name) yet").ni(.title)
-                Text(channel.kind == .channel ? (channel.topic?.isEmpty == false ? "\(channel.topic ?? ""). " : "") + "Everyone in this space can read it from here on." : "Only the two of you can read it.")
+                let mine = channel.kind == .dm && channel.dmMemberId == model.me
+                Text(channel.kind == .channel ? "This is the start of \(name)" : mine ? "Notes to yourself" : "Nothing between you and \(name) yet").ni(.title)
+                Text(channel.kind == .channel ? (channel.topic?.isEmpty == false ? "\(channel.topic ?? ""). " : "") + "\(TeamChatInfo.readers(channel))." : mine ? "Only you can read this." : "Only the two of you can read it.")
                     .ni(.sub).foregroundStyle(NI.quiet).frame(maxWidth: 300)
             }
             .foregroundStyle(NI.foreground)
