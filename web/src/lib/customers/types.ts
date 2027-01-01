@@ -17,7 +17,8 @@ export const QUOTE_STATUSES = ['new', 'sent', 'accepted', 'declined', 'booked', 
 export type QuoteStatus = (typeof QUOTE_STATUSES)[number]
 
 /** A customer's way in (meeting_booking.channel): by text, on the booking page, by a call, or the owner. */
-export const BOOKING_SOURCES = ['sms', 'link', 'phone', 'owner'] as const
+/** web: picked in the chat on the business's website (migration 766). */
+export const BOOKING_SOURCES = ['sms', 'link', 'phone', 'owner', 'web'] as const
 export type BookingSource = (typeof BOOKING_SOURCES)[number]
 
 export const BOOKING_STATES = ['requested', 'confirmed', 'declined', 'expired', 'cancelled'] as const

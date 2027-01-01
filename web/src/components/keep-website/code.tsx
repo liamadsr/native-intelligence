@@ -17,7 +17,7 @@ const DOING: Record<Exclude<ChangeCard['state'], 'awaiting_yes'>, [title: string
   merging: ['Putting it online', 'Your website’s host takes a few minutes.'],
   deploying: ['Putting it online', 'Your agent checks your website when it’s up.'],
 }
-const ASK: Record<ChangeCard['kind'], string> = { form: 'Put this change online?', button: 'Put the button online?', edit: 'Put this change online?', undo: 'Undo it on your website?', off: 'Take it off your website?' }
+const ASK: Record<ChangeCard['kind'], string> = { form: 'Put this change online?', button: 'Put the button online?', edit: 'Put this change online?', undo: 'Undo it on your website?', off: 'Take it off your website?', chat: 'Put the chat on your website?', chat_off: 'Take the chat off your website?' }
 
 export function ChangeAsk({ change, busy, answer, watched, name }: { change: ChangeCard; busy: string | null; answer: (card: string, yes: boolean) => void; watched: boolean; name?: string }) {
   const see = change.previewUrl ?? change.prUrl
@@ -31,7 +31,7 @@ export function ChangeAsk({ change, busy, answer, watched, name }: { change: Cha
       watched={watched}
       actions={
         <>
-          <Pill disabled={!!busy} onClick={() => answer(card, true)}>{change.kind === 'off' ? 'Take it off' : change.kind === 'undo' ? 'Undo it' : 'Put it online'}</Pill>
+          <Pill disabled={!!busy} onClick={() => answer(card, true)}>{change.kind === 'off' || change.kind === 'chat_off' ? 'Take it off' : change.kind === 'chat' ? 'Put it on' : change.kind === 'undo' ? 'Undo it' : 'Put it online'}</Pill>
           {look}
           <Pill variant="ghost" disabled={!!busy} onClick={() => answer(card, false)}>Not now</Pill>
         </>

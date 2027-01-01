@@ -123,7 +123,7 @@ export interface CodeView {
 }
 export interface ChangeCard {
   id: string
-  kind: 'form' | 'button' | 'edit' | 'undo' | 'off'
+  kind: 'form' | 'button' | 'edit' | 'undo' | 'off' | 'chat' | 'chat_off'
   /** The form it connects or puts back. */
   form: string | null
   state: 'preparing' | 'awaiting_yes' | 'merging' | 'deploying'

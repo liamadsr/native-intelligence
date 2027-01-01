@@ -37,8 +37,10 @@ export async function formOnline(svc: SupabaseClient, change: Wired, pageUrl: st
   if (form) await updateForm(svc, change.workspaceId, form.id, { page_url: pageUrl })
 }
 
-/** "Disconnect your website": one change that takes off what the agent added. Its request, word for word, is how it is known. */
-export const TAKE_OFF = 'Take everything you added off my website: the lines that send a copy of my forms to Native Intelligence, and the “Book a time” button. My forms keep working as they did before.'
+/** "Disconnect your website": one change that takes off what the agent added. How its request starts is how it is known. */
+const TAKE_ALL = 'Take everything you added off my website'
+export const TAKE_OFF = `${TAKE_ALL}: the lines that send a copy of my forms to Native Intelligence, the “Book a time” button, and the website chat’s script line. My forms keep working as they did before.`
+export const isTakeAllOff = (request: string): boolean => request.startsWith(TAKE_ALL)
 
 /**
  * Every form is off the list and its link takes nothing more; the website is
@@ -52,4 +54,7 @@ export async function disconnectForms(svc: SupabaseClient, workspaceId: string, 
   const { error: keyFailed } = !opts.key ? { error: null } : await svc.from('quote_intake_key').update({ revoked_at: new Date().toISOString() }).eq('workspace_id', workspaceId).is('revoked_at', null)
   if (keyFailed) throw new Error(`quote_intake_key update failed: ${keyFailed.message}`)
   await dropKeep(svc, workspaceId)
+  // The chat was for this website: its button stops asking at once. Its conversations stay.
+  const { error: chatFailed } = await svc.from('site_chat').update({ state: 'off', seen_at: null, gone_at: null, told_gone_at: null }).eq('workspace_id', workspaceId)
+  if (chatFailed) console.error('[website] its chat was not switched off:', chatFailed.message)
 }

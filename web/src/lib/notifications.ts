@@ -106,6 +106,12 @@ export const NOTIFICATION_TYPES = [
   // changed). Both target the contact, whose page has the reply to approve.
   'lead_new',
   'lead_waiting',
+  // Website chat (migration 766, src/lib/site-chat/tell.ts): somebody on the
+  // business's website waits for a person, and one reminder. Target
+  // `site_chat_thread`; read for everyone once somebody answers. Written by
+  // tell.ts only (never through createNotification).
+  'site_chat_waiting',
+  'site_chat_reminder',
 ] as const
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
@@ -141,6 +147,8 @@ export interface CreateNotificationParams {
     | 'attachment'
     // A comment on a deal or a table's row opens that row (migration 754).
     | 'data_row'
+    // A conversation on the business's website (migration 766).
+    | 'site_chat_thread'
   targetId?: string
   contextType?: string
   contextId?: string

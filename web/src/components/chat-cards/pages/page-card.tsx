@@ -143,8 +143,8 @@ export function usePagePlace({ toolCallId, spec, store }: PageCardProps) {
   // of its items, reusing this card: chat-panel openCardHere) moves it there,
   // at mount too (the card may have been collapsed when it was written).
   useCardNavStoreSync(store, nav, (current) => {
-    const kept = store.state(toolCallId).at
-    return kept === undefined ? undefined : { ...current, at: kept }
+    const { at, tab } = store.state(toolCallId)
+    return at === undefined && tab === undefined ? undefined : { ...current, ...(at === undefined ? {} : { at }), ...(tab === undefined ? {} : { tab }) }
   })
   const go = React.useCallback((at: PagePlace | null, tab?: string) => set({ at, tab }), [set])
   const setTab = React.useCallback((tab: string) => set({ ...get(), tab }), [set, get])

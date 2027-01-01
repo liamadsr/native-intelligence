@@ -115,8 +115,11 @@ export function deepLinkCard(params: URLSearchParams): { param: string; also?: s
     const id = params.get(param)
     if (!id || !DEEP_LINK_ID.test(id)) continue
     const place = cardForTarget({ type, id })
-    if (place) return { param: PAGE_DEEP_LINK_PARAM, also: [param], request: { spec: place.spec, from: 'link', ...(workspaceId ? { workspaceId } : {}) } }
+    if (place) return { param: PAGE_DEEP_LINK_PARAM, also: [param], request: { spec: place.spec, from: 'link', ...(place.seed ? { seed: place.seed } : {}), ...(workspaceId ? { workspaceId } : {}) } }
   }
+  // The Website page on one of its steps (`&tab=chat`, in an email about the chat).
+  const step = slug === 'website' && params.get('tab') ? cardForTarget({ type: 'page', slug, tab: params.get('tab') }) : null
+  if (step?.seed) return { param: PAGE_DEEP_LINK_PARAM, also: ['tab'], request: { spec: step.spec, seed: step.seed, from: 'link', ...(workspaceId ? { workspaceId } : {}) } }
   return { param: PAGE_DEEP_LINK_PARAM, request: { spec: page.spec, from: 'link', ...(workspaceId ? { workspaceId } : {}) } }
 }
 

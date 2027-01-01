@@ -9,7 +9,7 @@
 
 import type { LeadSendFailure } from './failure'
 
-export const LEAD_SOURCES = ['phone', 'email', 'form', 'booking', 'text', 'manual'] as const
+export const LEAD_SOURCES = ['phone', 'email', 'form', 'booking', 'text', 'chat', 'manual'] as const
 export type LeadSource = (typeof LEAD_SOURCES)[number]
 
 export const LEAD_SOURCE_LABELS: Readonly<Record<LeadSource, string>> = {
@@ -18,6 +18,7 @@ export const LEAD_SOURCE_LABELS: Readonly<Record<LeadSource, string>> = {
   form: 'Website form',
   booking: 'Booking',
   text: 'Text',
+  chat: 'Website chat',
   manual: 'Added by hand',
 }
 
@@ -343,7 +344,7 @@ export function leadClock(
 
 /** "Called today at 9:46 AM": the line under the name on a phone. */
 export function lastInTouch(lead: Pick<LeadDetail, 'last_source' | 'last_contact_at'>, now: number): string {
-  const did: Readonly<Record<LeadSource, string>> = { phone: 'Called', email: 'Emailed', form: 'Filled in your form', booking: 'Booked', text: 'Texted', manual: 'Added' }
+  const did: Readonly<Record<LeadSource, string>> = { phone: 'Called', email: 'Emailed', form: 'Filled in your form', booking: 'Booked', text: 'Texted', chat: 'Wrote on your website', manual: 'Added' }
   const at = new Date(lead.last_contact_at)
   const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   const days = Math.round((start(new Date(now)) - start(at)) / 86_400_000)

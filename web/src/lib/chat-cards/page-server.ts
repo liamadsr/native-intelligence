@@ -166,6 +166,7 @@ async function candidates(scope: PageScope, type: PagePlaceType, resolved: Resol
     case 'agent_link_exchange':
     case 'team_chat_channel':
     case 'team_chat_message':
+    case 'website_chat':
     case 'seo_audit':
     case 'seo_rank_tracker':
     case 'seo_ai_tracker':
@@ -423,6 +424,7 @@ async function checkPlace(scope: PageScope, kind: PageKind, place: PagePlace): P
     case 'agent_link_exchange':
     case 'team_chat_channel':
     case 'team_chat_message':
+    case 'website_chat':
     case 'seo_audit':
     case 'seo_rank_tracker':
     case 'seo_ai_tracker':
