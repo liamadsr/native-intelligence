@@ -3,7 +3,6 @@ import SwiftUI
 /// Everything: the computer's left column. You rarely need it, because you can ask.
 struct MenuPage: View {
     @ObservedObject private var workspace = WorkspaceService.shared
-    @ObservedObject private var chat = ChatSessionStore.shared.general
     @ObservedObject private var team = TeamChatStore.shared
     @State private var switching = false
     /// The sections this workspace has; nil shows them all until it is known.
@@ -27,20 +26,12 @@ struct MenuPage: View {
         } content: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    row("Chats", icon: "message-circle", NI.Ink.blue) { .chats }
                     row("Mail", .mail, needs: "email") { .mail(.list) }
                     row("Calendar", .calendar) { .calendar(.day(nil)) }
                     row("Team chat", .teamChat, count: team.channels.reduce(0) { $0 + $1.unread }) { .team(.list) }
                     row("Drive", .drive) { .drive(.list) }
                     row("Captures", icon: "audio-lines", NI.Ink.indigo) { .captures(.list) }
-                    if !recent.isEmpty {
-                        NIListHead("Recent chats")
-                        ForEach(recent) { item in
-                            Button { router.open(.earlierChat(id: item.id, title: name(item))) } label: {
-                                NIRow(title: name(item), minHeight: 48, line: false, trail: { if let at = item.at { Text(TodoRules.past(at)).lineLimit(1) } }).padding(.horizontal, 6)
-                            }
-                            .buttonStyle(.niPress)
-                        }
-                    }
                     if has("crm") {
                         NIListHead("Customers")
                         row("Leads", icon: "phone-incoming", NI.Ink.amber) { .leads(.list) }
@@ -69,7 +60,6 @@ struct MenuPage: View {
         }
         .sheet(isPresented: $switching) { SpacesSheet() }
         .task {
-            await chat.loadChatHistory()
             struct Answer: Decodable { let edition: String?; let effectiveFeatures: Features? }
             enum Features: Decodable {
                 case all, some([String])
@@ -90,9 +80,6 @@ struct MenuPage: View {
     }
 
     private func has(_ feature: String?) -> Bool { feature == nil || features == nil || features!.contains(feature!) }
-
-    private var recent: [iOSChatHistoryItem] { Array(chat.chatSessions.filter { $0.id != chat.currentSessionId }.prefix(8)) }
-    private func name(_ item: iOSChatHistoryItem) -> String { [item.title, item.preview].compactMap { $0 }.first { !$0.isEmpty } ?? "A chat" }
 
     @ViewBuilder
     private func row(_ title: String, _ section: NISection, needs feature: String? = nil, count: Int = 0, to route: @escaping () -> AppRoute) -> some View {

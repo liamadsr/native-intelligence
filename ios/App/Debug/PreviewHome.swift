@@ -2,7 +2,7 @@
 import Foundation
 
 extension PreviewServer {
-    static let homePages: [String: [AppRoute]] = ["PhMenu": [.menu], "PhSpaces": [.menu], "PhAsked": [.mail(.list)], "PhSearch": [.menu, .search], "PhSearchNone": [.menu, .search], "PhSpacesRec": [.menu], "PhChatPlan": [.earlierChat(id: UUID(), title: "Valentine’s week, day by day")],
+    static let homePages: [String: [AppRoute]] = ["PhMenu": [.menu], "PhMenuNew": [.menu], "PhChats": [.menu, .chats], "PhChatsNone": [.menu, .chats], "PhChatNew": [.menu, .chats, .newChat], "PhSpaces": [.menu], "PhAsked": [.mail(.list)], "PhSearch": [.menu, .search], "PhSearchNone": [.menu, .search], "PhSpacesRec": [.menu], "PhChatPlan": [.earlierChat(id: UUID(), title: "Valentine’s week, day by day")],
                                                   "PhChatAsk": [.earlierChat(id: UUID(), title: "The spring page")], "PhChatLoading": [.earlierChat(id: UUID(), title: "Valentine’s Day ordering")],
                                                   "PhAnswerBig": [.answer(LongAnswer(plan, asked: "Valentine’s week, day by day")!, at: .now.addingTimeInterval(-86_400))]]
 

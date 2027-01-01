@@ -345,7 +345,7 @@ struct NITabBar: View {
     private func place(_ place: AppRouter.Place, _ icon: String?, _ name: String, count: Int = 0, says: String = "need you") -> some View {
         let on = router.place == place
         return Button { router.go(to: place) } label: {
-            Group { if let icon { NIIcon(icon, size: 28) } else { AgentNowFace(size: 28) } }
+            Group { if let icon { NIIcon(icon, size: 28) } else { AgentNowFace(size: 29, counted: true) } }
                 .foregroundStyle(on ? NI.foreground : NI.quiet)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background { if on { Capsule().fill(NI.tintActive) } }

@@ -93,6 +93,8 @@ struct AppPages: View {
         switch route {
         case .menu: MenuPage()
         case .search: SearchPage()
+        case .chats: ChatsPage()
+        case .newChat: EarlierChatPage()
         case .earlierChat(let id, let title): EarlierChatPage(id: id, title: title)
         case .answer(let answer, let at): AnswerPage(answer: answer, at: at)
         case .agents(let route): AgentsPages(route: route)

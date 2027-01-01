@@ -43,6 +43,8 @@ struct HomeView: View {
 /// The agent as it is at this moment: in the top bar of Home, or in the bottom bar.
 struct AgentNowFace: View {
     let size: CGFloat
+    /// A number beside it says how many things need the person, where its own dot would be.
+    var counted = false
     @ObservedObject private var chat = ChatSessionStore.shared.general
     @ObservedObject private var needs = NeedsYou.shared
     @ObservedObject private var first = FirstTalk.shared
@@ -55,7 +57,7 @@ struct AgentNowFace: View {
         if drafts.dictating { return .listening }
         if chat.isProcessing { return .working }
         if chat.lastError != nil { return .failed }
-        return needs.count > 0 ? .needs : .resting
+        return needs.count > 0 && !counted ? .needs : .resting
     }
 }
 
@@ -453,26 +455,34 @@ struct AnswerPage: View {
     }
 }
 
-/// A chat from before, by itself. It can be gone on with.
+/// A chat from before, by itself. It can be gone on with. Without an id it is a new one.
 struct EarlierChatPage: View {
-    let id: UUID
-    let title: String
+    var id: UUID?
+    var title = "New chat"
     @StateObject private var chat = iOSEveChatViewModel()
     @ObservedObject private var cards = CardActions.shared
 
     var body: some View {
         NIPageFrame(leading: .back, ask: NIAsk(placeholder: !chat.inputRequests.isEmpty ? "Or say it your way" : chat.justChanged ? "What else should change?" : "Message",
-                                                context: "The person has the earlier chat “\(title)” (conversation \(id.uuidString.lowercased())) open.", submit: { words in
+                                                context: (id ?? chat.currentSessionId).map { "The person has the earlier chat “\(title)” (conversation \($0.uuidString.lowercased())) open." }, submit: { words in
             do { try await chat.say(words, about: ChatTray.shared.context(nil), files: ChatTray.shared.ready); return true }
             catch { Toasts.shared.show(AppAPI.words(error)); return false }
         }, takesFiles: true)) { NIBarTitle(title) } trailing: { EmptyView() } content: {
-            Conversation(chat: chat)
+            if id == nil, chat.messages.isEmpty {
+                VStack(spacing: 20) {
+                    iOSAgentOrb(status: .resting, size: 56).accessibilityHidden(true)
+                    Text("What do you need?").ni(.title).foregroundStyle(NI.foreground)
+                    Spacer()
+                }
+                .padding(.top, 150)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else { Conversation(chat: chat) }
         }
         .task {
             #if DEBUG
             if PreviewServer.on, let page = PreviewServer.value("-previewPage") { return chat.showPreview(page) }
             #endif
-            if chat.currentSessionId == nil { await chat.loadSession(id) }
+            if let id, chat.currentSessionId == nil { await chat.loadSession(id) }
         }
     }
 }

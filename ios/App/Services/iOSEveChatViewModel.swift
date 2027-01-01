@@ -17,6 +17,8 @@ struct iOSChatHistoryItem: Identifiable {
     let preview: String?
     let legacy: Bool
     var at: Date?
+
+    var name: String { [title, preview].compactMap { $0 }.first { !$0.isEmpty } ?? "A chat" }
 }
 
 /// Native presentation of the web's conversations and teammate threads.
@@ -25,6 +27,7 @@ final class iOSEveChatViewModel: ObservableObject {
     @Published private(set) var messages: [AgentMessage] = []
     @Published private(set) var currentSessionId: UUID?
     @Published private(set) var chatSessions: [iOSChatHistoryItem] = []
+    @Published private(set) var historyFailed = false
     @Published private(set) var agents: [iOSChatAgent] = []
     @Published private(set) var selectedAgent: iOSChatAgent?
     @Published private(set) var isLoadingAgents = false
@@ -459,8 +462,8 @@ final class iOSEveChatViewModel: ObservableObject {
                 .eq("user_id", value: owner.uuidString.lowercased())
                 .eq("entity_type", value: "general").order("last_message_at", ascending: false).limit(100).execute().value) ?? []
             history += old.map { iOSChatHistoryItem(id: $0.id, title: $0.title, preview: $0.preview, legacy: true, at: $0.lastMessageAt ?? $0.updatedAt) }
-            if generation == stamp { chatSessions = history }
-        } catch { if generation == stamp { lastError = "Couldn’t load chat history. \(error.localizedDescription)" } }
+            if generation == stamp { chatSessions = history; historyFailed = false }
+        } catch { if generation == stamp { historyFailed = true } }
     }
 
     /// What was written while the app was away (the agent writes into this conversation by itself).
@@ -585,7 +588,7 @@ final class iOSEveChatViewModel: ObservableObject {
 extension iOSEveChatViewModel {
     func setPreview(state page: String) {
         isLoadingThread = page == "PhChatLoading"
-        chatSessions = [("Valentine’s week, day by day", -1), ("The spring page", -1), ("Valentine’s Day ordering", -3), ("Is the website doing anything?", -8)].map {
+        chatSessions = page == "PhChatsNone" ? [] : [("Valentine’s week, day by day", -1), ("The spring page", -1), ("Valentine’s Day ordering", -3), ("Is the website doing anything?", -8)].map {
             iOSChatHistoryItem(id: UUID(), title: $0, preview: nil, legacy: false, at: Date().addingTimeInterval(Double($1) * 86_400))
         }
         if page == "PhChatFail" { lastError = "The connection dropped on the way." }

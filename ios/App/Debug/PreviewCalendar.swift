@@ -27,7 +27,7 @@ extension PreviewServer {
             event("ev7", "Pick up vases", at(11, 0, day: 1), at(12, 0, day: 1)),
         ]
         return [
-            Answer("GET", "/api/calendar/events?maxResults=500*", "{\"events\":[\(events.joined(separator: ","))]}"),
+            Answer("GET", "/api/calendar/events?maxResults=500*", "{\"events\":[\((value("-previewPage") == "PhDaySheetEmpty" ? [] : events).joined(separator: ","))]}"),
             Answer("GET", "/api/account/contacts?limit=5&search=amara*", #"{"contacts":[{"id":"c5","full_name":"Amara Reyes","email":"amara@alder.example","job_title":"Runs events at the hotel","company":null}],"total":1}"#),
             Answer("GET", "/api/account/pipelines/deals?contact_id=c5", #"{"deals":[{"id":"deal1","name":"Easter at The Alder Hotel","status":"open","value":3000,"currency":"USD"}]}"#),
         ]

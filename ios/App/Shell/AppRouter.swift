@@ -5,6 +5,9 @@ import SwiftUI
 enum AppRoute: Hashable {
     case menu
     case search
+    /// Every chat with the agent.
+    case chats
+    case newChat
     /// A chat from before, by its id.
     case earlierChat(id: UUID, title: String)
     /// A long answer of the agent's, all of it.

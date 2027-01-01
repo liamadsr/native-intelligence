@@ -84,20 +84,7 @@ struct SettingsPage: View {
 
     var body: some View {
         NIPage("Settings", refresh: { await load() }) {
-            HStack(spacing: 9) {
-                NIIcon("search", size: 18).foregroundStyle(NI.quiet)
-                TextField("", text: $asked, prompt: Text("Search settings").foregroundStyle(NI.quiet))
-                    .font(.ni(16)).foregroundStyle(NI.foreground).autocorrectionDisabled().submitLabel(.search)
-                    .accessibilityLabel("Search settings")
-                if !asked.isEmpty {
-                    Button { asked = "" } label: { NIIcon("x", size: 17).frame(width: 44, height: 44) }.buttonStyle(.niPress).foregroundStyle(NI.quiet).accessibilityLabel("Clear")
-                        .padding(.trailing, -14)
-                }
-            }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 46)
-            .background(NI.muted, in: Capsule())
-            .padding(.top, 4)
+            NISearchField(placeholder: "Search settings", words: $asked).padding(.top, 4)
             let groups = groups
             ForEach(groups, id: \.title) { group in
                 NIGroup(group.title, inset: 37) {
