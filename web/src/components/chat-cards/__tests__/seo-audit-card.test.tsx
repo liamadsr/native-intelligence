@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 /**
- * SEO's Site audit card: the first run (what an audit does, the address
- * prefilled, Start audit), the index (a row per audit, its findings by
- * severity or its status, the run rail of a live one, New audit waiting
- * while one runs), one audit as the card's place (tiles, the severity bar,
- * Findings opened in place with their pages read on demand, Pages as the
- * card's tab), a failed or stopped audit, and the start dialog's inline
- * error and its 409 (the running audit opens instead).
+ * SEO's Site audit in its card: what the card itself has to get right. The
+ * list of checks and how each ended, one check as the card's place with its
+ * tab, its breadcrumb and menu in the card's header, stopping, deleting, and
+ * one check at a time. The fix list's own behaviour is tested over the real
+ * routes in app/account/(dashboard)/seo/__tests__/fix-list-page.test.tsx.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as React from 'react'
@@ -22,7 +20,8 @@ vi.mock('thinking-orbs', () => ({ ThinkingOrb: () => React.createElement('span',
 import SeoAuditCard from '../pages/seo-audit-card'
 import type { PageCardSpec } from '@/lib/chat-cards/pages'
 import type { ChatCardStore } from '../card-store'
-import type { SiteAuditDetail, SiteAuditIssueRow, SiteAuditPageRow, SiteAuditView } from '@/lib/seo/audit/view'
+import type { SiteAuditDetail, SiteAuditPageRow, SiteAuditView } from '@/lib/seo/audit/view'
+import type { FixListView } from '@/lib/seo/fixes/types'
 
 const spec: PageCardSpec = { kind: 'seo_audit', title: 'Site audit' }
 const LIMITS = { min_pages: 10, default_pages: 100, max_pages: 1000 }
@@ -40,6 +39,7 @@ const audit = (id: string, extra: Partial<SiteAuditView> = {}): SiteAuditView =>
   pages_crawled: 42,
   pages_queued: 42,
   counts: { critical: 2, warning: 0, info: 5 },
+  to_fix: 5,
   error: null,
   started_by: 'user-me',
   created_at: '2026-11-12T10:00:00Z',
@@ -51,17 +51,24 @@ const DONE = audit(A1)
 const RUNNING = audit(A2, { host: 'shop.fernhillstudio.example', status: 'running', phase: 'crawl', pages_crawled: 17, pages_queued: 60, counts: { critical: 0, warning: 0, info: 0 }, completed_at: null })
 const FAILED = audit(A3, { host: 'old.fernhillstudio.example', status: 'failed', phase: 'discovery', pages_crawled: 0, pages_queued: 0, counts: { critical: 0, warning: 0, info: 0 }, error: 'The site did not answer.' })
 
-const DETAIL: SiteAuditDetail = {
-  audit: DONE,
-  issues: [
-    { type: 'broken-internal-link', severity: 'critical', title: 'Broken internal link', explanation: 'Links that go nowhere.', how_to_fix: 'Point them at a live page.', count: 4, pages: 3 },
-    { type: 'missing-title', severity: 'critical', title: 'Missing title tag', explanation: 'No title.', how_to_fix: 'Add one.', count: 1, pages: 1 },
-    { type: 'title-too-long', severity: 'info', title: 'Title too long', explanation: 'Cut off.', how_to_fix: 'Shorten it.', count: 5, pages: 5 },
-  ],
+const DETAIL: SiteAuditDetail = { audit: DONE, issues: [] }
+const LIST: FixListView = {
+  mode: 'none',
+  host: 'fernhillstudio.example',
+  place: null,
+  canChange: false,
+  pages: { read: 42, gone: 0, hidden: 0 },
+  rows: [],
+  couldFix: 0,
+  work: null,
+  busy: null,
+  fixed: [],
+  byHand: [],
+  readers: null,
+  questions: [],
+  ignored: [],
+  cut: null,
 }
-const BROKEN: SiteAuditIssueRow[] = [
-  { id: 'i1', type: 'broken-internal-link', severity: 'critical', page_id: 'p1', page_url: 'https://fernhillstudio.example/journal/spring', details: { targetUrl: 'https://fernhillstudio.example/old-shop', targetStatus: 404 } },
-]
 const PAGES: SiteAuditPageRow[] = [
   { id: 'p1', url: 'https://fernhillstudio.example/', status_code: 200, fetch_class: 'ok', redirect_url: null, title: 'Fernhill Studio', meta_description: null, canonical_url: null, h1_count: 1, word_count: 812, images_total: 4, images_missing_alt: 0, internal_link_count: 24, external_link_count: 3, has_structured_data: true, is_indexable: true, crawl_depth: 0, in_sitemap: true, response_time_ms: 210 },
   { id: 'p2', url: 'https://fernhillstudio.example/old-shop', status_code: 404, fetch_class: 'ok', redirect_url: null, title: null, meta_description: null, canonical_url: null, h1_count: 0, word_count: 0, images_total: 0, images_missing_alt: 0, internal_link_count: 0, external_link_count: 0, has_structured_data: false, is_indexable: true, crawl_depth: null, in_sitemap: false, response_time_ms: 90 },
@@ -85,7 +92,7 @@ beforeEach(() => {
     '/api/account/seo/audits': { audits: [RUNNING, DONE, FAILED], default_url: 'https://fernhillstudio.example', limits: LIMITS },
     [`/api/account/seo/audits/${A1}`]: DETAIL,
     [`/api/account/seo/audits/${A3}`]: { audit: FAILED, issues: [] },
-    [`/api/account/seo/audits/${A1}/issues?type=broken-internal-link`]: { issues: BROKEN, next_offset: 1 },
+    [`/api/account/seo/audits/${A1}/fixes`]: { list: LIST },
     [`/api/account/seo/audits/${A1}/pages`]: { pages: PAGES, next_offset: null },
   }
   postAnswer = () => ({ status: 201, body: { audit: audit('44444444-4444-4444-8444-444444444444', { status: 'queued', phase: 'discovery' }) } })
@@ -129,29 +136,25 @@ async function render() {
   await settle()
 }
 
-describe('SeoAuditCard: first run', () => {
-  it('says what an audit does and starts one inline, the address prefilled with the workspace’s site', async () => {
+const open = (a: SiteAuditView) => store.update('seo-1', { at: { type: 'seo_audit', id: a.id, label: a.host } })
+
+describe('SeoAuditCard: your checks', () => {
+  it('the first run starts one from the address it knows, and opens it as the card’s place', async () => {
     routes['/api/account/seo/audits'] = { audits: [], default_url: 'https://fernhillstudio.example', limits: LIMITS }
     await render()
-    const first = q('[data-seo-first-run]')!
-    expect(first.textContent).toContain('Check your website for search problems')
-    expect(first.textContent).toContain('costs nothing')
+    expect(q('[data-seo-first-run]')!.textContent).toContain('See what keeps people from finding you')
     // Nothing to start twice: the form is right there.
     expect(q('[data-seo-new-audit]')).toBeNull()
-    expect(q<HTMLInputElement>('[data-seo-start-url]')!.value).toBe('https://fernhillstudio.example')
     await click('[data-seo-start]')
     expect(posts).toEqual([{ path: '/api/account/seo/audits', body: { url: 'https://fernhillstudio.example', max_pages: 100 } }])
-    // The new audit opens as the card's place.
     expect(store.state('seo-1').at).toMatchObject({ type: 'seo_audit', id: '44444444-4444-4444-8444-444444444444', label: 'fernhillstudio.example' })
   })
 
-  it('says a correctable address error beside the field, never in a toast', async () => {
+  it('says a wrong address beside the field, never in a toast', async () => {
     routes['/api/account/seo/audits'] = { audits: [], default_url: null, limits: LIMITS }
     postAnswer = () => ({ status: 400, body: { error: 'That isn’t a public website.', code: 'BAD_REQUEST', details: { code: 'NOT_PUBLIC' } } })
     await render()
     const input = q<HTMLInputElement>('[data-seo-start-url]')!
-    expect(input.value).toBe('')
-    expect(input.placeholder).toBe('example.com')
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'localhost:3000')
       input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -161,192 +164,101 @@ describe('SeoAuditCard: first run', () => {
     expect(hoisted.toast.error).not.toHaveBeenCalled()
     expect(store.state('seo-1').at ?? null).toBeNull()
   })
-})
 
-describe('SeoAuditCard: the index', () => {
-  it('a row per audit: its site, pages and when, findings by severity with zeros dropped, or its status', async () => {
+  it('a row per check: what there was to fix, or how it ended', async () => {
+    const old = audit('55555555-5555-4555-8555-555555555555', { to_fix: null })
+    const good = audit('66666666-6666-4666-8666-666666666666', { to_fix: 0 })
+    routes['/api/account/seo/audits'] = { audits: [RUNNING, DONE, FAILED, { ...DONE, id: '77777777-7777-4777-8777-777777777777', status: 'canceled' }, old, good], default_url: null, limits: LIMITS }
     await render()
-    expect(all('[data-seo-audit-row]').map((r) => r.dataset.seoAuditRow)).toEqual([A2, A1, A3])
-    const done = q(`[data-seo-audit-row="${A1}"]`)!
-    expect(done.textContent).toContain('fernhillstudio.example')
-    expect(done.textContent).toContain('42 pages')
-    expect(Array.from(done.querySelectorAll<HTMLElement>('[data-seo-count]')).map((c) => c.textContent)).toEqual(['2 critical', '5 info'])
-    expect(q(`[data-seo-audit-row="${A2}"] [data-seo-audit-status]`)!.textContent).toBe('Running')
-    expect(q(`[data-seo-audit-row="${A3}"] [data-seo-audit-status]`)!.textContent).toBe('Failed')
-  })
-
-  it('a live audit: its run rail above the list, and New audit waits saying why', async () => {
-    await render()
-    const rail = q(`[data-seo-run-rail="${A2}"]`)!
-    expect(rail.textContent).toBe('Checking pages · 17 of about 60 · shop.fernhillstudio.example' + 'Stop')
+    // `old` is from before the fix list: it counts its findings.
+    expect(all('[data-seo-audit-row]').map((r) => r.lastElementChild!.textContent)).toEqual(['Reading it now', '5 to fix', 'Couldn’t be read', 'You stopped it', '2 findings', 'Nothing to fix'])
     const button = q<HTMLButtonElement>('[data-seo-new-audit]')!
     expect(button.disabled).toBe(true)
     expect(button.title).toContain('shop.fernhillstudio.example')
   })
 
-  it('Stop asks the server to stop it and says what is kept', async () => {
-    postAnswer = () => ({ status: 200, body: { audit: { ...RUNNING, status: 'canceled', phase: 'done' } } })
-    routes['/api/account/seo/audits'] = { audits: [RUNNING, DONE], default_url: null, limits: LIMITS }
-    await render()
-    routes['/api/account/seo/audits'] = { audits: [{ ...RUNNING, status: 'canceled' }, DONE], default_url: null, limits: LIMITS }
-    await click('[data-seo-stop]')
-    expect(posts.map((p) => p.path)).toEqual([`/api/account/seo/audits/${A2}/cancel`])
-    expect(hoisted.toast).toHaveBeenCalledWith('Stopped. What it found is kept.')
-    expect(q('[data-seo-run-rail]')).toBeNull()
-    expect(q(`[data-seo-audit-row="${A2}"] [data-seo-audit-status]`)!.textContent).toBe('Stopped')
-  })
-
-  it('a failed read: a line and Try again', async () => {
+  it('a failed read: a line and a way to try again', async () => {
     delete routes['/api/account/seo/audits']
     await render()
-    expect(q('[data-seo-error]')!.textContent).toContain('Could not load your audits.')
+    expect(q('[data-seo-error]')!.textContent).toContain('I couldn’t load your checks.')
     routes['/api/account/seo/audits'] = { audits: [DONE], default_url: null, limits: LIMITS }
-    await act(async () => q<HTMLButtonElement>('[data-seo-error] button')!.click())
-    await settle()
+    await click('[data-seo-error] button')
     expect(all('[data-seo-audit-row]')).toHaveLength(1)
+  })
+
+  it('a start while one runs opens the running check instead', async () => {
+    routes['/api/account/seo/audits'] = { audits: [DONE], default_url: 'https://fernhillstudio.example', limits: LIMITS }
+    routes[`/api/account/seo/audits/${A2}`] = { audit: RUNNING, issues: [] }
+    postAnswer = () => ({ status: 409, body: { error: 'An audit is already running.', code: 'AUDIT_ALREADY_RUNNING', details: { audit: RUNNING } } })
+    await render()
+    await click('[data-seo-new-audit]')
+    expect(q('[data-seo-start-dialog]')).not.toBeNull()
+    await click('[data-seo-start-dialog] [data-seo-start]')
+    expect(store.state('seo-1').at).toMatchObject({ type: 'seo_audit', id: A2 })
   })
 })
 
-describe('SeoAuditCard: one audit', () => {
-  it('opens as the card’s place: the crumb back, tiles, the severity bar and the findings most serious first', async () => {
+describe('SeoAuditCard: one check', () => {
+  it('opens as the card’s place, and its tab is the card’s', async () => {
     await render()
     await click(`[data-seo-audit-row="${A1}"] button`)
     expect(store.state('seo-1').at).toMatchObject({ type: 'seo_audit', id: A1, label: 'fernhillstudio.example' })
-    expect(q('h1')!.textContent).toBe('fernhillstudio.example')
-    expect(all('[data-seo-tile]').map((t) => t.textContent)).toEqual(['42Pages checked', '2Critical', '0Warnings', '5Info'])
-    const bar = q('[data-seo-bar]')!
-    expect(bar.getAttribute('role')).toBe('img')
-    expect(bar.getAttribute('aria-label')).toBe('Findings: 2 critical, 5 info')
-    expect(all('[data-seo-bar-segment]').map((s) => s.dataset.seoBarSegment)).toEqual(['critical', 'info'])
-    expect(all('[data-seo-finding]').map((r) => r.dataset.seoFinding)).toEqual(['broken-internal-link', 'missing-title', 'title-too-long'])
-    expect(q('[data-seo-finding="broken-internal-link"]')!.textContent).toContain('4 on 3 pages')
-    expect(q('[data-seo-finding="title-too-long"]')!.textContent).toContain('5 pages')
-    expect(q('[data-seo-finding="missing-title"]')!.textContent).toContain('1 page')
-    expect(q('[data-seo-tab="findings"]')!.getAttribute('aria-selected')).toBe('true')
-    // Back: the crumb walks the card to the index.
-    await click('button[aria-label="Site audit"]')
-    expect(store.state('seo-1').at).toBeNull()
-    expect(all('[data-seo-audit-row]')).toHaveLength(3)
-  })
-
-  it('a finding opens in place: what it means, how to fix it, and its pages read on demand', async () => {
-    store.update('seo-1', { at: { type: 'seo_audit', id: A1, label: 'fernhillstudio.example' } })
-    await render()
-    const toggle = q<HTMLButtonElement>('[data-seo-finding="broken-internal-link"] button[aria-expanded]')!
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(asked()).not.toContain(`/api/account/seo/audits/${A1}/issues?type=broken-internal-link`)
-    await act(async () => toggle.click())
-    await settle()
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    const body = q('[data-seo-finding-body="broken-internal-link"]')!
-    expect(body.textContent).toContain('What it means')
-    expect(body.textContent).toContain('Links that go nowhere.')
-    expect(body.textContent).toContain('How to fix it')
-    expect(asked()).toContain(`/api/account/seo/audits/${A1}/issues?type=broken-internal-link`)
-    const link = q<HTMLAnchorElement>('[data-seo-affected-row="i1"] a')!
-    expect(link.textContent).toBe('/journal/spring')
-    expect(link.target).toBe('_blank')
-    expect(link.rel).toBe('noreferrer noopener')
-    expect(q('[data-seo-affected-row="i1"]')!.textContent).toContain('links to /old-shop (404)')
-    expect(q('[data-seo-affected-more]')!.textContent).toBe('Show more')
-  })
-
-  it('Pages is the card’s tab: filters, status colours, and the numbers', async () => {
-    store.update('seo-1', { at: { type: 'seo_audit', id: A1, label: 'fernhillstudio.example' } })
-    await render()
+    expect(document.body.textContent).toContain('Nothing to fix')
     await click('[data-seo-tab="pages"]')
     expect(store.state('seo-1').tab).toBe('pages')
     expect(asked()).toContain(`/api/account/seo/audits/${A1}/pages`)
-    expect(all('[data-seo-pages-filter]').map((b) => b.textContent)).toEqual(['All', 'Errors', 'Redirects', 'Not indexed', 'Not in sitemap'])
-    expect(all('[data-seo-page-status]').map((s) => `${s.textContent}:${s.dataset.seoPageStatus}`)).toEqual(['200:ok', '404:error', 'Blocked:error'])
-    expect(q('[data-seo-page-row="p1"]')!.textContent).toContain('Fernhill Studio')
-    expect(q('[data-seo-page-row="p2"]')!.textContent).toContain('—')
+    expect(all('[data-seo-page-row]')).toHaveLength(3)
     routes[`/api/account/seo/audits/${A1}/pages?show=errors`] = { pages: [PAGES[1], PAGES[2]], next_offset: null }
     await click('[data-seo-pages-filter="errors"]')
-    expect(asked().at(-1)).toBe(`/api/account/seo/audits/${A1}/pages?show=errors`)
     expect(all('[data-seo-page-row]')).toHaveLength(2)
   })
 
-  it('a clean audit says so quietly, and hides the bar', async () => {
-    routes[`/api/account/seo/audits/${A1}`] = { audit: { ...DONE, counts: { critical: 0, warning: 0, info: 0 } }, issues: [] }
-    store.update('seo-1', { at: { type: 'seo_audit', id: A1, label: 'fernhillstudio.example' } })
-    await render()
-    expect(q('[data-seo-clean]')!.textContent).toContain('No problems found')
-    expect(q('[data-seo-clean]')!.textContent).toContain('Every page that was checked passed.')
-    expect(q('[data-seo-bar]')).toBeNull()
-  })
-
-  it('a failed audit: the reason in an amber banner, and Run again starts the same site and limit', async () => {
-    store.update('seo-1', { at: { type: 'seo_audit', id: A3, label: 'old.fernhillstudio.example' } })
-    await render()
-    const banner = q('[data-seo-failed]')!
-    expect(banner.textContent).toContain('The site did not answer.')
-    // It checked nothing: no tiles of zeros, and never "No problems found".
-    expect(q('[data-seo-tile]')).toBeNull()
-    expect(q('[data-seo-clean]')).toBeNull()
-    expect(q(`[data-seo-audit-row]`)).toBeNull()
-    await act(async () => banner.querySelector<HTMLButtonElement>('button')!.click())
-    await settle()
-    expect(posts).toEqual([{ path: '/api/account/seo/audits', body: { url: 'https://fernhillstudio.example/', max_pages: 100 } }])
-    expect(store.state('seo-1').at).toMatchObject({ id: '44444444-4444-4444-8444-444444444444' })
-  })
-
-  it('while it runs: the run rail, and the findings’ counts unknown, not zero', async () => {
+  it('while it reads: its steps, and Stop', async () => {
     routes[`/api/account/seo/audits/${A2}`] = { audit: RUNNING, issues: [] }
-    store.update('seo-1', { at: { type: 'seo_audit', id: A2, label: RUNNING.host } })
+    open(RUNNING)
     await render()
-    expect(q(`[data-seo-run-rail="${A2}"]`)!.textContent).toContain('Checking pages · 17 of about 60')
-    expect(all('[data-seo-tile]').map((t) => t.textContent)).toEqual(['17Pages checked', '—Critical', '—Warnings', '—Info'])
-    expect(q('[data-seo-clean]')).toBeNull()
-    expect(q<HTMLButtonElement>('[data-seo-run-again]')).toBeNull()
+    expect(q('[data-seo-checking="crawl"]')!.textContent).toContain('17 of about 60')
+    expect(q('[data-seo-run-again]')).toBeNull()
+    // The list is not asked for before there is one.
+    expect(asked()).not.toContain(`/api/account/seo/audits/${A2}/fixes`)
+    postAnswer = () => ({ status: 200, body: { audit: { ...RUNNING, status: 'canceled' } } })
+    routes[`/api/account/seo/audits/${A2}`] = { audit: { ...RUNNING, status: 'canceled' }, issues: [] }
+    routes[`/api/account/seo/audits/${A2}/fixes`] = { list: LIST }
+    await click('[data-seo-stop]')
+    expect(posts.map((p) => p.path)).toEqual([`/api/account/seo/audits/${A2}/cancel`])
+    expect(document.body.textContent).toContain('I stopped after 17 pages')
   })
 
-  it('a stopped audit: a quiet line', async () => {
-    routes[`/api/account/seo/audits/${A1}`] = { ...DETAIL, audit: { ...DONE, status: 'canceled' } }
-    store.update('seo-1', { at: { type: 'seo_audit', id: A1, label: 'fernhillstudio.example' } })
+  it('a website that couldn’t be read: why, and trying the same address again', async () => {
+    open(FAILED)
     await render()
-    expect(q('[data-seo-canceled]')!.textContent).toBe('Stopped early. What it found is below.')
+    expect(document.body.textContent).toContain('The site did not answer.')
+    expect(q('[role="tab"]')).toBeNull()
+    await click('[data-seo-failed] button')
+    expect(posts).toEqual([{ path: '/api/account/seo/audits', body: { url: 'https://fernhillstudio.example/', max_pages: 100 } }])
   })
 
-  it('the … menu deletes it through the confirm dialog, then back to the audits', async () => {
+  it('deleting asks first, then goes back to the checks', async () => {
     postAnswer = () => ({ status: 200, body: { deleted: true } })
-    store.update('seo-1', { at: { type: 'seo_audit', id: A1, label: 'fernhillstudio.example' } })
+    open(DONE)
     await render()
     await click('[data-seo-audit-menu]')
-    expect(q('[data-seo-run-again]')!.textContent).toBe('Run again')
     await click('[data-seo-delete]')
-    const dialog = q('[role="alertdialog"]')!
-    expect(dialog.textContent).toContain('Delete the audit of fernhillstudio.example?')
-    expect(dialog.textContent).toContain('Its pages and findings are removed. This cannot be undone.')
+    const dialog = q('[role="alertdialog"], [role="dialog"]')!
+    expect(dialog.textContent).toContain('Delete this check?')
+    expect(dialog.textContent).toContain('Fixes that are online stay online.')
     expect(posts).toEqual([])
-    const confirm = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Delete')!
-    await act(async () => confirm.click())
+    const yes = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Delete')!
+    await act(async () => yes.click())
     await settle()
     await settle()
     expect(posts).toEqual([{ path: `/api/account/seo/audits/${A1}`, body: null }])
     expect(store.state('seo-1').at).toBeNull()
   })
-
-  it('a start while one runs (409) opens the running audit instead', async () => {
-    routes['/api/account/seo/audits'] = { audits: [DONE], default_url: 'https://fernhillstudio.example', limits: LIMITS }
-    postAnswer = () => ({ status: 409, body: { error: 'An audit is already running.', code: 'AUDIT_ALREADY_RUNNING', details: { audit: RUNNING } } })
-    await render()
-    await click('[data-seo-new-audit]')
-    const dialog = q('[data-seo-start-dialog]')!
-    expect(Array.from(dialog.querySelectorAll<HTMLElement>('[data-seo-pages]')).map((b) => b.textContent)).toEqual(['50', '100', '250', '500', '1,000'])
-    expect(dialog.querySelector('[data-seo-pages="100"]')!.getAttribute('aria-checked')).toBe('true')
-    expect(dialog.textContent).toContain('About a second per page.')
-    await act(async () => dialog.querySelector<HTMLButtonElement>('[data-seo-pages="250"]')!.click())
-    await act(async () => dialog.querySelector<HTMLButtonElement>('[data-seo-start]')!.click())
-    await settle()
-    expect(posts[0].body).toEqual({ url: 'https://fernhillstudio.example', max_pages: 250 })
-    expect(store.state('seo-1').at).toMatchObject({ type: 'seo_audit', id: A2 })
-  })
 })
 
 describe('SeoAuditCard: in a card’s header', () => {
-  // Liam, 11-22: the page never repeats its title, its controls are the
-  // header's, and an audit is a breadcrumb after the card's title.
+  // The page never repeats its title: its controls are the header's, and a check is a breadcrumb after the card's title.
   let hosts: ReturnType<typeof seoHeaderHosts>
   beforeEach(() => {
     hosts = seoHeaderHosts()
@@ -357,27 +269,21 @@ describe('SeoAuditCard: in a card’s header', () => {
     await settle()
   }
 
-  it('the index: no title row of its own; New audit is a pill at the header’s right', async () => {
+  it('the checks: New check is a pill at the header’s right', async () => {
     await renderInCard()
-    expect(mount.container.querySelector('[data-seo-index]')).not.toBeNull()
-    expect(mount.container.querySelector('h1')).toBeNull()
     expect(mount.container.querySelector('[data-seo-new-audit]')).toBeNull()
     const button = hosts.right.querySelector<HTMLButtonElement>('[data-seo-new-audit]')!
-    expect(button.textContent).toBe('New audit')
+    expect(button.textContent).toBe('New check')
     expect(button.className).toContain('rounded-full')
   })
 
-  it('an audit: the site is the breadcrumb, the menu the header’s, and the title goes back', async () => {
-    store.update('seo-1', { at: { type: 'seo_audit', id: A1, label: 'fernhillstudio.example' } })
+  it('a check: the site is the breadcrumb, Check again and the menu are the header’s, and the title goes back', async () => {
+    open(DONE)
     await renderInCard()
     expect(hosts.trail.textContent).toBe('fernhillstudio.example')
-    expect(mount.container.querySelector('h1')).toBeNull()
     expect(mount.container.querySelector('[data-seo-audit-menu]')).toBeNull()
-    expect(mount.container.querySelector('[data-seo-tile="pages"]')).not.toBeNull()
-    await act(async () => hosts.right.querySelector<HTMLElement>('[data-seo-audit-menu]')!.click())
-    await settle()
-    expect(q('[data-seo-run-again]')).not.toBeNull()
-    expect(hosts.back()!.label).toBe('Back to site audits')
+    expect(hosts.right.querySelector('[data-seo-run-again]')!.textContent).toBe('Check again')
+    expect(hosts.right.querySelector('[data-seo-audit-menu]')).not.toBeNull()
     await act(async () => hosts.back()!.go())
     await settle()
     expect(store.state('seo-1').at).toBeNull()

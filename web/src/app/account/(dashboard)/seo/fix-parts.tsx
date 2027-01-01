@@ -23,10 +23,10 @@ export function Head({ title, sub, working }: { title: string; sub: string; work
   )
 }
 
-type ButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'className'> & { look?: 'main' | 'quiet' | 'stop' }
+type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { look?: 'main' | 'quiet' | 'stop' }
 
-export const B = React.forwardRef<HTMLButtonElement, ButtonProps>(function B({ look, ...props }, ref) {
-  return <button ref={ref} type="button" {...props} className={cn('sa-b', look && `is-${look}`)} />
+export const B = React.forwardRef<HTMLButtonElement, ButtonProps>(function B({ look, className, ...props }, ref) {
+  return <button ref={ref} type="button" {...props} className={cn('sa-b', look && `is-${look}`, className)} />
 })
 
 export function MainButton(props: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'className'>) {

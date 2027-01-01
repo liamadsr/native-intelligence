@@ -7,7 +7,7 @@
  * "Site audit: the fix list", is the look; fix-words.ts has the sentences.
  */
 import * as React from 'react'
-import { Copy, EyeOff, History, Info, RefreshCw, Trash2, Wrench } from 'lucide-react'
+import { ChevronRight, Copy, EyeOff, History, Info, RefreshCw, Trash2, Wrench } from 'lucide-react'
 import { PageTitle } from '@/components/views/page-title'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -164,9 +164,7 @@ export function AuditDetail({
             <button type="button" className="min-w-0 truncate text-muted-foreground hover:text-foreground" title={`Back to ${host}`} onClick={toList}>
               {host}
             </button>
-            <span aria-hidden className="text-muted-foreground">
-              ›
-            </span>
+            <ChevronRight aria-hidden className="size-3.5 flex-none text-muted-foreground/70" />
             <span className="min-w-0 truncate font-medium">{workName(list.work)}</span>
           </>
         ) : (

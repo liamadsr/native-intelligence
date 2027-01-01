@@ -261,6 +261,8 @@ const UNIQUE_SETTLED: Record<string, string> = {
   label_workspace_owner_name: '_wsmerge_labels folds personal labels by owner and name (700)',
   snippet_shared_shortcut_key: '_wsmerge_one_per_owner folds the same text, else suffixes the shortcut (707)',
   snippet_personal_shortcut_key: '_wsmerge_one_per_owner folds the same text, else suffixes the shortcut (707)',
+  seo_question_key: 'seo_question_merge_fold (767): during a merge the destination duplicate gives way, its answer kept',
+  seo_finding_ignore_pkey: 'seo_finding_ignore_merge_fold (767): during a merge the destination duplicate gives way',
   workspace_github_repo_unique: 'workspace_github_repo_merge_fold (694): during a merge the destination duplicate gives way',
   agent_note_owner_path_key: 'agent_note_merge_fold (720): during a merge the moving note at a path the person has there takes a -merged- suffix',
   autonomy_kind_owner_key: 'autonomy_kind_merge_fold (725): during a merge the moving kind folds into the person\'s row for it there, the safer level and Never kept',

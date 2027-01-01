@@ -8,6 +8,7 @@
 import * as React from 'react'
 import { ChevronDown, Code, ExternalLink, Pencil, RefreshCw, TriangleAlert } from 'lucide-react'
 import type { FixItem, FixPage, FixWork } from '@/lib/seo/fixes/types'
+import { cn } from '@/lib/utils'
 import { dayWords, atTime, batchName, batchNoun } from './fix-words'
 import { B, Head, MainButton, Note, Step } from './fix-parts'
 import type { FixListHandle } from './use-fix-list'
@@ -180,6 +181,7 @@ function Review({ work, host, fix, onList, onSteps }: { work: FixWork; host: str
 
   const title = cant.length && !answers ? `${batchName(ready)} ${one ? 'is' : 'are'} ready, and ${cant.length} ${cant.length === 1 ? 'isn’t' : 'aren’t'}` : `${n} ${noun} ${one ? 'is' : 'are'} ready for you to look at`
   const sub = answers ? 'Nothing is online yet. These are your words, as you wrote them.' : one ? 'Nothing is online yet.' : 'Nothing is online yet. Leave out any you don’t want.'
+  const cards = ready.reduce((sum, i) => sum + (i.kind === 'questions' ? i.pages.length : 1), 0)
   return (
     <>
       <Head title={title} sub={sub} />
@@ -206,7 +208,7 @@ function Review({ work, host, fix, onList, onSteps }: { work: FixWork; host: str
           ? i.pages.map((p) => <FixCard key={`${i.id}:${p.key}`} item={{ ...i, title: p.question ?? i.title, pages: [p], diff: null }} host={host} work={work} fix={fix} alone={one} single={p.key} />)
           : [<FixCard key={i.id} item={i} host={host} work={work} fix={fix} alone={one} />],
       )}
-      <div className="sa-do">
+      <div className={cn('sa-do', cards > 2 && 'is-bar')}>
         <MainButton data-seo-fix-yes="" disabled={held || !work.headSha || !ready.length} onClick={() => yes(work.headSha)}>
           {one ? 'Put it online' : `Put ${n} ${noun} online`}
         </MainButton>
@@ -216,7 +218,7 @@ function Review({ work, host, fix, onList, onSteps }: { work: FixWork; host: str
             See a preview
           </a>
         )}
-        <B look="quiet" onClick={onList}>
+        <B look="quiet" className="is-later" onClick={onList}>
           Not now
         </B>
       </div>
@@ -236,8 +238,10 @@ export function FixCard({ item, host, work, fix, alone, single }: { item: FixIte
   const described = /description/.test(item.kind)
   // Many pages with nothing there before: just the page and its new words.
   const flat = !editing && described && item.pages.length > 1 && item.pages.every((p) => /^No /.test(p.now))
-  const pages = all || editing ? item.pages : item.pages.slice(0, SHOWN)
-  const more = item.pages.length - pages.length
+  // One file, whoever it names: its two lines say all of them.
+  const places = item.kind === 'readers' || item.kind === 'training' ? item.pages.slice(0, 1) : item.pages
+  const pages = all || editing ? places : places.slice(0, SHOWN)
+  const more = places.length - pages.length
   return (
     <section className="sa-c" aria-label={item.title} data-seo-fix={item.kind}>
       <header>

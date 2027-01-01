@@ -372,7 +372,7 @@ function Batch({ batch, auditAt, undo, held }: { batch: FixWork; auditAt: string
     </B>
   ) : null
   const single = batchNoun(on).n === 1
-  const rows = answers ? on.flatMap((i) => i.pages.map((p) => ({ i, key: p.key, title: p.question ?? i.done, why: `On ${p.where.split(', ')[0]}` }))) : on.map((i) => ({ i, key: i.id, title: i.done, why: whyFixed(i, batch, auditAt) }))
+  const rows = answers ? on.flatMap((i) => i.pages.map((p) => ({ i, key: p.key, title: p.question ?? i.done, why: `On ${p.where.split(', ')[0]}` }))) : on.map((i) => ({ i, key: i.id, title: isShown(i) ? i.done : i.title, why: whyFixed(i, batch, auditAt) }))
   return (
     <Group title={title} side={single ? null : button}>
       {rows.map(({ i, key, title, why }) => (
@@ -528,7 +528,7 @@ function Row(props: FixListProps & { row: FixRow }) {
                 <RefreshCw aria-hidden />I did it, look again
               </B>
             )}
-            {steps && (
+            {steps && row.kind !== 'questions' && (
               <CopyButton look="quiet" text={() => rowNote(row, list.host)}>
                 {list.mode === 'none' ? 'Copy a note for whoever runs the site' : 'Copy the steps'}
               </CopyButton>

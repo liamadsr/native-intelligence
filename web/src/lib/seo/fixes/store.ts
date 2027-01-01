@@ -207,6 +207,9 @@ export async function saveReaders(svc: Svc, audit: { id: string; workspaceId: st
   must('seo_reader_check write', error)
 }
 
+/** Dealt with since a check read the site: seen fixed after it, or online and only not showing yet. Pure. */
+export const dealtWith = (f: Pick<FixRecord, 'state' | 'fixedAt'>, checkedAt: string): boolean => f.state === 'not_showing' || (f.state === 'fixed' && !!f.fixedAt && f.fixedAt > checkedAt)
+
 export async function readersOf(svc: Svc, workspaceId: string, auditId: string): Promise<ReaderCheck[]> {
   const { data, error } = await svc.from('seo_reader_check').select('bot, robots_allowed, robots_lines, outcome, status_code').eq('workspace_id', workspaceId).eq('audit_id', auditId)
   must('seo_reader_check read', error)

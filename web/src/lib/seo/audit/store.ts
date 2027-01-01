@@ -80,7 +80,8 @@ function clip(value: string | null, max: number): string | null {
   return clipText(value, max)
 }
 
-function pageRow(audit: AuditRecord, page: CrawledPageResult) {
+/** A crawled page as its row. */
+export function pageRow(audit: Pick<AuditRecord, 'id' | 'workspaceId'>, page: CrawledPageResult) {
   const internal = page.links.filter((link) => link.isInternal).length
   return {
     id: page.id,

@@ -310,7 +310,7 @@ describe('utility spec route — the quality layer', () => {
 
 describe('utility spec route — per-call output caps (pre-port maxOutputTokens)', () => {
   it('returns the cap for exactly the kinds whose pre-port call sent one', async () => {
-    const params = { tone: 'brief', userName: 'Liam Ada', surface: 'email', writerModel: 'claude-sonnet-5-5' }
+    const params = { tone: 'brief', userName: 'Liam Ada', surface: 'email', writerModel: 'claude-sonnet-5-5', task: 'find' }
     const CAPS: Record<GatewayKind, number | undefined> = {
       generate_title: undefined,
       skill_draft: undefined,
@@ -351,7 +351,7 @@ describe('utility spec route — per-call output caps (pre-port maxOutputTokens)
 
 describe('utility spec route — per-session step ceiling', () => {
   it('one step for text kinds, the answer plus one repair for outputSchema kinds', async () => {
-    const params = { tone: 'brief', userName: 'Liam Ada', surface: 'email', writerModel: 'claude-sonnet-5-5' }
+    const params = { tone: 'brief', userName: 'Liam Ada', surface: 'email', writerModel: 'claude-sonnet-5-5', task: 'find' }
     // Structured = the call site passes an outputSchema (the pre-port
     // generateObject calls); every other kind answered with generateText.
     const STEPS: Record<GatewayKind, number> = {
@@ -437,7 +437,7 @@ describe('utility spec route — model and provider options', () => {
       seo_fix_words: false,
       seo_questions: false,
     }
-    const params = { tone: 'brief', userName: 'Liam Ada', surface: 'email', writerModel: 'claude-sonnet-5-5' }
+    const params = { tone: 'brief', userName: 'Liam Ada', surface: 'email', writerModel: 'claude-sonnet-5-5', task: 'find' }
     for (const [kind, thinks] of Object.entries(THINKS) as Array<[UtilityKind, boolean]>) {
       // draft_review, coding_precheck, code_review, look_ahead_extract (it reads mail) and meeting_reply (a meeting's talk) add the Gateway's privacy filters on top of DeepSeek's private hosts.
       const expected = thinks ? ON : OFF
@@ -497,7 +497,7 @@ describe('utility spec route — model and provider options', () => {
       seo_fix_words: 'seo_fix_words',
       seo_questions: 'seo_questions',
     }
-    const params = { tone: 'brief', userName: 'Liam Ada', surface: 'email', writerModel: 'claude-sonnet-5-5' }
+    const params = { tone: 'brief', userName: 'Liam Ada', surface: 'email', writerModel: 'claude-sonnet-5-5', task: 'find' }
     for (const [kind, feature] of Object.entries(FEATURES) as Array<[UtilityKind, string]>) {
       const s = await spec(kind, { params })
       const gw = s.providerOptions?.gateway as { user?: string; tags: string[] }

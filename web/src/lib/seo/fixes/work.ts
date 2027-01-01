@@ -44,7 +44,7 @@ import { pageName } from './page-name'
 import { PAGES_PER_FIX, placeholder, planFix } from './plan'
 import { fixesAbout, sendFixEvent, summaryOf } from './settle'
 import { auditSite } from './site'
-import { fixesOfChange, fixesOfHost, ignoredOf, insertFixes, questionsOf, readersOf, updateFix, updateQuestion, type FixRecord } from './store'
+import { dealtWith, fixesOfChange, fixesOfHost, ignoredOf, insertFixes, questionsOf, readersOf, updateFix, updateQuestion, type FixRecord } from './store'
 import type { FixKind, FixPage } from './types'
 import type { WordsDeps } from './words'
 
@@ -154,7 +154,7 @@ async function placesFor(svc: Svc, workspaceId: string, audit: { id: string; hos
     fixesOfHost(svc, workspaceId, audit.host),
     pagesOf(svc, workspaceId, audit.id),
   ])
-  const settled = new Set([...ignored.map((i) => i.key), ...before.filter((f) => f.state === 'fixed' && f.fixedAt && f.fixedAt > audit.at).flatMap((f) => f.pages.map((p) => p.key))])
+  const settled = new Set([...ignored.map((i) => i.key), ...before.filter((f) => dealtWith(f, audit.at)).flatMap((f) => f.pages.map((p) => p.key))])
   const names = new Map(pages.map((p) => [p.url, pageName(p)]))
   const out = new Map<FixKind, FixPage[]>()
   for (const f of findings) {
@@ -171,7 +171,7 @@ async function placesFor(svc: Svc, workspaceId: string, audit: { id: string; hos
   if (kinds.includes('training') && letTraining !== undefined) out.set('training', [{ key: findingKey('training', robots), url: robots, where: 'robots.txt', now: '', new: null, letIn: letTraining }])
   if (kinds.includes('questions')) {
     const home = pages.find((p) => pathname(p.url) === '/')?.url ?? `${audit.origin}/`
-    const put = new Set(before.filter((f) => f.kind === 'questions' && f.state === 'fixed').flatMap((f) => f.pages.map((p) => p.key)))
+    const put = new Set(before.filter((f) => f.kind === 'questions' && (f.state === 'fixed' || f.state === 'not_showing')).flatMap((f) => f.pages.map((p) => p.key)))
     const answered = (await questionsOf(svc, workspaceId, audit.host)).filter((q) => q.state === 'open' && q.answer && !put.has(q.id))
     out.set('questions', answered.slice(0, PAGES_PER_FIX).map((q) => {
       const url = q.pageUrl ?? home

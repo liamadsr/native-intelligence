@@ -113,7 +113,7 @@ export const FIX_KINDS = {
     by: 'agent',
     row: (n, p) => (n === 1 ? `A link on ${p} goes to a page that’s gone` : `${n} links go to pages that are gone`),
     why: 'People who press them get an error',
-    explain: 'The pages these links point at don’t open any more.',
+    explain: 'People who press them land on an error page, and search engines stop there too.',
     plan: 'Point each link at the page on your site that fits best. You’ll see where each one goes.',
     task: (n) => (n === 1 ? 'Repair 1 link' : `Repair ${n} links`),
     done: (n) => all(n, 'The link opens the right page', 'links open the right page'),

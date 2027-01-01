@@ -19,10 +19,11 @@ import { agentCanFix, CUT_KINDS, groupOf, isListedKind, KIND_ORDER, kindCopy, ty
 import { pageName, pathOf } from './page-name'
 import { fixesAbout } from './settle'
 import { auditSite, mayChange } from './site'
-import { fixesOfHost, ignoredOf, questionsOf, readersOf, type FixRecord, type QuestionRecord } from './store'
+import { dealtWith, fixesOfHost, ignoredOf, questionsOf, readersOf, type FixRecord, type QuestionRecord } from './store'
 import type { FindingPlace, FixItem, FixKind, FixListView, FixRow, FixWork, QuestionRow, ReadersView, WorkPhase } from './types'
 
 const PLACES_SHOWN = 20
+const bare = (url: unknown) => (typeof url === 'string' ? url.replace(/\/$/, '') : '')
 const DAY = 86_400_000
 /** A batch that ended stays on the page this long. */
 const FIXED_SHOWN_MS = 30 * DAY
@@ -162,10 +163,11 @@ export async function fixList(svc: SupabaseClient, who: { userId: string; worksp
   const since = new Set<string>()
   const back = new Map<string, string>()
   for (const f of fixes) {
-    if (f.state !== 'fixed' || !f.fixedAt) continue
+    const done = dealtWith(f, checkedAt)
+    if (!done && (f.state !== 'fixed' || !f.fixedAt)) continue
     for (const p of f.pages) {
-      if (f.fixedAt > checkedAt) since.add(p.key)
-      else if (!back.has(p.key)) back.set(p.key, f.fixedAt)
+      if (done) since.add(p.key)
+      else if (!back.has(p.key)) back.set(p.key, f.fixedAt!)
     }
   }
   const open = (key: string) => !off.has(key) && !since.has(key)
@@ -196,7 +198,9 @@ export async function fixList(svc: SupabaseClient, who: { userId: string; worksp
       ...over,
     })
   }
-  const byKind = groupByKind(findings.filter((f) => open(f.key)))
+  // A page that's gone and a link to it are one problem: mending the link mends it.
+  const linked = new Set(findings.filter((f) => f.type === 'broken-internal-link').map((f) => bare(f.details.targetUrl)))
+  const byKind = groupByKind(findings.filter((f) => open(f.key) && !(f.type === 'broken-page' && linked.has(bare(f.url)))))
   const robots = new URL('/robots.txt', audit.start_url).href
   const readerPlaces = (kind: 'readers' | 'readers_host', outcome: 'robots' | 'host') =>
     checks.filter((c) => c.outcome === outcome && readerName(c.bot)).map((c) => ({ key: findingKey(kind, robots, c.bot), url: robots, page: readerName(c.bot)!.name, detail: c.bot, lines: c.robotsLines })).filter((p) => open(p.key))
@@ -283,8 +287,8 @@ export function siteName(titles: readonly (string | null | undefined)[]): string
   return top && top[1] >= 2 ? top[0] : null
 }
 
-/** A row's second line for one page: "They answer" is said of several. */
-const one = (why: string) => why.replace(/^They answer\b/, 'It answers')
+/** A row's second line for one place: "them" and "they" are said of several. */
+const one = (why: string) => why.replace(/^They answer\b/, 'It answers').replace(/\bpress them\b/, 'press it')
 
 export function readersView(checks: Awaited<ReturnType<typeof readersOf>>, own: boolean, place: string | null): ReadersView | null {
   if (!checks.length) return null
@@ -316,7 +320,7 @@ function questionRow(q: QuestionRecord, fixes: readonly FixRecord[], mine: boole
     // A note comes from documents the person who ran the check may read: only they are shown it.
     note: mine ? q.note : null,
     answer: q.answer,
-    put: put?.state === 'fixed' ? 'online' : put?.state === 'ready' || put?.state === 'preparing' ? 'waiting' : null,
+    put: put?.state === 'fixed' || put?.state === 'not_showing' ? 'online' : put?.state === 'ready' || put?.state === 'preparing' ? 'waiting' : null,
   }
 }
 

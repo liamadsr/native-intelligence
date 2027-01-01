@@ -24,8 +24,10 @@
 -- seo_fix's state says only what the website change can't: everything between
 -- "ready" and "online" is read from website_change.state.
 --
--- RLS: workspace members read; only the service role writes, as 590's. No
--- table of another feature changes. Re-runnable.
+-- RLS: workspace members read; only the service role writes, as 590's. Not
+-- seo_question: its note can be from a document only one member may read, so
+-- the app's route hands it out. No table of another feature changes.
+-- Re-runnable.
 
 begin;
 
@@ -264,11 +266,73 @@ begin
     execute format('drop policy if exists %I on public.%I', t || '_select_member', t);
     execute format('create policy %I on public.%I for select to authenticated using (public.is_workspace_member(workspace_id))', t || '_select_member', t);
     execute format('revoke all on table public.%I from anon, authenticated', t);
-    execute format('grant select on table public.%I to authenticated', t);
+    if t <> 'seo_question' then
+      execute format('grant select on table public.%I to authenticated', t);
+    end if;
     execute format('grant all on table public.%I to service_role', t);
   end loop;
 end
 $$;
+
+-- ------------------------------------------------------------
+-- A workspace merge (402; its generic re-stamp, 707) moves the source's rows
+-- to the destination. A question or an ignored finding both have would meet
+-- its key and stop the merge, so the destination's gives way, its answer kept
+-- when the moving question has none. Nothing else changes a row's workspace.
+-- ------------------------------------------------------------
+
+create or replace function public.seo_question_merge_fold()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  d public.seo_question%rowtype;
+begin
+  if new.workspace_id is distinct from old.workspace_id and public._wsmerge_active() then
+    select * into d from public.seo_question
+     where workspace_id = new.workspace_id and host = new.host and question_key = new.question_key and id <> old.id;
+    if found then
+      if new.answer is null and d.answer is not null then
+        new.answer := d.answer;
+        new.answer_from := d.answer_from;
+        new.answered_by := d.answered_by;
+        new.answered_at := d.answered_at;
+      end if;
+      delete from public.seo_question where id = d.id;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.seo_finding_ignore_merge_fold()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.workspace_id is distinct from old.workspace_id and public._wsmerge_active() then
+    delete from public.seo_finding_ignore
+     where workspace_id = new.workspace_id and host = new.host and finding_key = new.finding_key;
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.seo_question_merge_fold() from public, anon, authenticated;
+revoke all on function public.seo_finding_ignore_merge_fold() from public, anon, authenticated;
+
+drop trigger if exists seo_question_merge_fold on public.seo_question;
+create trigger seo_question_merge_fold
+  before update of workspace_id on public.seo_question
+  for each row execute function public.seo_question_merge_fold();
+drop trigger if exists seo_finding_ignore_merge_fold on public.seo_finding_ignore;
+create trigger seo_finding_ignore_merge_fold
+  before update of workspace_id on public.seo_finding_ignore
+  for each row execute function public.seo_finding_ignore_merge_fold();
 
 notify pgrst, 'reload schema';
 

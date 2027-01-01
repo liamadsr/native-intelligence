@@ -10,6 +10,7 @@ import * as React from 'react'
 import { Plus, Undo2 } from 'lucide-react'
 import type { FixListView, FixWork, QuestionRow } from '@/lib/seo/fixes/types'
 import { toast } from '@/lib/toast'
+import { cn } from '@/lib/utils'
 import { B, CopyButton, Good, MainButton } from './fix-parts'
 import { Group, mayFix, undoWords } from './fix-list'
 import { atTime, batchNoun, dayWords, freshBatch, isLate, isShown, lastLook, numberWord } from './fix-words'
@@ -67,6 +68,36 @@ export function QuestionsTab({ list, fix, drafts, setDrafts, onWork, undo }: { l
     return true
   }
 
+  // Under a few questions the buttons follow them; under many they stay in sight at the page's foot.
+  const long = open.length > 2
+  const acts = open.length > 0 && (
+    <div className={cn('sa-do', long && 'is-bar')}>
+      {can ? (
+        <>
+          <MainButton
+            data-seo-add-answers=""
+            disabled={held || !given.length || !!list.busy || !!list.work}
+            onClick={async () => {
+              if (!(await save())) return
+              if ((await fix.fix({ action: 'start', kinds: ['questions'] })).ok) onWork()
+            }}
+          >
+            {given.length ? `Add ${count(given.length, 'answer')}` : 'Add my answers'}
+          </MainButton>
+          <p className="sa-hint">{list.busy || list.work ? 'Your website takes one change at a time. I can add these after the one that’s open.' : 'I only use what you tell me or what’s in your notes. You’ll see the change before it goes online.'}</p>
+        </>
+      ) : (
+        <>
+          <CopyButton text={() => given.map((q) => `${q.question}\n${words(q, drafts)}`).join('\n\n')}>Copy my answers</CopyButton>
+          <B disabled={held || !given.length} onClick={() => void save()}>
+            Save them
+          </B>
+          <p className="sa-hint">{list.mode === 'none' ? 'Paste them into your website, or connect it and I’ll add them once you say yes.' : 'Paste them into the page each one belongs on.'}</p>
+        </>
+      )}
+    </div>
+  )
+
   return (
     <>
       {open.length > 0 && (
@@ -76,33 +107,7 @@ export function QuestionsTab({ list, fix, drafts, setDrafts, onWork, undo }: { l
           ))}
         </Group>
       )}
-      {open.length > 0 && (
-        <div className="sa-do">
-          {can ? (
-            <>
-              <MainButton
-                data-seo-add-answers=""
-                disabled={held || !given.length || !!list.busy || !!list.work}
-                onClick={async () => {
-                  if (!(await save())) return
-                  if ((await fix.fix({ action: 'start', kinds: ['questions'] })).ok) onWork()
-                }}
-              >
-                {given.length ? `Add ${count(given.length, 'answer')}` : 'Add my answers'}
-              </MainButton>
-              <p className="sa-hint">{list.busy || list.work ? 'Your website takes one change at a time. I can add these after the one that’s open.' : 'I only use what you tell me or what’s in your notes. You’ll see the change before it goes online.'}</p>
-            </>
-          ) : (
-            <>
-              <CopyButton text={() => given.map((q) => `${q.question}\n${words(q, drafts)}`).join('\n\n')}>Copy my answers</CopyButton>
-              <B disabled={held || !given.length} onClick={() => void save()}>
-                Save them
-              </B>
-              <p className="sa-hint">{list.mode === 'none' ? 'Paste them into your website, or connect it and I’ll add them once you say yes.' : 'Paste them into the page each one belongs on.'}</p>
-            </>
-          )}
-        </div>
-      )}
+      {!long && acts}
       {fresh && (
         <Group
           title={`Added ${dayWords(fresh.onlineAt).startsWith('today') ? 'today' : `on ${dayWords(fresh.onlineAt)}`}`}
@@ -145,6 +150,7 @@ export function QuestionsTab({ list, fix, drafts, setDrafts, onWork, undo }: { l
         </Group>
       )}
       <AddQuestion fix={fix} />
+      {long && acts}
     </>
   )
 }
