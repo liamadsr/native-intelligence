@@ -52,6 +52,7 @@ import { teamChatTurn } from '@/lib/inngest/team-chat-turn'
 import { teamChatLinkPreview } from '@/lib/inngest/team-chat-link-preview'
 import { teamChatEmail, teamChatNotify } from '@/lib/inngest/team-chat-reach'
 import { meetingLinksPrune, teamCallMissed, teamCallRingTimer, teamCallsEject, teamCallsSweep } from '@/lib/inngest/team-calls'
+import { widgetPush } from '@/lib/inngest/widget-push'
 import { teamCallNotesFile, teamCallNotesFinish, teamCallNotesRetention, teamCallNotesStop } from '@/lib/inngest/team-call-notes'
 import { teamCallLiveTurn } from '@/lib/inngest/team-call-live-turns'
 import { textTurn } from '@/lib/inngest/text-turn'
@@ -187,6 +188,7 @@ export const { GET, POST, PUT } = serve({
     teamCallsSweep,
     teamCallMissed,
     teamCallsEject,
+    widgetPush,
     meetingLinksPrune,
     teamCallNotesFile,
     teamCallNotesFinish,

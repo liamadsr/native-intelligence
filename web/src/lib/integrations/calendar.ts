@@ -246,8 +246,8 @@ export async function listCalendarEventsUnified(
         accounts.map(async (account) => {
           const tokenResult = await getValidTokenForAccount(account.id)
           if (!tokenResult) {
-            if (options.strict) throw new Error('A calendar account needs signing in again')
-            skip(account, 'it needs signing in again')
+            if (options.strict) throw new Error(CALENDAR_NEEDS_SIGN_IN)
+            skip(account, CALENDAR_SKIPPED_SIGN_IN)
             return []
           }
 
@@ -292,7 +292,7 @@ export async function listCalendarEventsUnified(
         .eq('capability', 'calendar')
         .eq('is_enabled', true)
       if (count) {
-        if (options.strict) throw new Error('No calendar account is assigned to this workspace')
+        if (options.strict) throw new Error(NO_CALENDAR_IN_WORKSPACE)
         return []
       }
     }
@@ -391,7 +391,12 @@ export async function listMicrosoftCalendars(
   }))
 }
 
-const NO_CALENDAR_PROVIDER = 'No calendar provider connected'
+/** What a strict read throws when there is nothing wrong with the reading: no calendar, none for this workspace, or one to sign in to again. */
+export const NO_CALENDAR_PROVIDER = 'No calendar provider connected'
+export const NO_CALENDAR_IN_WORKSPACE = 'No calendar account is assigned to this workspace'
+export const CALENDAR_NEEDS_SIGN_IN = 'A calendar account needs signing in again'
+/** Why a non-strict read left that last one out (CalendarSkip.reason). */
+export const CALENDAR_SKIPPED_SIGN_IN = 'it needs signing in again'
 
 /**
  * Legacy single-account list events (backward compatibility).

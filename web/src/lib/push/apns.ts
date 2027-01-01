@@ -20,7 +20,7 @@
  * first use, kept while it is used, closed when idle. A request is
  * POST /3/device/<token> with the push type, the topic, a priority, an
  * expiration and, for an alert, a collapse id (a conversation's pushes
- * replace each other on the lock screen). Two kinds:
+ * replace each other on the lock screen). Three kinds:
  *
  *   alert  a notification (team chat, the agent): topic the bundle id, a
  *          day to live (the phone may be off).
@@ -29,6 +29,12 @@
  *          the expiration the caller gives (a ring: when it stops ringing;
  *          a cancel: 0, now or never). Its payload is the app's keys alone:
  *          the phone turns it into an incoming call itself (CallKit).
+ *   widgets  "read again" for the Home Screen widget (WidgetKit, the token
+ *          WidgetKit gave it, widget_key.push_token, migration 765): topic
+ *          <bundle id>.push-type.widgets, the payload's `content-changed`
+ *          and nothing else. Apple names no priority for it; 5 (when the
+ *          phone's power allows) fits a change nobody is waiting for. Apple
+ *          budgets these, so the caller sends few (src/lib/widget/push.ts).
  *
  * What Apple answers, as {@link ApnsResult}:
  *   200                 sent
@@ -104,7 +110,7 @@ export interface ApnsVoipPush {
   expiresAtMs: number
 }
 
-export type ApnsPushType = 'alert' | 'voip'
+export type ApnsPushType = 'alert' | 'voip' | 'widgets'
 
 export type ApnsResult =
   | { ok: true; apnsId: string | null }
@@ -179,9 +185,17 @@ export function apnsVoipTopic(bundleId: string): string {
   return `${bundleId}.voip`
 }
 
+/** A widget push's topic: the app's bundle id with Apple's `.push-type.widgets`. */
+export function apnsWidgetTopic(bundleId: string): string {
+  return `${bundleId}.push-type.widgets`
+}
+
+/** A widget push's JSON: the widget reads again. Nothing of what changed is in it. */
+export const APNS_WIDGET_PAYLOAD = JSON.stringify({ aps: { 'content-changed': true } })
+
 /**
  * The headers of one push (the provider token's `authorization` is added by
- * the sender). An alert lives a day; a VoIP push until `expiresAtS` (seconds
+ * the sender). An alert and a widget push live a day; a VoIP push until `expiresAtS` (seconds
  * since the epoch, 0 for now or never, never in the past). Pure.
  */
 export function apnsHeaders(input: { topic: string; collapseId?: string; nowMs: number; apnsId?: string; pushType?: ApnsPushType; expiresAtS?: number }): Record<string, string> {
@@ -193,7 +207,7 @@ export function apnsHeaders(input: { topic: string; collapseId?: string; nowMs: 
   return {
     'apns-push-type': pushType,
     'apns-topic': input.topic,
-    'apns-priority': '10',
+    'apns-priority': pushType === 'widgets' ? '5' : '10',
     'apns-expiration': String(expiration),
     ...(collapse ? { 'apns-collapse-id': collapse } : {}),
     ...(input.apnsId ? { 'apns-id': input.apnsId } : {}),
@@ -229,6 +243,8 @@ export interface ApnsSender {
   send(input: { token: string; environment: ApnsEnvironment; notification: ApnsNotification }): Promise<ApnsResult>
   /** A VoIP push to an install's VoIP token (topic <bundle id>.voip). */
   sendVoip(input: { token: string; environment: ApnsEnvironment; push: ApnsVoipPush }): Promise<ApnsResult>
+  /** "Read again" to a widget's WidgetKit token (topic <bundle id>.push-type.widgets). */
+  sendWidget(input: { token: string; environment: ApnsEnvironment }): Promise<ApnsResult>
   /** Close every connection (tests; a process going down). */
   close(): void
 }
@@ -355,6 +371,14 @@ export function createApnsSender(options: ApnsSenderOptions): ApnsSender {
         payload,
         headers: (nowMs) =>
           apnsHeaders({ topic: apnsVoipTopic(config.bundleId), nowMs, apnsId: randomUUID(), pushType: 'voip', expiresAtS: Math.floor(input.push.expiresAtMs / 1000) }),
+      })
+    },
+    sendWidget(input) {
+      return deliver({
+        token: input.token,
+        environment: input.environment,
+        payload: APNS_WIDGET_PAYLOAD,
+        headers: (nowMs) => apnsHeaders({ topic: apnsWidgetTopic(config.bundleId), nowMs, apnsId: randomUUID(), pushType: 'widgets' }),
       })
     },
     close() {
