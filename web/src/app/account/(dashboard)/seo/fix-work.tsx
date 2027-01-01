@@ -249,7 +249,7 @@ function Review({ work, host, fix, onList, onSteps }: { work: FixWork; host: str
 function Lines({ text }: { text: string }) {
   const [open, setOpen] = React.useState(false)
   return (
-    <div>
+    <div className="mt-3">
       <B look="quiet" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <Code aria-hidden />
         See the lines
