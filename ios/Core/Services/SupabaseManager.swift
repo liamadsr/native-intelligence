@@ -375,6 +375,7 @@ class SupabaseManager: ObservableObject {
         await PushNotificationService.shared.unregister()
         await VoIPPushService.shared.unregister()
         await BrowserWatch.shared.signingOut()
+        await MainActor.run { WidgetNews.shared.forgetPerson() }
         do {
             try await client.auth.signOut()
             // Files opened from Drive stay on the phone until then.

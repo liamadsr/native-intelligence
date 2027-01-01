@@ -81,6 +81,7 @@ struct AppShell: View {
             _ = await (name, needs)
         }
         .task { await BrowserWatch.shared.keep() }
+        .task(id: space.workspaceId) { await WidgetNews.shared.keep() }
         .task {
             ChatSessionStore.shared.prewarm()
             newPassword = NewPassword.wanted != nil

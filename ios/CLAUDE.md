@@ -37,6 +37,8 @@ a new feature there before building it: the links and the rule are in "One desig
 - `Scripts/test-chats.sh` runs the days and the search of the Chats page (`App/Home/ChatRules.swift`).
 - `Scripts/test-browser.sh` runs the rules of the agent's browser on the phone (`Core/Models/Browser/`: which
   address its picture may come from, when the small window comes and goes, the keys it is sent).
+- `Scripts/test-widget.sh` runs the rules of the Home Screen and Lock Screen widgets (`Shared/Widget/WidgetDay.swift`:
+  what the count and the rows say, what is never shown, when a recording counts as ended).
 - To look at a screen without signing in, launch a DEBUG build over made-up data with
   `-previewApp YES -previewPage <screen>`, the screen's name in the design file (`PhMail`, `PhTalkMail`).
   The answers and pages are in `App/Debug/Preview*.swift`. `-previewBar agent|lists` picks the bottom bar.
@@ -56,6 +58,11 @@ a new feature there before building it: the links and the rule are in "One desig
 
 - iOS and watchOS only. There is no macOS target; don't add `#if os(macOS)` branches.
 - `Shared/` is compiled into both the app and the widget extension. Keep it to what the widgets need.
+- The widgets (`Widgets/NIWidget.swift`, `NIWidgetViews.swift`) draw what the app last saved in the app group
+  (`App/Shell/WidgetNews.swift` writes, `Shared/Widget/WidgetStore.swift` keeps) and, with their own limited key,
+  read `/api/widget` themselves. Without that route they still work from the saved copy. The kind
+  `dial8CaptureWidget` and the Start Capture control keep their names: people have them placed.
+  `-previewWidget <address>` (DEBUG, with `-previewApp YES`) points them at a made-up server.
 - The watch app has no package dependencies and talks to the phone only through WatchConnectivity
   (`Watch/WatchSync.swift` ↔ `App/Services/WatchConnectivityService.swift`).
 - Chat runs on the web app's Eve chat agent; the contract is in `docs/ios-eve-chat.md`. The app

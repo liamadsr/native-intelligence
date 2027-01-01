@@ -26,10 +26,14 @@ struct AgentFace: View {
 
 @MainActor
 final class AgentFaces: NSObject, ObservableObject, WKNavigationDelegate {
-    struct Key: Hashable { let look: [String: String]; let dark: Bool }
+    struct Key: Hashable {
+        let look: [String: String]
+        let dark: Bool
+        var status = iOSAgentOrb.Status.resting
+        /// Of the orb, in points.
+        var size: CGFloat = 40
+    }
     static let shared = AgentFaces()
-    /// The drawing keeps room for its light: 1.6 times the orb.
-    private static let side: CGFloat = 40 * 1.6
 
     @Published private(set) var pictures: [Key: UIImage] = [:]
     private var drawing: Set<Key> = []
@@ -43,9 +47,11 @@ final class AgentFaces: NSObject, ObservableObject, WKNavigationDelegate {
         drawing.insert(key)
         defer { drawing.remove(key) }
 
+        // The drawing keeps room for its light: 1.6 times the orb.
+        let side = key.size * 1.6
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        let web = WKWebView(frame: CGRect(x: 0, y: window.bounds.midY, width: Self.side, height: Self.side), configuration: config)
+        let web = WKWebView(frame: CGRect(x: 0, y: window.bounds.midY, width: side, height: side), configuration: config)
         web.isOpaque = false
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
@@ -62,7 +68,7 @@ final class AgentFaces: NSObject, ObservableObject, WKNavigationDelegate {
             loaded[ObjectIdentifier(web)] = done
             web.loadHTMLString(html, baseURL: nil)
         }
-        let state: [String: Any] = ["state": "resting", "dark": key.dark, "paused": false, "reduceMotion": true, "look": key.look, "saver": false]
+        let state: [String: Any] = ["state": key.status.rawValue, "dark": key.dark, "paused": false, "reduceMotion": true, "look": key.look, "saver": false]
         guard let data = try? JSONSerialization.data(withJSONObject: state), let json = String(data: data, encoding: .utf8) else { return }
         _ = try? await web.evaluateJavaScript("window.setOrb(\(json)); true")
         // A busy page can miss its first picture.

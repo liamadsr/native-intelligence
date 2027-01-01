@@ -6,6 +6,16 @@ struct dial8_iOSApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
+        // "Talk with your agent", from the widget, the Action button and Shortcuts.
+        TalkIntent.start = {
+            // A press can start the app: the session comes a moment later.
+            for _ in 0..<100 where !WidgetDoor.ready { try? await Task.sleep(for: .milliseconds(100)) }
+            guard WidgetDoor.ready else { return }
+            AgentCall.shared.start()
+            // Refused during a recording or a call: the page the person was on stays.
+            if AgentCall.shared.isOn { AppRouter.shared.go(to: .home) }
+        }
+
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-previewTeamChat") { return }
         if ProcessInfo.processInfo.arguments.contains("-previewTeamCall") { return }
@@ -80,7 +90,9 @@ struct dial8_iOSApp: App {
                             try? await SupabaseManager.shared.handleOAuthCallback(url)
                         }
                     }
-                    // Handle widget deep links
+                    // A press on the widget: what needs the person, an event, a to-do.
+                    if let (link, space) = WidgetLink.read(url) { WidgetDoor.open(link, in: space) }
+                    // The recorder, from the recording on the Lock Screen and the widget.
                     if url.scheme == "dial8" && (url.host == "capture" || url.host == "recording") {
                         // Park the request as well as posting it. A tap on the
                         // home-screen widget from a cold start opens this URL

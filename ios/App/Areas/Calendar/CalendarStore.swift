@@ -72,6 +72,8 @@ final class CalendarStore: ObservableObject {
     @Published var day = Calendar.current.startOfDay(for: Date())
     @Published private var months: [Date: [CalendarEvent]] = [:]
     @Published private(set) var problem: String?
+    /// When each month last came.
+    private var reads: [Date: Date] = [:]
     private var space: UUID?
     private var reading: Set<Date> = []
     /// Goes up when everything is forgotten: what was being read then is thrown away.
@@ -92,6 +94,7 @@ final class CalendarStore: ObservableObject {
     private func month(of date: Date) -> Date { Calendar.current.dateInterval(of: .month, for: date)?.start ?? date }
 
     func has(_ date: Date) -> Bool { months[month(of: date)] != nil }
+    func readAt(_ date: Date) -> Date? { has(date) ? reads[month(of: date)] : nil }
 
     func events(on date: Date) -> [CalendarEvent] {
         let day = Calendar.current.startOfDay(for: date)
@@ -139,6 +142,7 @@ final class CalendarStore: ObservableObject {
             let answer: Answer = try await AppAPI.call("GET", "/api/calendar/events", query: [
                 "timeMin": month.formatted(.iso8601), "timeMax": end.formatted(.iso8601), "maxResults": "500", "workspaceId": from?.uuidString.lowercased()])
             guard from == AppAPI.workspace, asked == round else { return }
+            reads[month] = .now
             months[month] = (answer.events ?? []).filter { $0.status != "cancelled" }
             problem = nil
         } catch is CancellationError {

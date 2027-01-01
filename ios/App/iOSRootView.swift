@@ -12,11 +12,20 @@ struct iOSRootView: View {
                 AppShell()
             } else {
                 SignInFlow()
+                    // Also where the session ended while the app was closed: nobody's day stays on the Home Screen.
+                    .task { if WidgetStore.signedIn != false { WidgetNews.shared.forgetPerson() } }
             }
         }
         .teamCallPages(calls)
-        .onReceive(NotificationCenter.default.publisher(for: .userSignedOut).receive(on: DispatchQueue.main)) { _ in AppRouter.shared.forget(signedOut: true) }
+        .onReceive(NotificationCenter.default.publisher(for: .userSignedOut).receive(on: DispatchQueue.main)) { _ in
+            AppRouter.shared.forget(signedOut: true)
+            // However it ended.
+            WidgetNews.shared.forgetPerson()
+        }
         // At once: what opens in the new space comes right after.
-        .onReceive(NotificationCenter.default.publisher(for: .workspaceDidChange)) { _ in AppRouter.shared.forget(signedOut: false) }
+        .onReceive(NotificationCenter.default.publisher(for: .workspaceDidChange)) { _ in
+            AppRouter.shared.forget(signedOut: false)
+            WidgetNews.shared.changeSpace()
+        }
     }
 }

@@ -63,6 +63,8 @@ final class NeedsYou: ObservableObject {
     /// What the person’s own agent is called, once the server has said.
     var agentName: String? { roster.first { $0.isSystem == true }?.name }
     private var workspace: UUID?
+    /// When the list last came.
+    private(set) var readAt: Date?
 
     /// Emails that were written after a yes, or taken back after Send. The website has settled their cards, so
     /// they are kept here until they are sent or left out.
@@ -253,6 +255,7 @@ final class NeedsYou: ObservableObject {
             working = mine.filter { ["queued", "running", "waiting_on_child"].contains($0.status) }
             roster = (jobs.roster ?? []).filter { ($0.workspaceId ?? here).lowercased() == here }
             problem = nil
+            readAt = .now
             loaded = true
         } catch is CancellationError {
         } catch { problem = AppAPI.words(error) }

@@ -297,6 +297,8 @@ final class OwnAgent: ObservableObject {
 
     @Published private(set) var name = "Joseph"
     @Published private(set) var look = AgentLook()
+    /// Whether the two above are the person's own yet.
+    @Published private(set) var known = false
 
     private struct Profile: Decodable {
         let assistantName: String?
@@ -306,6 +308,7 @@ final class OwnAgent: ObservableObject {
     private init() {}
 
     func forget() {
+        known = false
         name = "Joseph"
         look = AgentLook()
     }
@@ -314,6 +317,7 @@ final class OwnAgent: ObservableObject {
         guard let profile: Profile = try? await AppAPI.call("GET", "/api/account/profile") else { return }
         name = profile.assistantName ?? "Joseph"
         look = profile.agentOrb ?? AgentLook()
+        known = true
     }
 
     func rename(_ new: String) async throws {
