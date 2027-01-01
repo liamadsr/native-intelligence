@@ -94,6 +94,17 @@ export type ProspectingEvent = ProspectingRunRequestedEvent | ProspectingRunCanc
 export const SEO_AUDIT_REQUESTED = 'seo/audit.requested' as const
 export const SEO_AUDIT_CANCEL = 'seo/audit.cancel' as const
 
+/** The site audit's fixes (src/lib/inngest/seo-fix-functions.ts): write a batch; read the live pages again once it is online; find the preview of a version made from the page. */
+export const SEO_FIX_REQUESTED = 'seo/fix.requested' as const
+export const SEO_FIX_LIVE = 'seo/fix.live' as const
+export const SEO_FIX_PREVIEW = 'seo/fix.preview' as const
+
+export interface SeoFixEventData {
+  workspaceId: string
+  changeId: string
+  head?: string
+}
+
 export interface SeoAuditRequestedEvent {
   name: typeof SEO_AUDIT_REQUESTED
   data: { auditId: string; workspaceId: string }

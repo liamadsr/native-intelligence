@@ -43,10 +43,10 @@ describe('the Site audit page', () => {
   })
 
   it('is the person’s to open, with one audit as its place and Findings and Pages as its tabs', () => {
-    expect(PAGE_KINDS.seo_audit).toMatchObject({ label: 'Site audit', rows: 'audits', view: 'seo', personOnly: true, tabs: ['findings', 'pages'] })
+    expect(PAGE_KINDS.seo_audit).toMatchObject({ label: 'Site audit', rows: 'audits', view: 'seo', personOnly: true, tabs: ['fixes', 'readers', 'questions', 'pages', 'change'] })
     expect((SHOW_PAGE_KIND_NAMES as readonly string[]).includes('seo_audit')).toBe(false)
     expect(PLACE_NOUN.seo_audit).toBe('site audit')
-    expect(pageTab('seo_audit', undefined)).toBe('findings')
+    expect(pageTab('seo_audit', undefined)).toBe('fixes')
     expect(pageTab('seo_audit', 'pages')).toBe('pages')
     expect(isPageCardSpec({ kind: 'seo_audit', title: 'Site audit', tab: 'pages' })).toBe(true)
     expect(isPageCardSpec({ kind: 'seo_audit', title: 'Site audit', tab: 'keywords' })).toBe(false)

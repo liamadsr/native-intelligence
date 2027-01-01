@@ -12,11 +12,12 @@
  * Adapted from OpenSEO (MIT, see ../THIRD_PARTY_NOTICES.md).
  */
 import 'server-only'
+import { clipText } from './clip'
 import { classifyFetch } from './classify-fetch'
 import type { CrawlThrottle } from './crawl-throttle'
 import { crawlFetch, type CrawlFetch, type CrawlResponse } from './fetch'
 import { pageRowId, sha256Hex } from './ids'
-import { MAX_URL_CHARS } from './limits'
+import { BODY_TEXT_CHARS, MAX_URL_CHARS } from './limits'
 import { analyzeHtml } from './page-analyzer'
 import type { CrawledPageResult, PageFetchClass } from './types'
 import { normalizeUrl } from './url-utils'
@@ -180,6 +181,10 @@ export async function crawlPage(
       h5Count: headingCount(5),
       h6Count: headingCount(6),
       headingOrder: analysis.headingOrder,
+      h1Text: (analysis.h1s.find((h) => h.length > 0) ?? '').slice(0, 300),
+      bodyText: javascriptShell
+        ? ''
+        : clipText(analysis.bodyText, BODY_TEXT_CHARS),
       wordCount: analysis.wordCount,
       contentHash:
         analysis.bodyText && !javascriptShell
@@ -252,6 +257,8 @@ function emptyPageResult(input: {
     h5Count: 0,
     h6Count: 0,
     headingOrder: [],
+    h1Text: '',
+    bodyText: '',
     wordCount: 0,
     contentHash: null,
     isHtml: false,

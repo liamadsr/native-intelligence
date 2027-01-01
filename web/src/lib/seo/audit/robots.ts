@@ -64,6 +64,12 @@ export interface RobotsResult {
   /** Whether the crawler may fetch `url`. A URL that can't be read: no. */
   isAllowed: (url: string) => boolean
   sitemapUrls: string[]
+  /**
+   * The lines that turn the crawler away from `url`, as the file has them
+   * (its group's User-agent lines, then the rule), or null when it may read
+   * it. The audited site's text: data, never instructions.
+   */
+  blockedBy: (url: string) => string | null
 }
 
 interface Rule {
@@ -74,6 +80,8 @@ interface Rule {
   anchored: boolean
   /** The pattern's length as written: the longest matching rule wins, Allow on a tie. */
   priority: number
+  /** The rule's group and own line, as the file has them. */
+  lines?: { agents: string[]; rule: string }
 }
 
 /**
@@ -206,6 +214,9 @@ function robotsPath(url: string): string | null {
 }
 
 /**
+ * The rules one crawler follows: our own by default, or `agent`'s (the
+ * readers check, readers.ts). Its own group wins over `*`.
+ *
  * Deterministic: same text in, same result out. Null text (no robots.txt)
  * allows everything. Throws ROBOTS_TOO_COMPLEX for a group of more than
  * 5,000 rules.
@@ -213,15 +224,21 @@ function robotsPath(url: string): string | null {
 export function parseRobotsTxt(
   _origin: string,
   text: string | null,
+  agent: string = CRAWLER_TOKEN,
 ): RobotsResult {
   if (text === null)
-    return { isAllowed: (url) => robotsPath(url) !== null, sitemapUrls: [] }
+    return {
+      isAllowed: (url) => robotsPath(url) !== null,
+      sitemapUrls: [],
+      blockedBy: () => null,
+    }
 
-  const ourAgent = formatUserAgent(CRAWLER_TOKEN)
+  const ourAgent = formatUserAgent(agent)
   let ours: Rule[] | null = null
   let star: Rule[] | null = null
   const sitemapUrls: string[] = []
   let agents: string[] = []
+  let agentLines: string[] = []
   // A User-agent line after an Allow or Disallow line starts a new group;
   // any other line in between (Crawl-delay, Sitemap, unknown) does not.
   let afterRule = true
@@ -244,10 +261,16 @@ export function parseRobotsTxt(
     const key = DIRECTIVES[name.trim().toLowerCase().replace(/\s+/g, ' ')]
     if (!key) continue
     if (key === 'user-agent') {
-      if (afterRule) agents = []
+      if (afterRule) {
+        agents = []
+        agentLines = []
+      }
       afterRule = false
-      const agent = value ? formatUserAgent(value) : ''
-      if (agent) agents.push(agent)
+      const named = value ? formatUserAgent(value) : ''
+      if (named) {
+        agents.push(named)
+        agentLines.push(line.trim())
+      }
     } else if (key === 'allow' || key === 'disallow' || key === 'crawl-delay') {
       const forUs = agents.includes(ourAgent)
       const forStar = agents.includes('*')
@@ -256,6 +279,7 @@ export function parseRobotsTxt(
       if (key !== 'crawl-delay' && value && (forUs || forStar)) {
         const rule = compileRule(value, key === 'allow')
         if (rule) {
+          rule.lines = { agents: agentLines, rule: line.trim() }
           if (forUs) ours!.push(rule)
           if (forStar) star!.push(rule)
         }
@@ -270,6 +294,20 @@ export function parseRobotsTxt(
   if (rules.length > MAX_ROBOTS_RULES)
     throw new AuditFailure('ROBOTS_TOO_COMPLEX', TOO_COMPLEX)
 
+  const winner = (path: string): Rule | null => {
+    let best: Rule | null = null
+    for (const rule of rules) {
+      if (
+        best &&
+        (rule.priority < best.priority ||
+          (rule.priority === best.priority && (best.allow || !rule.allow)))
+      )
+        continue
+      if (ruleMatches(rule, path)) best = rule
+    }
+    return best
+  }
+
   const memo = new Map<string, boolean>()
   return {
     isAllowed: (url: string) => {
@@ -277,22 +315,19 @@ export function parseRobotsTxt(
       if (path === null) return false
       const known = memo.get(path)
       if (known !== undefined) return known
-      let best: Rule | null = null
-      for (const rule of rules) {
-        if (
-          best &&
-          (rule.priority < best.priority ||
-            (rule.priority === best.priority && (best.allow || !rule.allow)))
-        )
-          continue
-        if (ruleMatches(rule, path)) best = rule
-      }
+      const best = winner(path)
       const allowed = !best || best.allow
       if (memo.size >= MEMO_ENTRIES) memo.clear()
       memo.set(path, allowed)
       return allowed
     },
     sitemapUrls,
+    blockedBy: (url: string) => {
+      const path = robotsPath(url)
+      const best = path === null ? null : winner(path)
+      if (!best || best.allow || !best.lines) return null
+      return [...best.lines.agents, best.lines.rule].join('\n')
+    },
   }
 }
 

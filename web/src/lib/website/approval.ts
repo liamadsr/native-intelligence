@@ -126,7 +126,16 @@ function knownHosts(site: Pick<WebsiteSite, 'siteUrl'>): Set<string> {
  */
 export async function raiseMergeCard(
   svc: Svc,
-  args: { workspaceId: string; changeId: string; previewUrl?: string | null; previewHead?: string | null },
+  args: {
+    workspaceId: string
+    changeId: string
+    previewUrl?: string | null
+    previewHead?: string | null
+    /** The head the caller just made on the branch, its fixes already settled (src/lib/seo/fixes/work.ts). */
+    madeHead?: string | null
+    /** False: the person is on the page that shows it, so nothing is said in their home thread and nothing is texted. */
+    announce?: false
+  },
   deps: ApprovalDeps = {},
 ): Promise<{ ok: boolean; approvalId?: string; error?: string }> {
   try {
@@ -145,13 +154,19 @@ export async function raiseMergeCard(
       await failChange(svc, change, site, pull.ok ? 'the pull request was closed' : 'GitHub would not show the change', deps)
       return { ok: false, error: pull.ok ? 'closed' : pull.error }
     }
-    const head = pull.value.headSha
+    // A batch of the site audit's fixes: each one's commit checked against what the person is shown (src/lib/seo/fixes/work.ts).
+    const fixes = args.madeHead ? null : await (await import('@/lib/seo/fixes/settle')).settleFixes(svc, change, site, gh)
+    if (fixes && !fixes.ok) {
+      await failChange(svc, change, site, fixes.reason, deps)
+      return { ok: false, error: fixes.reason }
+    }
+    const head = args.madeHead ?? fixes?.head ?? pull.value.headSha
     const files = await getPullFiles(gh, site.repoFullName, change.prNumber)
     const known = knownHosts(site)
     const outside = files.ok ? files.value.addedHosts.filter((h) => !known.has(h)).slice(0, 5) : []
     // Fails closed in words: when some of the diff couldn't be read, the card says it wasn't all checked.
     const unchecked = !files.ok || !files.value.complete
-    const summary = ownerSummaryOf(pull.value.body) ?? (change.summary ? clip(change.summary, SUMMARY_TEXT_MAX) : null) ?? (pull.value.title ? clip(pull.value.title, 160) : null)
+    const summary = fixes?.summary ?? ownerSummaryOf(pull.value.body) ?? (change.summary ? clip(change.summary, SUMMARY_TEXT_MAX) : null) ?? (pull.value.title ? clip(pull.value.title, 160) : null)
     const previewUrl = args.previewHead === head && args.previewUrl ? args.previewUrl : change.headSha === head ? change.previewUrl : null
     const form = changeForm(change, site)
     const label = changeLabel(change, form)
@@ -193,6 +208,7 @@ export async function raiseMergeCard(
       },
       context: { website: context },
       reason: 'website_change',
+      ...(args.announce === false ? { announce: false as const } : {}),
       card: mergeCardCopy({ label, summary, hasPreview: !!previewUrl, outside, replaces, unchecked }),
     })
     if (!held.ok) {

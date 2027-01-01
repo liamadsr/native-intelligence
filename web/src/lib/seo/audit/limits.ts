@@ -19,6 +19,9 @@ export const MAX_AUDIT_PAGES = 1000
 /** Longest URL the crawl follows or stores (the sitemap protocol's own limit; also the columns' CHECK in 589). */
 export const MAX_URL_CHARS = 2048
 
+/** Characters of a page's visible text kept with it (767): what the questions check reads. */
+export const BODY_TEXT_CHARS = 6_000
+
 /** Most HTML read from one page: the first 1 MiB holds the SEO metadata and navigation of a normal document. */
 export const MAX_HTML_BYTES = 1024 * 1024
 

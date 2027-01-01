@@ -54,6 +54,14 @@ export interface CrawlFetchOptions {
   /** The Accept header (HTML by default). */
   accept?: string
   /**
+   * The name the request goes under (our own by default). Only the readers
+   * check passes one, for a website the workspace says is its own: it asks
+   * what the site answers a search engine's crawler (readers.ts).
+   */
+  userAgent?: string
+  /** Ask every cache on the way for the page as it is now (the second read after a fix). */
+  fresh?: boolean
+  /**
    * Whether to read the body of this response. Default: every response that
    * is not a redirect. A crawl reads only HTML; a body nobody reads is never
    * downloaded.
@@ -162,7 +170,10 @@ export function crawlFetch(
         headers: {
           accept: opts.accept ?? 'text/html,application/xhtml+xml',
           'accept-encoding': 'gzip, deflate, br',
-          'user-agent': CRAWL_USER_AGENT,
+          'user-agent': opts.userAgent ?? CRAWL_USER_AGENT,
+          ...(opts.fresh
+            ? { 'cache-control': 'no-cache', pragma: 'no-cache' }
+            : {}),
         },
         lookup,
         agent: false,

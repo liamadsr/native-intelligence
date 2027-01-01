@@ -3,8 +3,9 @@
 /**
  * SEO's Site audit as a card: the real Site audit page, the workspace's
  * audits or one audit. Opening an audit, and Back, move the card (the
- * `seo_audit` place, a step the header's Back walks); the audit's Findings
- * and Pages are the card's tabs (PAGE_KINDS.seo_audit.tabs). It is not a
+ * `seo_audit` place, a step the header's Back walks); the audit's fix
+ * list, readers, questions and pages are the card's tabs, and so is the place its
+ * fixes are worked on (PAGE_KINDS.seo_audit.tabs). It is not a
  * views-system list, so there is nothing of the person's to keep with the
  * card beyond where it is, and read_card points the agent at the audit tools.
  */

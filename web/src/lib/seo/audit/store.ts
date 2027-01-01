@@ -25,7 +25,7 @@ import type {
 import { clipDetails, clipText } from './clip'
 import { issueRowId } from './ids'
 import { AUDIT_ISSUE_TYPES, type AuditIssueType } from './issues'
-import { MAX_URL_CHARS } from './limits'
+import { BODY_TEXT_CHARS, MAX_URL_CHARS } from './limits'
 import type { SlimPage } from './multipage-checks'
 import type { DetectedIssue } from './page-reporters'
 import type { CrawledPageResult, PageFetchClass } from './types'
@@ -105,6 +105,8 @@ function pageRow(audit: AuditRecord, page: CrawledPageResult) {
     h4_count: page.h4Count,
     h5_count: page.h5Count,
     h6_count: page.h6Count,
+    h1_text: clip(page.h1Text || null, 300),
+    body_text: clip(page.bodyText || null, BODY_TEXT_CHARS),
     word_count: page.wordCount,
     images_total: page.imagesTotal,
     images_missing_alt: page.imagesMissingAlt,

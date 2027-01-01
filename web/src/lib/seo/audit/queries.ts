@@ -19,10 +19,11 @@ import {
 } from './view'
 
 export const AUDIT_FIELDS =
-  'id, start_url, origin, status, phase, max_pages, pages_crawled, pages_queued, critical_count, warning_count, info_count, error_code, error_detail, started_by, created_at, started_at, completed_at'
+  'id, start_url, origin, status, phase, max_pages, pages_crawled, pages_queued, critical_count, warning_count, info_count, to_fix, error_code, error_detail, started_by, created_at, started_at, completed_at'
 
 export interface AuditRow {
   id: string
+  to_fix?: number | null
   start_url: string
   origin: string
   status: SiteAuditStatus
@@ -64,6 +65,7 @@ export function auditView(row: AuditRow): SiteAuditView {
       warning: row.warning_count,
       info: row.info_count,
     },
+    to_fix: row.to_fix ?? null,
     error:
       row.status === 'failed'
         ? (row.error_detail ?? 'The audit stopped unexpectedly. Run it again.')

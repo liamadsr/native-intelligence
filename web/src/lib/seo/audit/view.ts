@@ -17,7 +17,7 @@ export type SiteAuditStatus =
   | 'completed'
   | 'failed'
   | 'canceled'
-export type SiteAuditPhase = 'discovery' | 'crawl' | 'analysis' | 'done'
+export type SiteAuditPhase = 'discovery' | 'crawl' | 'readers' | 'questions' | 'analysis' | 'done'
 
 export interface SiteAuditView {
   id: string
@@ -32,6 +32,8 @@ export interface SiteAuditView {
   /** URLs known so far, held to the page budget: the progress bar's whole. */
   pages_queued: number
   counts: { critical: number; warning: number; info: number }
+  /** Rows its fix list had when it ended (767), the small ones left out; null before that. */
+  to_fix?: number | null
   /** Why it failed, in words for the person; null unless status is failed. */
   error: string | null
   started_by: string | null
