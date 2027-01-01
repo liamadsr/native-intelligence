@@ -249,12 +249,13 @@ describe('codex-app-server, restricted: what it is started with', () => {
   it('switches Codex’s own features off on the command line, in the form an unknown name does not stop', () => {
     expect(codexArgs(false)).toEqual(['app-server'])
     const args = codexArgs(true)
-    expect(args.slice(0, 3)).toEqual(['app-server', '-c', 'web_search="disabled"'])
+    // And its bound on a tool result raised to ours: its own cut a job's brief in the middle.
+    expect(args.slice(0, 5)).toEqual(['app-server', '-c', 'web_search="disabled"', '-c', 'tool_output_token_limit=70000'])
     for (const f of ['shell_tool', 'unified_exec', 'apps', 'plugins', 'view_image', 'computer_use', 'browser_use', 'multi_agent', 'memories', 'hooks']) expect(args.join(' ')).toContain(`-c features.${f}=false`)
     // Never `--disable` (Codex exits on a name it no longer knows), and never the runner it calls our tools through.
     expect(args).not.toContain('--disable')
     expect(RESTRICTED_OFF as readonly string[]).not.toContain('code_mode_host')
-    expect(args).toHaveLength(3 + 2 * RESTRICTED_OFF.length)
+    expect(args).toHaveLength(5 + 2 * RESTRICTED_OFF.length)
   })
 
   it('starts the thread read-only, never asking, with our server pre-approved; a usual job as before', () => {
@@ -491,6 +492,8 @@ describe('manager tools, restricted', () => {
     const body = await res.text()
     const listed = JSON.parse(body.includes('data:') ? body.split('data:')[1] : body) as { result: { tools: { name: string }[] } }
     expect(listed.result.tools.map((t) => t.name)).toEqual(['report', 'finish'])
+    // Claude Code keeps a long result in the conversation instead of in a file the job can't open.
+    for (const t of listed.result.tools) expect(t).toMatchObject({ _meta: { 'anthropic/maxResultSizeChars': 262_144 } })
     // The rpc refuses a tool it does not list.
     const call = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'ask_manager', arguments: { question: 'q' } } }, { call: async () => ({ text: '', isError: false }), inflight: new Map(), tools: BACKGROUND_MANAGER_TOOLS })
     expect(call).toMatchObject({ error: { message: 'Unknown tool: ask_manager' } })

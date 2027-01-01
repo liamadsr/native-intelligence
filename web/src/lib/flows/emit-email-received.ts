@@ -108,6 +108,8 @@ export async function outlookMessagePlaces(
 /**
  * The arrivals among the changed threads (the rules above). Never throws: a
  * failed read emits nothing (a missed loop fire, logged, never a wrong one).
+ * Except for a caller that asks `withoutLoop`: it runs in a step of its own,
+ * which a throw has tried again.
  */
 export async function emailArrivals(
   supabase: SupabaseClient,
@@ -121,12 +123,14 @@ export async function emailArrivals(
     /** The mailbox's token, asked only for an Outlook mailbox with an arrival (the Junk check). */
     getAccessToken?: () => Promise<string | null>
     now?: number
+    /** Ask for the arrivals whether or not the person has an email_received loop (Leads). */
+    withoutLoop?: boolean
   },
   deps: { fetchImpl?: typeof fetch } = {},
 ): Promise<EmailArrival[]> {
   if (input.threadIds.length === 0) return []
   try {
-    if (!(await workspaceHasEventFlows(supabase, { workspaceId: input.workspaceId, triggerType: 'email_received', ownerUserId: input.userId }))) return []
+    if (!input.withoutLoop && !(await workspaceHasEventFlows(supabase, { workspaceId: input.workspaceId, triggerType: 'email_received', ownerUserId: input.userId }))) return []
     let q = supabase
       .from('email_thread_index')
       .select('provider_thread_id, provider_message_id, from_email, is_draft, folder, last_message_at')
@@ -156,7 +160,10 @@ export async function emailArrivals(
     }
     if (input.provider === 'microsoft' && arrivals.length) {
       const token = input.getAccessToken ? await input.getAccessToken() : null
-      if (!token) return []
+      if (!token) {
+        if (input.withoutLoop) throw new Error('No token for the mailbox')
+        return []
+      }
       const places = await outlookMessagePlaces(token, arrivals.map((a) => a.messageId), deps.fetchImpl)
       const stable = new Set<string>()
       const out: EmailArrival[] = []
@@ -173,6 +180,7 @@ export async function emailArrivals(
     }
     return arrivals
   } catch (err) {
+    if (input.withoutLoop) throw err
     console.warn('[flows] email arrivals not read:', err instanceof Error ? err.message : 'unknown')
     return []
   }

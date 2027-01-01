@@ -26,9 +26,9 @@ import { act, createElement as h, type ComponentProps } from 'react'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { EmailDraftCard, extractDraftFromToolResult } from '../email-draft-card'
 
 type Draft = ComponentProps<typeof EmailDraftCard>['draft']

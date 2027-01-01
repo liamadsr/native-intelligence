@@ -68,6 +68,9 @@ import { useTasksCard, type TasksCardControls } from '@/components/chat-cards/ta
 import { useTeams } from '@/app/account/teams-context'
 import { teamOfPlace } from '@/lib/chat-cards/tasks-places'
 import { KEEP_PLACE_ATTR } from '../rail/selected-place'
+import { foldRows } from './nav-fold'
+import { useLitRow, useNavColumn } from './nav-slots'
+import { openSectionPage } from '../rail/open-section-page'
 import { PagePanelFrame } from './page-panel-frame'
 import { PAGE_PANEL_LABELS, type PagePanelProps } from './page-panel-types'
 import { litTasksRow, rowKeyOf, tasksPanelSections, type TasksRow, type TasksRowAct } from './tasks-panel-model'
@@ -106,16 +109,24 @@ export function TasksPanel({ active, mode, front, onContent }: PagePanelProps) {
 
   const { teams } = useTeams()
   const sections = useMemo(() => tasksPanelSections(edition, teams), [edition, teams])
-  const lit = card ? litTasksRow(card) : DEFAULT_LIT
+  // In the column its list may be open beside another page: nothing in it is lit then.
+  const away = useNavColumn() && !active
+  const lit = away ? null : card ? litTasksRow(card) : DEFAULT_LIT
+  const line = foldRows()
   const frontRef = useRef(front)
   frontRef.current = front
-  const run = usePendingMove<TasksCardControls>(card, active)
+  const run = usePendingMove<TasksCardControls>(
+    card,
+    active,
+    front?.id ?? null,
+    away ? () => openSectionPage('actions', 'actions') : null,
+  )
 
   const press = (act: TasksRowAct, key: string) =>
     run((c) => {
       const inFront = c.cardId === frontRef.current?.id
-      // Where the card is already: nothing more.
-      if (key === litTasksRow(c) && inFront) return
+      // Where the card is already: a record open over it closes, nothing more.
+      if (key === litTasksRow(c) && inFront) return c.closeRecord()
       // A record opened over the page as its own card is in front: the page's card comes back first.
       if (!inFront) c.show()
       if (act.kind === 'scope') c.setScope(act.scope)
@@ -140,13 +151,13 @@ export function TasksPanel({ active, mode, front, onContent }: PagePanelProps) {
               aria-label={section.heading ? undefined : 'Views'}
             >
               {section.heading && (
-                <h3 id={`tasks-${section.key}`} className="px-2 pb-1 pt-1 text-[11px] font-medium text-muted-foreground">
+                <h3 id={`tasks-${section.key}`} {...line()} className="px-2 pb-1 pt-1 text-[11px] font-medium text-muted-foreground">
                   {section.heading}
                 </h3>
               )}
               <ul className="flex flex-col">
                 {section.rows.map((row) => (
-                  <li key={row.key}>
+                  <li key={row.key} {...line()}>
                     <TasksRowButton row={row} lit={row.key === lit} onPress={press} />
                   </li>
                 ))}
@@ -161,11 +172,12 @@ export function TasksPanel({ active, mode, front, onContent }: PagePanelProps) {
 
 function TasksRowButton({ row, lit, onPress }: { row: TasksRow; lit: boolean; onPress: (act: TasksRowAct, key: string) => void }) {
   const Icon = ROW_ICONS[iconKey(row.act)] ?? ListTodo
+  const litRow = useLitRow()
   return (
     <button
       type="button"
       data-tasks-row={row.key}
-      aria-current={lit ? 'true' : undefined}
+      aria-current={lit ? litRow : undefined}
       onClick={() => onPress(row.act, row.key)}
       title={row.label}
       className={cn(

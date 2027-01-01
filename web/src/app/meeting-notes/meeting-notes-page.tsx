@@ -12,6 +12,7 @@
  * retired on 2026-11-14; the homepage is src/app/workspace-page.tsx.
  */
 
+import { FREE_ACCOUNT_LINE, FREE_ACCOUNT_NO_CLAUDE_LINE } from '@/lib/billing/free-account'
 import { Footer } from '@/components/footer'
 import { useSignupHref } from '@/components/signup-href'
 import { PageLayout, type Section } from '@/components/page-layout'
@@ -152,7 +153,7 @@ function Hero() {
               onClick={() => {
                 posthog?.capture('cta_clicked', { location: 'meeting_notes_hero', type: 'download_macos' })
               }}
-              className="inline-flex items-center justify-center gap-2 py-3 px-7 text-base rounded-full border border-border bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
+              className="inline-flex items-center justify-center gap-2 py-3 px-7 text-base rounded-full border border-foreground/15 bg-background shadow-sm whitespace-nowrap font-medium text-foreground hover:bg-accent transition-colors"
             >
               Download for macOS
             </a>
@@ -458,7 +459,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Is there a free plan?',
-    a: 'Yes — start for free, no credit card required. Upgrade when your team is ready.',
+    a: `Yes. ${FREE_ACCOUNT_LINE} ${FREE_ACCOUNT_NO_CLAUDE_LINE}`,
   },
 ]
 

@@ -11,9 +11,8 @@
  *     never refused;
  *   • a voice this Mac doesn't have stays chosen, says so, stays on offer
  *     after trying another, and its sample plays what Automatic gives it here;
- *   • Automatic says what it does: a voice the other bots on screen aren't
- *     using, or, beside another bot on its face that chose one, that voice
- *     (one face speaks one voice), and its sample plays it;
+ *   • Automatic says what it does (a voice the other bots aren't using), and
+ *     its sample plays it, whatever this bot had chosen;
  *   • the arrow keys (Home, End) move the pick, and Tab reaches only the one
  *     picked;
  *   • a save tells the shared source to reload, here and in the app's other
@@ -88,12 +87,12 @@ vi.mock('@/lib/tauri-bridge', async (importOriginal) => {
 })
 vi.mock('@/app/account/(dashboard)/settings-overlay', () => ({ useOptionalSettingsOverlay: () => null }))
 vi.mock('@/components/read-aloud/listen-brief', () => ({ ListenBrief: () => null }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), warning: vi.fn(), error: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), warning: vi.fn(), error: vi.fn() }) }))
 
 const { AgentEditorDialog } = await import('../agent-editor')
 const { radioStep } = await import('../bot-voice-field')
 const { TtsRefusedError } = await import('@/lib/tauri-bridge')
-const { __resetBotVoicesForTests, setBotVoiceCrew, voiceForCharacter } = await import('@/lib/bots/bot-voice')
+const { __resetBotVoicesForTests, automaticVoice, ownVoice, setBotVoiceCrew } = await import('@/lib/bots/bot-voice')
 const { TEAMMATES_CHANGED_EVENT, TEAMMATES_CHANGED_KEY } = await import('@/lib/bots/teammates-changed')
 
 function bot(over: Partial<EditorBot>): EditorBot {
@@ -102,7 +101,6 @@ function bot(over: Partial<EditorBot>): EditorBot {
     name: 'Riley',
     team_id: 'sales',
     team_name: 'Sales',
-    bot_character: 'scout',
     voice: null,
     is_system: false,
     system_key: null,
@@ -138,11 +136,10 @@ function editorData(over: Partial<AgentEditorData> = {}): AgentEditorData {
     focus: 'riley',
     caller: { user_id: 'u-owner', role: 'owner', lead_team_ids: [] },
     teams: [{ id: 'sales', name: 'Sales', is_private: false }],
-    workspace_faces: [
-      { id: 'riley', name: 'Riley', bot_character: 'scout' },
-      { id: 'coach-bot', name: 'Coach', bot_character: 'ember', voice: 'cha' },
-      { id: 'writer', name: 'Writer', bot_character: 'writer', voice: 'lori' },
-      { id: 'hidden', name: null, bot_character: 'dew', voice: 'lori' },
+    workspace_voices: [
+      { id: 'coach-bot', name: 'Coach', voice: 'cha' },
+      { id: 'writer', name: 'Writer', voice: 'lori' },
+      { id: 'hidden', name: null, voice: 'lori' },
     ],
     ...over,
   }
@@ -178,7 +175,7 @@ beforeEach(() => {
       if (method === 'GET') {
         if (url === '/api/account/skills') return json(200, { skills: [] })
         if (url.startsWith('/api/account/agent-editor')) return json(200, data)
-        if (url === '/api/account/flows/bots') return json(200, { teammates: [], free_characters: ['ember'] })
+        if (url === '/api/account/flows/bots') return json(200, { teammates: [] })
         return json(404, {})
       }
       writes.push({ url, method, body: JSON.parse(String(init?.body ?? '{}')) })
@@ -272,7 +269,7 @@ describe('the Voice field, in the desktop app', () => {
     expect(editor().querySelector('[data-voice-note="missing"]')).not.toBeNull()
     await click(sample())
     expect(env.speaks).toHaveLength(1)
-    expect(env.speaks[0].voice).toBe(voiceForCharacter('scout', env.voices))
+    expect(env.speaks[0].voice).toBe(ownVoice('riley', env.voices))
     // Nothing changed, nothing to save.
     expect(button('Save').disabled).toBe(true)
   })
@@ -305,30 +302,28 @@ describe('the Voice field, in the desktop app', () => {
       'Automatic picks a voice the other agents aren’t using, while there are enough to go round.',
     )
     await click(sample())
-    expect(env.speaks[0].voice).toBe(voiceForCharacter('scout', VOICES))
+    expect(env.speaks[0].voice).toBe(ownVoice('riley', VOICES))
   })
 
-  it('on Automatic beside another bot on its face that chose a voice, says it speaks in that one, and plays it', async () => {
-    // Another teammate wearing this face (in another workspace, say) chose Lori: one face speaks one voice.
-    setBotVoiceCrew(['scout'], new Map([['scout', ['lori']]]))
+  it('on Automatic beside another bot that has the voice it would take, plays the one it gets instead', async () => {
+    const own = ownVoice('riley', VOICES)!
+    setBotVoiceCrew(['writer', 'riley'], new Map([['writer', own]]))
     await open()
-    expect(editor().querySelector('[data-voice-note="shared"]')!.textContent).toBe(
-      'Another agent like it chose Lori, so on Automatic it speaks in that voice too.',
-    )
     await click(sample())
-    expect(env.speaks[0].voice).toBe('lori')
+    expect(env.speaks[0].voice).toBe(automaticVoice('riley', VOICES, ['writer', 'riley'], new Map([['writer', own]])))
+    expect(env.speaks[0].voice).not.toBe(own)
   })
 
-  it('its own saved voice isn’t “another bot’s”: switching it to Automatic says and plays the deal', async () => {
-    data = editorData({ bots: [bot({ voice: 'lori' })] })
-    // The crew holds this bot's own choice on its face.
-    setBotVoiceCrew(['scout'], new Map([['scout', ['lori']]]))
+  it('switching a bot that chose a voice to Automatic says and plays what it would get, not its old choice', async () => {
+    const other = VOICES.find((v) => v.id !== ownVoice('riley', VOICES))!.id
+    data = editorData({ bots: [bot({ voice: other })] })
+    // The crew holds this bot's own choice.
+    setBotVoiceCrew(['riley'], new Map([['riley', other]]))
     await open()
     await click(choice('automatic')!)
     expect(editor().querySelector('[data-voice-note="automatic"]')).not.toBeNull()
-    expect(editor().querySelector('[data-voice-note="shared"]')).toBeNull()
     await click(sample())
-    expect(env.speaks[0].voice).toBe(voiceForCharacter('scout', VOICES))
+    expect(env.speaks[0].voice).toBe(ownVoice('riley', VOICES))
   })
 
   it('the arrow keys move the pick and the focus; Tab reaches only the one picked', async () => {
@@ -436,7 +431,6 @@ describe('a new bot, in the voice picked', () => {
     await click(button('Create'))
     expect(writes.map((w) => `${w.method} ${w.url}`)).toEqual(['POST /api/account/agents'])
     expect(writes[0].body).toMatchObject({ name: 'Coach', voice: 'chichi' })
-    expect(writes[0].body).not.toHaveProperty('bot_character')
   })
 
   it('“Give it a bot” makes it in the voice picked', async () => {
@@ -448,7 +442,5 @@ describe('a new bot, in the voice picked', () => {
     await click(button('Save'))
     expect(writes).toHaveLength(1)
     expect(writes[0]).toMatchObject({ url: '/api/account/agents/coach/bot', method: 'POST', body: { voice: 'tana' } })
-    // No face picked: the server hands it the first nobody in the workspace wears.
-    expect(writes[0].body).not.toHaveProperty('bot_character')
   })
 })

@@ -195,13 +195,13 @@ describe('create_flow — create-time workspace routing', () => {
     expect((res.flow as { ai_team_member_id: string }).ai_team_member_id).toBe('bot-default')
   })
 
-  it('refuses a bot face that is not one of the characters', async () => {
+  it('refuses an agent asked for both ways: an existing one and a new one', async () => {
     const tools = createFlowTools(USER, seeded(), WS_SESSION)
     const res = (await tools.create_flow.execute!(
-      baseArgs({ team_id: 'team-session', bot_character: 'not-a-bot' }),
+      baseArgs({ team_id: 'team-session', bot_new: true, ai_team_member_id: 'bot-default' }),
       EXEC,
     )) as Record<string, unknown>
-    expect(res).toMatchObject({ error: 'bot_character must be one of the characters' })
+    expect(res).toMatchObject({ error: 'Pick either ai_team_member_id or bot_new, not both' })
   })
 
   it('(e) strictWorkspace + explicit foreign → not found, no member probe', async () => {

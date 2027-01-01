@@ -2,6 +2,7 @@
 // View System Types
 // ============================================================
 
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import type { CompletedFilter } from '@/lib/views/completed-window'
 import type { EntityTypeSubset } from '@/lib/knowledge/entity-registry'
 
@@ -64,6 +65,9 @@ export type ViewEntityType =
   // shared list, board, filters and settings draw them; the page filters,
   // groups and sorts its own rows (lib/github/reviews-view.ts).
   | 'github_pr'
+  // Leads (migration 743): everyone who got in touch, by whose turn it is. The
+  // page reads its rows itself (/api/account/leads) and groups them.
+  | 'lead'
   // Folders (docs/plans/views-everywhere.md): a folder's subfolders and the
   // records filed in it, of every kind, read from the folder routes. The page
   // filters, groups and sorts its own rows (lib/drive/folder-view.ts).
@@ -256,7 +260,8 @@ export interface ViewScope {
   // project's Actions tab embeds a scoped actions view. Saved views made
   // inside one suite must not appear in the next suite's picker.
   // 'data_table' scopes a table's row views to ONE table (migration 529).
-  type: 'project' | 'initiative' | 'contact' | 'company' | 'prospect_list' | 'eval_suite' | 'data_table'
+  // 'data_row' scopes an actions view to ONE deal or row: its page's Actions tab (migration 754).
+  type: 'project' | 'initiative' | 'contact' | 'company' | 'prospect_list' | 'eval_suite' | 'data_table' | 'data_row'
   id: string
 }
 
@@ -474,6 +479,15 @@ export const DRIVE_ITEM_FILTER_FIELDS: FilterFieldDefinition[] = [
 
 export const FILTERABLE_FIELDS: Record<ViewEntityType, FilterFieldDefinition[]> = {
   github_pr: GITHUB_PR_FILTER_FIELDS,
+  lead: [
+    { field: 'group', label: 'Turn', type: 'enum', options: ['yours', 'theirs', 'week', 'later', 'closed'], virtual: true },
+    { field: 'source', label: 'Source', type: 'enum', options: ['phone', 'email', 'form', 'booking', 'text', 'manual'] },
+    { field: 'stage', label: 'Deal stage', type: 'enum', options: 'local:lead.stage', virtual: true },
+    { field: 'waiting_since', label: 'Waiting since', type: 'date' },
+    { field: 'next_followup_at', label: 'Follow up', type: 'date', virtual: true },
+    { field: 'booked_for', label: 'Booked for', type: 'date' },
+    { field: 'last_contact_at', label: 'Last got in touch', type: 'date' },
+  ],
   agent: LIBRARY_FILTER_FIELDS,
   skill: LIBRARY_FILTER_FIELDS,
   action: [
@@ -897,7 +911,8 @@ export const FILTERABLE_FIELDS: Record<ViewEntityType, FilterFieldDefinition[]> 
 // ============================================================
 
 export const DEFAULT_DISPLAY_PROPERTIES: Record<ViewEntityType, string[]> = {
-  github_pr: ['repo', 'author', 'review', 'checks', 'size', 'linked', 'updated_at'],
+  github_pr: ['reason', 'repo', 'author', 'updated_at'],
+  lead: ['source', 'clock'],
   // The library's rows (views-everywhere): what it is, whose, how widely added.
   agent: ['library_description', 'library_provenance', 'library_installs'],
   skill: ['library_slug', 'library_description', 'library_provenance', 'library_installs'],
@@ -1027,8 +1042,16 @@ export interface DisplayPropertyDefinition {
 }
 
 export const DISPLAY_PROPERTIES: Record<ViewEntityType, DisplayPropertyDefinition[]> = {
+  lead: [
+    { field: 'source', label: 'Source' },
+    { field: 'stage', label: 'Deal stage' },
+    { field: 'clock', label: 'Waiting, follow-up and booking' },
+    { field: 'last_contact_at', label: 'Last got in touch' },
+  ],
   // Read-only: GitHub's (reviews-view.ts builds each row; entity-row.tsx draws the checks, size and links).
   github_pr: [
+    // Why it needs the person, or that its checks still run (lib/github/needs-you.ts).
+    { field: 'reason', label: 'What it needs' },
     { field: 'repo', label: 'Repository' },
     { field: 'author', label: 'Author' },
     { field: 'review', label: 'Review' },
@@ -1382,10 +1405,14 @@ export const DISPLAY_PROPERTIES: Record<ViewEntityType, DisplayPropertyDefinitio
  */
 export const DEFAULT_ORDERING: Partial<Record<ViewEntityType, SortConfig[]>> = {
   github_pr: [{ field: 'updated_at', direction: 'desc' }],
+  // Who has waited longest, then who is expected first, then whose follow-up is soonest.
+  lead: [{ field: 'waiting_since', direction: 'asc' }, { field: 'booked_for', direction: 'asc' }, { field: 'next_followup_at', direction: 'asc' }],
   // The Drive lists open on the one touched last, as their pages always did.
   canvas: [{ field: 'updated_at', direction: 'desc' }],
   // As the Campaigns page always listed them: the one touched last first.
   campaign: [{ field: 'updated_at', direction: 'desc' }],
+  // Mail by its newest message, as every inbox is.
+  ...(mailLanesOn() ? { email_thread: [{ field: 'last_message_at', direction: 'desc' }] } : {}),
   // Teams by name, as the Teams page lists them.
   team: [{ field: 'name', direction: 'asc' }],
   // Files: the one changed last first, as the page always opened.
@@ -1460,6 +1487,7 @@ export function defaultLayout(entityType: ViewEntityType): ViewLayout {
 export const DEFAULT_BOARD_GROUP_BY: Record<ViewEntityType, string> = {
   // The board's columns: Draft, In review, Checks failing, Conflicts, Ready to merge, Merged.
   github_pr: 'board_column',
+  lead: 'group',
   agent: 'visibility',
   skill: 'visibility',
   action: 'status_id',
@@ -1525,6 +1553,10 @@ export const DEFAULT_BOARD_GROUP_BY: Record<ViewEntityType, string> = {
 // ============================================================
 
 export const FIELD_CATEGORIES: Record<ViewEntityType, { label: string; fields: string[] }[]> = {
+  lead: [
+    { label: '', fields: ['group', 'source', 'stage'] },
+    { label: 'Dates', fields: ['waiting_since', 'next_followup_at', 'booked_for', 'last_contact_at'] },
+  ],
   github_pr: [
     { label: '', fields: ['board_column', 'state', 'review', 'checks', 'linked'] },
     { label: 'People', fields: ['author', 'assignees'] },

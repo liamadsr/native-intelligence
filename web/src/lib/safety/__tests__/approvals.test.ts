@@ -238,6 +238,13 @@ describe('createToolApproval', () => {
 })
 
 describe('approveToolCall', () => {
+  it('a step sent with a reply runs without a word in the home thread', async () => {
+    const created = await createToolApproval(db as never, { ...held, context: { mailStep: { id: 's1' } } })
+    if (!created.ok) throw new Error('not held')
+    expect(await approveToolCall(db as never, owner(USER), { workspace_id: held.workspaceId, payload: { approval_id: created.approvalId } })).toMatchObject({ ok: true, success: true })
+    expect(mocks.home).not.toHaveBeenCalled()
+  })
+
   it('runs the stored call once, as the person, and posts a templated result with the tool\'s text fenced', async () => {
     const { created, card } = await raise()
     const outcome = await approveToolCall(db as never, owner(USER), card)

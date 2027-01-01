@@ -50,6 +50,10 @@ export interface TablesCardState {
   rowId?: string | null
   layout?: string
   onOpen: (id: string | null, name?: string) => void
+  /** A row opened as a page over its table (null: back to the table). */
+  onOpenRow?: (rowId: string | null, title?: string) => void
+  /** A record (a deal's task) opened over the page, in the card. */
+  onOpenRecord?: (type: string, id: string, title: string) => void
 }
 
 export function TablesView({ card, pipelines = false }: { card?: TablesCardState; pipelines?: boolean } = {}) {
@@ -74,7 +78,9 @@ export function TablesView({ card, pipelines = false }: { card?: TablesCardState
         key={openId}
         tableId={openId}
         initialLayout={card?.layout}
-        initialRowId={card?.rowId ?? null}
+        rowId={card?.rowId ?? null}
+        onRowChange={card?.onOpenRow}
+        onOpenRecord={card?.onOpenRecord}
         onBack={() => setOpenId(null)}
       />
     )

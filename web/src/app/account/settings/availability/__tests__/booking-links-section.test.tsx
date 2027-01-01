@@ -11,7 +11,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act, createElement as h } from 'react'
 
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
-vi.mock('sonner', () => ({ toast: toasts }))
+vi.mock('@/lib/toast', () => ({ toast: toasts }))
 vi.mock('@/lib/clipboard', () => ({ copyTextToClipboard: vi.fn(async () => true) }))
 
 import { copyTextToClipboard } from '@/lib/clipboard'

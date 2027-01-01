@@ -48,18 +48,24 @@
  *           mailbox). A row pressed before then moves the card once it says
  *           (pending-move.ts).
  *
+ *   Column  in the wide layout's column (nav-fold.tsx) the list is there on
+ *           every page: the everyday folders, the rest under More, no
+ *           accounts. While no Mail card is there to say them it reads the
+ *           counts itself (mail-counts.ts).
+ *
  * Flat cost: no timer. The folders' counts are the card's own read; the
  * accounts the dropdown's cached read (useConnectedAccounts: one request for
  * every reader); the labels one shared read (useScopedLabels), made only once
  * the panel first shows.
  */
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Mails, Plus, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useConnectedAccounts, type ConnectedAccount } from '@/components/account-filter-dropdown'
 import { useMailCard, type MailCardControls } from '@/components/chat-cards/mail-card-controls'
 import type { FrontCard } from '@/components/chat-cards/front-card'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import { MAIL_FOLDER_ENTRIES, type FolderCounts, type MailFolderEntry } from '@/components/email/mail-folders'
 import { useScopedLabels } from '@/lib/labels/use-scoped-labels'
 import { useOptionalSettingsOverlay } from '../settings-overlay'
@@ -67,11 +73,22 @@ import { KEEP_PLACE_ATTR } from '../rail/selected-place'
 import { PagePanelFrame } from './page-panel-frame'
 import { PAGE_PANEL_LABELS, type PagePanelProps } from './page-panel-types'
 import { usePendingMove } from './pending-move'
+import { useWorkspaceId } from '@/app/account/workspace-switcher'
+import { useMailCounts } from './mail-counts'
+import { NavFold, foldRows } from './nav-fold'
+import { useLitRow, useNavColumn } from './nav-slots'
+import { openSectionPage } from '../rail/open-section-page'
 
 /** The folders as the sub-nav groups them: the everyday ones, then (after a gap) where mail is put away. */
 export const MAIL_PANEL_FOLDER_GROUPS: readonly (readonly string[])[] = [
-  ['inbox', 'review', 'starred', 'drafts', 'scheduled', 'sent'],
+  ['inbox', 'snoozed', 'review', 'starred', 'drafts', 'scheduled', 'sent'],
   ['archive', 'spam', 'trash'],
+]
+
+/** In the wide layout's left column: the everyday ones, and the rest under More (its accounts are in the page's header: mail-accounts-menu.tsx). */
+const COLUMN_FOLDER_GROUPS: readonly (readonly string[])[] = [
+  mailLanesOn() ? ['inbox', 'snoozed', 'drafts', 'sent'] : ['inbox', 'starred', 'drafts', 'sent'],
+  [...(mailLanesOn() ? ['starred'] : []), 'review', 'scheduled', 'archive', 'spam', 'trash'],
 ]
 
 const folderEntry = (id: string): MailFolderEntry | undefined => MAIL_FOLDER_ENTRIES.find((f) => f.id === id)
@@ -106,21 +123,29 @@ export function MailPanel({ active, mode, front, onContent }: PagePanelProps) {
     }
   }, [shown, cardId])
 
-  const run = usePendingMove<MailCardControls>(card, active)
+  // In the column its list may be open beside another page: a row there opens Mail first, and none is lit.
+  const away = useNavColumn() && !active
+  const run = usePendingMove<MailCardControls>(card, active, front?.id ?? null, away ? () => openSectionPage('mail', 'mail') : null)
   return (
     <PagePanelFrame mode={mode} active={active} label={PAGE_PANEL_LABELS.mail} page="mail">
       {/* Mounted with the frame, on its first showing: the labels are read then, not before. */}
-      <MailPanelRows place={card ?? DEFAULT_PLACE} run={run} front={front} />
+      <MailPanelRows place={card ?? DEFAULT_PLACE} known={!!card} away={away} run={run} front={front} />
     </PagePanelFrame>
   )
 }
 
 function MailPanelRows({
   place: card,
+  known,
+  away,
   run,
   front,
 }: {
   place: MailPlace
+  /** A card says where it is and what it counts. */
+  known: boolean
+  /** Another page is on screen. */
+  away: boolean
   /** A move on the card: now, or once it says where it is (pending-move.ts). */
   run: (move: (card: MailCardControls) => void) => void
   front: FrontCard | null
@@ -139,8 +164,8 @@ function MailPanelRows({
   }
 
   const single = accounts.length === 1
-  const allLit = card.accounts === null
-  const accountLit = (id: string) => (card.accounts ? card.accounts.includes(id) : single)
+  const allLit = !away && card.accounts === null
+  const accountLit = (id: string) => !away && (card.accounts ? card.accounts.includes(id) : single)
   const pickAccount = (id: string | null) =>
     run((c) => {
       bringBack(c)
@@ -153,19 +178,78 @@ function MailPanelRows({
     else router.push('/account/settings/connectors')
   }
 
-  const folderLit = (id: string) => !card.labelId && card.folder === id
+  const folderLit = (id: string) => !away && !card.labelId && card.folder === id
   const pickFolder = (id: string) =>
     run((c) => {
-      if (!c.labelId && c.folder === id && inFront(c)) return
+      // In the new Mail the folder you are in is the way out of an open email or a search.
+      if (!mailLanesOn() && !c.labelId && c.folder === id && inFront(c)) return
       bringBack(c)
       c.setFolder(id)
     })
 
-  const pickLabel = (id: string) =>
+  const pickLabel = (id: string, name: string) =>
     run((c) => {
       bringBack(c)
-      c.setLabel(c.labelId === id ? null : id)
+      c.setLabel(c.labelId === id ? null : id, name)
     })
+
+  const column = useNavColumn()
+  const groups = column ? COLUMN_FOLDER_GROUPS : MAIL_PANEL_FOLDER_GROUPS
+  const inColumn = useMailCounts(column && !known, useWorkspaceId(), card.counts)
+  const counts = column ? inColumn : card.counts
+  const [moreOpen, setMoreOpen] = useState(false)
+  // Never folded over where the list is now; left there, it stays open until it is put away.
+  const inMore = !!card.labelId || !COLUMN_FOLDER_GROUPS[0].includes(card.folder)
+  if (inMore && !moreOpen) setMoreOpen(true)
+  const moreId = useId()
+  const line = foldRows()
+  const moreLine = foldRows()
+
+  const folders = (ids: readonly string[], i: number, row: () => object) => (
+    <section key={i} data-mail-section={i === 0 ? 'folders' : 'library'} aria-label={i === 0 ? 'Folders' : 'More folders'}>
+      <ul className="flex flex-col">
+        {ids.map((id) => {
+          const folder = folderEntry(id)
+          if (!folder) return null
+          const count = folder.countKey ? counts[folder.countKey] : undefined
+          return (
+            <li key={id} {...row()}>
+              <Row
+                rowKey={`folder:${id}`}
+                lit={folderLit(id)}
+                onPress={() => pickFolder(id)}
+                label={folder.label}
+                glyph={<Glyph icon={folder.icon} />}
+                count={count ? `${count}` : undefined}
+                countLabel={count ? `${count}${folder.countUnit ? ` ${folder.countUnit}` : ''}` : undefined}
+              />
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+  const tags = (row: () => object) =>
+    labels.length > 0 && (
+      <section data-mail-section="tags" aria-labelledby="mail-tags">
+        <Heading id="mail-tags" row={row()}>
+          Tags
+        </Heading>
+        <ul className="flex flex-col">
+          {labels.map((label) => (
+            <li key={label.id} {...row()}>
+              <Row
+                rowKey={`label:${label.id}`}
+                lit={!away && card.labelId === label.id}
+                onPress={() => pickLabel(label.id, label.name)}
+                label={label.name}
+                glyph={<span data-mail-tag-dot="" className="size-2 rounded-full" style={{ backgroundColor: label.color }} />}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
 
   return (
     <nav
@@ -176,7 +260,7 @@ function MailPanelRows({
     >
       {/* Sections as blocks, as the Tasks sub-nav's: 12px between one's last row and the next heading. */}
       <div className="ph-no-capture flex flex-col gap-3">
-        <section data-mail-section="accounts" aria-labelledby="mail-accounts">
+        {!column && <section data-mail-section="accounts" aria-labelledby="mail-accounts">
           <Heading id="mail-accounts">Accounts</Heading>
           <ul className="flex flex-col">
             {accounts.length > 1 && (
@@ -199,59 +283,37 @@ function MailPanelRows({
               <Row rowKey="connect" lit={false} onPress={connect} label={accounts.length > 0 ? 'Connect another account' : 'Connect an account'} glyph={<Glyph icon={Plus} />} muted />
             </li>
           </ul>
-        </section>
+        </section>}
 
-        {MAIL_PANEL_FOLDER_GROUPS.map((ids, i) => (
-          <section key={i} data-mail-section={i === 0 ? 'folders' : 'library'} aria-label={i === 0 ? 'Folders' : 'More folders'}>
-            <ul className="flex flex-col">
-              {ids.map((id) => {
-                const folder = folderEntry(id)
-                if (!folder) return null
-                const count = folder.countKey ? card.counts[folder.countKey] : undefined
-                return (
-                  <li key={id}>
-                    <Row
-                      rowKey={`folder:${id}`}
-                      lit={folderLit(id)}
-                      onPress={() => pickFolder(id)}
-                      label={folder.label}
-                      glyph={<Glyph icon={folder.icon} />}
-                      count={count ? `${count}` : undefined}
-                      countLabel={count ? `${count}${folder.countUnit ? ` ${folder.countUnit}` : ''}` : undefined}
-                    />
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        ))}
-
-        {labels.length > 0 && (
-          <section data-mail-section="tags" aria-labelledby="mail-tags">
-            <Heading id="mail-tags">Tags</Heading>
-            <ul className="flex flex-col">
-              {labels.map((label) => (
-                <li key={label.id}>
-                  <Row
-                    rowKey={`label:${label.id}`}
-                    lit={card.labelId === label.id}
-                    onPress={() => pickLabel(label.id)}
-                    label={label.name}
-                    glyph={<span data-mail-tag-dot="" className="size-2 rounded-full" style={{ backgroundColor: label.color }} />}
-                  />
-                </li>
-              ))}
-            </ul>
-          </section>
+        {column ? (
+          <>
+            {folders(groups[0], 0, line)}
+            <NavFold open={moreOpen}>
+              <div id={moreId} data-mail-more-list="">
+                {folders(groups[1], 1, moreLine)}
+                {tags(moreLine)}
+              </div>
+            </NavFold>
+            {!inMore && (
+              <button type="button" data-mail-more="" aria-expanded={moreOpen} aria-controls={moreId} onClick={() => setMoreOpen((v) => !v)} {...line()}>
+                {moreOpen ? 'Less' : 'More'}
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            {groups.map((ids, i) => folders(ids, i, line))}
+            {tags(line)}
+          </>
         )}
       </div>
     </nav>
   )
 }
 
-function Heading({ id, children }: { id: string; children: string }) {
+function Heading({ id, row, children }: { id: string; row?: object; children: string }) {
   return (
-    <h3 id={id} className="px-2 pb-1 pt-1 text-[11px] font-medium text-muted-foreground">
+    <h3 id={id} {...row} className="px-2 pb-1 pt-1 text-[11px] font-medium text-muted-foreground">
       {children}
     </h3>
   )
@@ -294,11 +356,12 @@ function Row({
   countLabel?: string
   muted?: boolean
 }) {
+  const litRow = useLitRow()
   return (
     <button
       type="button"
       data-mail-row={rowKey}
-      aria-current={lit ? 'true' : undefined}
+      aria-current={lit ? litRow : undefined}
       onClick={onPress}
       title={label}
       className={cn(

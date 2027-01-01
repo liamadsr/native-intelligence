@@ -150,11 +150,11 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
       { name: 'stop_helper', sideEffect: 'automation-write', label: 'Stop Helper', description: "In main chat, stop one of the person's running helpers when they ask; what it drafted stays" },
       // Main chat only (CHAT_NATIVE_TOOL_NAMES): local agents on the person's Mac (docs/plans/local-agents.md), run by the chat tool route itself.
       // Starting one starts work on their Mac; a message starts or steers its turn; stopping one cancels it. The fence is the Mac's.
-      { name: 'local_agents', sideEffect: 'read', label: 'Local Agents', description: "In main chat, the person's Macs (online or not), their environment (every folder they granted, available in every chat), and this chat's local agents with their status and last signal" },
-      { name: 'start_local_agent', sideEffect: 'automation-write', label: 'Start a Local Agent', description: "In main chat, start a local agent on the person's Mac in one granted folder, with a request in words, when they ask for work there; it reports back here. Typed turns only; once per task" },
-      { name: 'message_local_agent', sideEffect: 'automation-write', label: 'Message a Local Agent', description: "In main chat, send one of the person's local agents a message: an answer to its question, a steer while it works, or the next thing to do" },
-      { name: 'read_local_agent', sideEffect: 'read', label: 'Read a Local Agent', description: "In main chat, read one local agent's transcript, compact: messages, replies, tool calls, reports, its question or finish summary" },
-      { name: 'stop_local_agent', sideEffect: 'automation-write', label: 'Stop a Local Agent', description: "In main chat, stop one of the person's local agents when they ask; what it did stays" },
+      { name: 'local_agents', sideEffect: 'read', label: 'Check agents on your Mac', description: "In main chat, the person's Macs (online or not), their environment (every folder they granted, available in every chat), and this chat's local agents with their status and last signal" },
+      { name: 'start_local_agent', sideEffect: 'automation-write', label: 'Start an agent on your Mac', description: "In main chat, start a local agent on the person's Mac in one granted folder, with a request in words, when they ask for work there; it reports back here. Typed turns only; once per task" },
+      { name: 'message_local_agent', sideEffect: 'automation-write', label: 'Message an agent on your Mac', description: "In main chat, send one of the person's local agents a message: an answer to its question, a steer while it works, or the next thing to do" },
+      { name: 'read_local_agent', sideEffect: 'read', label: 'Read an agent on your Mac', description: "In main chat, read one local agent's transcript, compact: messages, replies, tool calls, reports, its question or finish summary" },
+      { name: 'stop_local_agent', sideEffect: 'automation-write', label: 'Stop an agent on your Mac', description: "In main chat, stop one of the person's local agents when they ask; what it did stays" },
       // Main chat only (CHAT_NATIVE_TOOL_NAMES): the cloud counterpart (docs/plans/environments.md E2), run by the chat tool route itself.
       // It files an action and starts a coding run, which opens a pull request.
       // Main chat only (CHAT_NATIVE_TOOL_NAMES): guest access (migration 429). Texts the guest who asked, so outward.
@@ -206,6 +206,7 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
       { name: 'push_action_to_asana', sideEffect: 'external-write', label: 'Push to Asana', description: 'Push an action to the workspace\'s connected Asana project as a task and link the two' },
       { name: 'push_action_to_jira', sideEffect: 'external-write', label: 'Push to Jira', description: 'Push an action to the workspace\'s connected Jira project as an issue and link the two' },
       { name: 'push_action_to_linear', sideEffect: 'external-write', label: 'Push to Linear', description: 'Push an action to the workspace\'s connected Linear team as an issue and link the two' },
+      { name: 'push_action_to_copilot', sideEffect: 'external-write', label: 'Assign to Copilot', description: 'Hand an action to GitHub Copilot\'s coding agent as an issue in one of the workspace\'s repositories; its pull request is linked back' },
     ],
   },
   {
@@ -1614,6 +1615,7 @@ const NON_PREFIX_MUTATING_TOOLS: string[] = [
   'push_action_to_asana',
   'push_action_to_jira',
   'push_action_to_linear',
+  'push_action_to_copilot',
   // Stages sequence enrollments (writes sequence_enrollment rows). `enroll_`
   // isn't a Native Intelligence write verb and renaming would misdescribe the staging
   // semantics, so it lives here.

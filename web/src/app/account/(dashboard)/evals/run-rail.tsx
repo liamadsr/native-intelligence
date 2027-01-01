@@ -17,7 +17,7 @@
  */
 
 import { Loader2 } from 'lucide-react'
-import { ThinkingOrb } from 'thinking-orbs'
+import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { EvalRunRow } from '@/lib/evals/types'
@@ -108,13 +108,7 @@ export function EvalRunRail({
                 )}
               >
                 {segment.state === 'active' && (
-                  <ThinkingOrb
-                    state="searching"
-                    size={20}
-                    theme="auto"
-                    className="-my-1 shrink-0"
-                    aria-hidden
-                  />
+                  <AgentOrb state="working" className="-my-1" />
                 )}
                 {/* The space lives INSIDE the label: a flex gap is not text, so
                     `Attempts` + `7/12` would read as "Attempts7/12". */}

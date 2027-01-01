@@ -19,10 +19,10 @@ import {
   useRef,
   useState,
 } from 'react'
-import { OPEN_CARD_EVENT, PAGE_DEEP_LINK_PARAM, PAGE_DEEP_LINK_PLACES, cardForTarget, parseOpenCardRequest, type OpenCardRequest } from '@/lib/chat-cards/open-card'
+import { MEETING_LINK_PARAM, MEETING_LINK_START, OPEN_CARD_EVENT, PAGE_DEEP_LINK_PARAM, PAGE_DEEP_LINK_PLACES, cardForTarget, meetingLinkTarget, parseOpenCardRequest, type OpenCardRequest } from '@/lib/chat-cards/open-card'
 import { takeExportFromAddress } from '@/components/studio/ui/export-arrival'
 import { useSwitchWorkspace, useWorkspaceId } from '@/app/account/workspace-switcher'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { DEEP_LINK_TYPES } from '@/lib/entities/entity-actions-registry'
 import { entityOpenTarget } from '@/lib/entity-links/open-entity'
 import { prunePersistedEvents } from '@/calendar/persisted-events'
@@ -104,6 +104,9 @@ export function deepLinkCard(params: URLSearchParams): { param: string; also?: s
     // The seed is where inside the card it starts (a flow's editor).
     return { param, request: { spec: card.spec, from: 'link', ...(card.seed ? { seed: card.seed } : {}), ...(workspaceId ? { workspaceId } : {}) } }
   }
+  const meeting = meetingLinkTarget(params)
+  const meetingCard = meeting ? cardForTarget(meeting) : null
+  if (meetingCard) return { param: MEETING_LINK_PARAM, also: [MEETING_LINK_START], request: { spec: meetingCard.spec, from: 'link', seed: meetingCard.seed } }
   const slug = params.get(PAGE_DEEP_LINK_PARAM)
   const page = slug && /^[a-z][a-z-]{0,39}$/.test(slug) ? cardForTarget({ type: 'page', slug }) : null
   if (!page || !slug) return null
@@ -239,12 +242,12 @@ export function MainChatProvider({ children }: { children: React.ReactNode }) {
         params.delete(CODING_CHAT_DEEP_LINK)
         params.delete(DEEP_LINK_WORKSPACE)
         const rest = params.toString()
-        window.history.replaceState({}, '', window.location.pathname + (rest ? `?${rest}` : ''))
+        window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? `?${rest}` : ''))
       }
       const link = codeChat ? null : deepLinkCard(params)
       if (!link && tookExport && !codeChat) {
         const rest = params.toString()
-        window.history.replaceState({}, '', window.location.pathname + (rest ? `?${rest}` : ''))
+        window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? `?${rest}` : ''))
       }
       if (link) {
         // A link naming its workspace waits for the real id, which says whether it is another one to switch to.
@@ -254,7 +257,7 @@ export function MainChatProvider({ children }: { children: React.ReactNode }) {
         for (const extra of link.also ?? []) params.delete(extra)
         params.delete(DEEP_LINK_WORKSPACE)
         const rest = params.toString()
-        window.history.replaceState({}, '', window.location.pathname + (rest ? `?${rest}` : ''))
+        window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? `?${rest}` : ''))
       }
     } catch {
       // Never let a malformed URL block the boot.

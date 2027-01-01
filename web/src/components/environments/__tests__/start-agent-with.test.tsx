@@ -21,7 +21,7 @@ import { createRoot, type Root } from 'react-dom/client'
   disconnect() {}
 }
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/lib/local-agent/relay-core', () => ({ refreshLocalAgentDevice: vi.fn(async () => null) }))
 
 import { StartAgentWith, initialStartPlace, startPlaceLabel, startWorkerOptions, useStartOnMac } from '../start-agent-with'
@@ -101,7 +101,7 @@ describe('startWorkerOptions', () => {
   })
 
   it('on that Mac its live list wins; the saved choice is the default only while offered', () => {
-    const live = startWorkerOptions(STUDIO({ offeredWorkers: OFFERS, worker: 'codex' }), { deviceId: 'dev-this', workers: [OFFERS[0]] })!
+    const live = startWorkerOptions(STUDIO({ offeredWorkers: OFFERS, worker: 'codex' }), { deviceId: 'dev-this', workers: [OFFERS[0]], off: false })!
     expect(live.options.map((o) => o.id)).toEqual([null, 'claude-code'])
     expect(live.initial).toBeNull()
     expect(startWorkerOptions(STUDIO({ offeredWorkers: OFFERS, worker: 'codex' }), null)!.initial).toBe('codex')

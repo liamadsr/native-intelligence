@@ -18,7 +18,7 @@
  * (message-reply-chip.tsx), measuring the capsule and its own bubble.
  */
 import type { UIMessage } from '@ai-sdk/react'
-import { messageBubbles } from '@/lib/chat/message-bubbles'
+import { firstRuleBubbles, messageBubbles } from '@/lib/chat/message-bubbles'
 import { messageQuoteText, messageReplyOfMetadata, type MessageReplyRef } from '@/lib/chat/message-reply'
 import { stripSuggestionMarkers } from '@/components/suggestions/remark-suggestion-markers'
 
@@ -35,13 +35,36 @@ function bubblesOf(message: UIMessage): { bubbles: string[]; quotes: string[] } 
   return hit
 }
 
-/** The bubble of `message` the reply quotes: the one whose quote it is, the one holding the words selected, the only one; else null. */
+/**
+ * The bubble an old quote was made on: one the message drew before its fold
+ * rule changed (message-bubbles.ts firstRuleBubbles), found by its quote.
+ */
+function earlierBubble(message: UIMessage, quote: string): { text: string; now: number | null } | null {
+  for (const { text, now } of firstRuleBubbles(message)) {
+    const words = stripSuggestionMarkers(text)
+    if (messageQuoteText(words) === quote) return { text: words, now }
+  }
+  return null
+}
+
+/**
+ * The bubble of `message` the reply quotes: the one whose quote it is, the one
+ * that holds today the words of an earlier bubble it quotes, the one that
+ * starts as the quote does, the one holding the words selected, the only one;
+ * else null.
+ */
 export function repliedBubbleIndex(message: UIMessage, reply: Pick<MessageReplyRef, 'quote' | 'part' | 'selected'>): number | null {
   const { quotes } = bubblesOf(message)
   const exact = quotes.indexOf(reply.quote)
   if (exact >= 0) return exact
-  if (reply.selected) {
-    const words = reply.quote.replace(/\s+/g, ' ')
+  const words = reply.quote.replace(/\s+/g, ' ')
+  if (!reply.selected) {
+    const earlier = earlierBubble(message, reply.quote)
+    if (earlier && earlier.now !== null) return earlier.now
+    const opening = words.replace(/…$/, '')
+    const starting = quotes.findIndex((q) => q.replace(/\s+/g, ' ').startsWith(opening))
+    if (starting >= 0) return starting
+  } else {
     const holding = quotes.findIndex((q) => q.replace(/\s+/g, ' ').includes(words))
     if (holding >= 0) return holding
   }
@@ -61,7 +84,10 @@ export function replyCopyFor(message: UIMessage, drawn: ReadonlyMap<string, UIMe
   if (!reply || reply.selected) return null
   const original = drawn.get(reply.messageId)
   if (!original) return null
-  const { bubbles } = bubblesOf(original)
+  const { bubbles, quotes } = bubblesOf(original)
+  // An old quote of a first line whose reply is one bubble now: that line, not all of the reply.
+  const earlier = quotes.includes(reply.quote) ? null : earlierBubble(original, reply.quote)
+  if (earlier) return earlier.text.trim() ? earlier.text : null
   const bubble = repliedBubbleIndex(original, reply)
   const copy = bubble !== null ? bubbles[bubble] : reply.part ? null : bubbles.join('\n\n')
   return copy?.trim() ? copy : null

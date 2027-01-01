@@ -5,7 +5,7 @@
  *
  * The realtime payload is the whole row (REPLICA IDENTITY FULL, migration 272)
  * but not the `teammate` embed the ledger reads add (queries.ts
- * WORK_ITEM_SELECT: its name and the bot it wears). A patch keeps the whole
+ * WORK_ITEM_SELECT: its name and what it is). A patch keeps the whole
  * embed when it can prove it (the same teammate id on the row it replaces, or
  * on any other row in the list) and otherwise reports `needsTeammate`, so the
  * hook can refetch once to name who ran it. Pure, so the hooks' merge rules are

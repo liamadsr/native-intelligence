@@ -15,6 +15,7 @@
  * skipped this helper is refused rather than run.
  */
 import { CHAT_MODELS, DEFAULT_MODEL } from './models'
+import { ownAgentWorkerOfSlug } from '@/lib/local-agent/own-agent-slug'
 import { PLAN_HELPER_MODEL, PLAN_MAIN_MODEL, PLAN_MODELS, planModelFromSlug } from '@/lib/chatgpt/plan-models'
 
 /** Reviewer candidates, in order of preference (cheapest, fastest first). */
@@ -49,6 +50,10 @@ export function modelVendor(model: string | null | undefined): string | null {
   if (typeof model !== 'string') return null
   const id = model.trim().toLowerCase()
   if (!id) return null
+  // The person's own coding agent wrote it: whose models it runs. Copilot runs
+  // several vendors', so there only the model's own name says.
+  const agent = ownAgentWorkerOfSlug(id)
+  if (agent) return agent === 'claude-code' ? 'anthropic' : agent === 'codex' ? 'openai' : modelVendor(id.slice(agent.length + 1))
   const slash = id.indexOf('/')
   if (slash > 0) return id.slice(0, slash)
   const known = CHAT_MODELS.find((m) => m.id === id || m.gatewayId === id)

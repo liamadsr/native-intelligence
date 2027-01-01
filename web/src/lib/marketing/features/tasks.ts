@@ -2,15 +2,14 @@ import type { FeaturePage } from './types'
 
 export const tasks: FeaturePage = {
   slug: 'tasks',
-  name: 'Tasks',
-  title: 'Tasks from every conversation.',
-  lead: 'Commitments made on calls, in mail and in chat turn into tasks with an owner and a date. Plan them in projects, initiatives and cycles, with a workflow each team sets up its own way.',
+  name: 'To-dos',
+  title: 'What you promised, on one list.',
+  lead: 'Say you’ll do something in an email, in team chat or on a call you’re recording, and it becomes a to-do with a name and a date.',
   metaTitle: 'Tasks: projects, cycles and team workflows',
   metaDescription:
     'Tasks staged from calls, mail and chat, planned in projects, initiatives and cycles, with team workflows and saved views.',
   intro: [
-    'Most tasks are promised out loud, in a meeting or a message, and then someone has to remember to write them down. The ones nobody writes down are the ones that slip.',
-    'Native Intelligence stages tasks from the places work is agreed and links each one back to where it came from. Your team plans them the way it already does, with projects, cycles and boards, and an agent can take one on.',
+    'Native Intelligence picks up to-dos from your email, team chat and recorded calls, and links each one back to where it came from. Your team can plan them in projects, cycles and boards, and an agent can take one on.',
   ],
   demo: 'action-stream',
   sections: [
@@ -80,7 +79,7 @@ export const tasks: FeaturePage = {
     },
     {
       q: 'How much does it cost?',
-      a: 'Start with a 7-day free trial. The pricing page has the details.',
+      a: 'Tasks are part of the free account, with no card. The pricing page has the plans.',
     },
   ],
   related: ['coding', 'meetings', 'flows'],

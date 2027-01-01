@@ -22,7 +22,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Link2, MoreHorizontal, Pencil, Trash2, Video } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { enterPathOf, fetchMyMeetings, requestNewLink, requestRevoke } from '@/lib/meeting-links/client'
@@ -37,6 +37,7 @@ export function MeetingsSection({
   initial,
   now: fixedNow,
   dense = false,
+  current,
   canManage,
   onManage,
 }: {
@@ -53,6 +54,8 @@ export function MeetingsSection({
   now?: number
   /** The sub-nav's rows (see above). */
   dense?: boolean
+  /** `page`: the open one says so on its button, as the rows around it do (the wide layout's column). */
+  current?: 'page'
   /** The person may rename and delete this meeting's chat (its conversation's can_manage, migration 714). */
   canManage?: (channelId: string) => boolean
   /** Open the page's Rename or Delete meeting chat dialog on it. */
@@ -99,6 +102,7 @@ export function MeetingsSection({
           onOpen={() => onOpen(m.channel_id)}
           onChanged={() => void load()}
           dense={dense}
+          current={current}
           onManage={onManage && canManage?.(m.channel_id) ? (what) => onManage(m.channel_id, what) : undefined}
         />
       ))}
@@ -113,6 +117,7 @@ function MeetingRow({
   onOpen,
   onChanged,
   dense,
+  current,
   onManage,
 }: {
   /** Rename or Delete its chat (the person may: migration 714); absent, neither is offered. */
@@ -123,6 +128,7 @@ function MeetingRow({
   onOpen: () => void
   onChanged: () => void
   dense: boolean
+  current?: 'page'
 }) {
   const enter = meeting.url && meeting.phase !== 'ended' ? enterPathOf(meeting.url) : null
   const copy = async () => {
@@ -150,7 +156,7 @@ function MeetingRow({
   return (
     <div
       data-meeting-row={meeting.phase}
-      aria-current={dense && active ? 'true' : undefined}
+      aria-current={dense && active && !current ? 'true' : undefined}
       className={cn(
         'group flex w-full items-center gap-1.5 rounded-xl',
         dense
@@ -161,6 +167,7 @@ function MeetingRow({
       <button
         type="button"
         onClick={onOpen}
+        aria-current={active ? current : undefined}
         title={dense ? `${meeting.title} · ${meetingWhen(meeting, now)}` : undefined}
         className={cn('flex min-w-0 flex-1 items-center text-left', dense ? 'gap-2.5 py-1' : 'gap-2.5 py-1.5')}
         data-meeting-open=""

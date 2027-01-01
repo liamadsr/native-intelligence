@@ -352,6 +352,7 @@ export async function queryRows(
 /**
  * A table's write history, newest first. With `afterVersion`, only the
  * changes after it, oldest first (what a reader holding that version missed).
+ * With `rowId`, only the changes that touched that row.
  * With `summary`, a type change's every-row values are its count.
  */
 export async function listChanges(
@@ -359,10 +360,15 @@ export async function listChanges(
   workspaceId: string,
   tableId: string,
   limit = 50,
-  opts: { summary?: boolean; afterVersion?: number } = {},
+  opts: { summary?: boolean; afterVersion?: number; rowId?: string } = {},
 ): Promise<DataChange[]> {
   let q = db.from('data_change').select(CHANGE_SELECT).eq('workspace_id', workspaceId).eq('table_id', tableId)
   if (opts.afterVersion !== undefined) q = q.gt('version', opts.afterVersion)
+  // One row's: an entry names it alone (row_id) or among others (row_ids). Quoted: the JSON holds PostgREST's own separators.
+  if (opts.rowId !== undefined) {
+    if (!isUuid(opts.rowId)) return []
+    q = q.or([{ row_id: opts.rowId }, { row_ids: [opts.rowId] }].map((e) => `changes.cs.${JSON.stringify(JSON.stringify([e]))}`).join(','))
+  }
   const { data, error } = await q
     .order(opts.afterVersion !== undefined ? 'version' : 'created_at', { ascending: opts.afterVersion !== undefined })
     .limit(Math.min(Math.max(1, limit), 200))

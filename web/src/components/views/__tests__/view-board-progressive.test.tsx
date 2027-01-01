@@ -371,3 +371,27 @@ describe('ViewBoard cards: the delegate’s run, as a list row shows it', () => 
     expect(container.querySelector('[data-delegate-work]')).toBeNull()
   })
 })
+
+describe('ViewBoard of table rows', () => {
+  const draw = (data: GroupedResults[], revealId: string | null = null) =>
+    act(() => {
+      root.render(h(ViewBoard, { entityType: 'data_row', data, loading: false, config: baseConfig(), selectedItemId: null, onItemSelect: () => {}, pagedRows: true, revealId }))
+    })
+  const columns = () => [...container.querySelectorAll('[data-board-column]')].map((c) => c.getAttribute('data-board-column'))
+
+  it('its columns follow the order they come in', () => {
+    const [a, b] = [makeGroup('lead', 'Lead', 1), makeGroup('won', 'Won', 1)]
+    draw([a, b])
+    expect(columns()).toEqual(['lead', 'won'])
+    draw([b, a])
+    expect(columns()).toEqual(['won', 'lead'])
+  })
+
+  it('mounts a column as far as the card the keys are on', () => {
+    const data = [makeGroup('lead', 'Lead', 100), makeGroup('won', 'Won', 1)]
+    draw(data)
+    expect(container.querySelector('[data-list-row-id="lead-99"]')).toBeNull()
+    draw(data, 'lead-99')
+    expect(container.querySelector('[data-list-row-id="lead-99"]')).not.toBeNull()
+  })
+})

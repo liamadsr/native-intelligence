@@ -11,6 +11,8 @@ import { phoneServesWorkspace, sendingLine } from '@/lib/sms/workspace-line'
 import { sendSms, type SendSmsResult } from '@/lib/twilio/client'
 import { agentSender } from '@/lib/sms/agent-number'
 import { appOrigin } from '@/lib/twilio/config'
+import { closedToFreeAccount } from '@/lib/billing/free-account.server'
+import { NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
 
 /**
  * Setting a business up by text (roadmap tracks A2 and A3,
@@ -76,6 +78,7 @@ export function createTextSetupTools(
         if (!phone || from === 'no_line') return { success: false, error: 'Their number can\'t be texted right now, so no link was sent.' }
         // Google Contacts is Google's contacts leg on its own (roadmap track G2); Search Console and Analytics likewise (the SEO area).
         const googleLeg = GOOGLE_SINGLE_LEG[provider]
+        if (await closedToFreeAccount(userId, 'a text')) return { success: false, error: NEEDS_SEAT_MESSAGE }
         const target = (googleLeg ? 'google' : provider) as TextConnectProvider
         const link = await mintConnectLink(supabase, { userId, workspaceId, provider: target, origin: appOrigin(), ...(googleLeg ? { capabilities: [googleLeg] } : {}) })
         if (!link.ok) return { success: false, error: 'The link could not be made just now. Try again in a moment.' }

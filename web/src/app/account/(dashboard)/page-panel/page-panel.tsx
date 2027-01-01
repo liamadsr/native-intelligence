@@ -92,19 +92,19 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExte
 import { railMediaNow, useRailShown } from '../rail/rail-media'
 import { PAGE_PANEL_W_VAR, frontCard, subscribeFrontCard } from '@/components/chat-cards/front-card'
 import { useHasTrafficLights } from '@/components/desktop-titlebar'
-import { setPagePanelContent, setPagePanelShown } from '../side-panels/side-panel-store'
+import { setPagePanelContent, setPagePanelShown, shownView } from '../side-panels/side-panel-store'
 import { pageOfCard, type RailPageId } from '../rail/rail-pages'
 import { useSelectedPlace, type SelectedPlace } from '../rail/selected-place'
 import { useSidePanelState } from '../side-panels/side-panels'
 import type { PanelMode } from '../side-panels/space-plan'
 import { HomeRecentsPanel } from './home-recents'
-import { ReviewsPanel } from './reviews-panel'
 import { TasksPanel } from './tasks-panel'
 import { MailPanel } from './mail-panel'
 import { TeamChatPanel } from './team-chat-panel'
 import { PAGE_GROUP_PANELS } from './page-group-panel'
 import { PagePanelHeldContext, PagePanelSwapContext, pagePanelReserve } from './page-panel-frame'
 import type { PageKey, PagePanelProps } from './page-panel-types'
+import { useNavColumn } from './nav-slots'
 import { setSubnavOnScreen } from './subnav-on-screen'
 
 export type { PageKey, PagePanelProps } from './page-panel-types'
@@ -144,8 +144,6 @@ export const PAGE_PANELS: Readonly<{ home: PagePanel } & Partial<Record<RailPage
   // Team chat's sub-nav (Liam, 11-11: "make the team-chat one look like
   // this"): team-chat-panel.tsx.
   'team-chat': TeamChatPanel,
-  // Reviews' sub-nav (docs/plans/github-reviews.md): reviews-panel.tsx.
-  reviews: ReviewsPanel,
   // Inbox has none of its own since 11-24: it is Home's Inbox side
   // (home-recents.tsx, inbox-panel.tsx; docs/plans/hub-panels.md "One Home").
   ...PAGE_GROUP_PANELS,
@@ -170,13 +168,19 @@ export const PAGE_PANEL_HOLD_MAX_MS = 600
 export function PagePanelHost({ mode }: { mode: PanelMode }) {
   const front = useSyncExternalStore(subscribeFrontCard, frontCard, () => null)
   const place = useSelectedPlace()
-  const { captureDock, pagePanelOpen } = useSidePanelState()
+  const panel = useSidePanelState()
+  const { captureDock, pagePanelOpen } = panel
   const railShown = useRailShown()
+  // The wide layout's left column: there on every page, whatever the page's own list holds.
+  const column = useNavColumn()
   // The left is the notepad's while a capture is docked there; below `md`
   // (no rail, the phone's layout) there is no page panel at all. Its saved
   // open state stays as it was.
   // A selected page with no panel of its own: none either.
-  const page = captureDock || !railShown ? null : pageKeyOf(place)
+  // In the column Home has nothing to unfold: its Recent and Incoming are a view of the right panel (Liam, 12-27).
+  const own = captureDock || !railShown ? null : pageKeyOf(place)
+  const page = column && own === 'home' ? null : own
+  const recentOn = column && shownView(panel) === 'recent'
 
   // What each page's panel has to show: true, false, or null (not known yet).
   // The sub-navs know their rows without their card (Liam, 11-11: "it's only
@@ -203,7 +207,8 @@ export function PagePanelHost({ mode }: { mode: PanelMode }) {
   // the last one stays on screen, inert (page-panel-frame.tsx
   // PagePanelHeldContext), and the card keeps making room for it; the swap
   // then happens as above. At most PAGE_PANEL_HOLD_MAX_MS.
-  const holdKey = swapping && page !== null && !wants && content[page] !== false ? `${lastShown}>${page}` : null
+  // In the column each unfolds under its own row, so none is held.
+  const holdKey = !column && swapping && page !== null && !wants && content[page] !== false ? `${lastShown}>${page}` : null
   const [expired, setExpired] = useState<string | null>(null)
   if (holdKey === null && expired !== null) setExpired(null)
   const held = holdKey !== null && holdKey !== expired ? lastShown : null
@@ -230,9 +235,10 @@ export function PagePanelHost({ mode }: { mode: PanelMode }) {
   // after it (front-card.ts PAGE_PANEL_W_VAR), set at once, never animated;
   // gone with it (closed by its button too); kept while one is held.
   const shown = slot !== null && mode !== 'off'
+  const onScreen = column ? mode !== 'off' : shown
   useLayoutEffect(() => {
-    setPagePanelShown(shown)
-  }, [shown])
+    setPagePanelShown(onScreen)
+  }, [onScreen])
   useEffect(() => () => setPagePanelShown(false), [])
   // Which page's sub-nav is on screen, for the cards (subnav-on-screen.ts):
   // a page's card hides its own navigation from `md` up only while its
@@ -260,13 +266,13 @@ export function PagePanelHost({ mode }: { mode: PanelMode }) {
   useEffect(() => () => setSubnavOnScreen(undefined), [])
   const trafficLights = useHasTrafficLights()
   useLayoutEffect(() => {
-    if (!shown) return
+    if (!onScreen) return
     const html = document.documentElement
     html.style.setProperty(PAGE_PANEL_W_VAR, pagePanelReserve(trafficLights))
     return () => {
       html.style.removeProperty(PAGE_PANEL_W_VAR)
     }
-  }, [shown, trafficLights])
+  }, [onScreen, trafficLights])
 
   // Noted as it shows (a held one is the last shown already), so a hold that
   // ran out still lets the next page's panel arrive as a swap.
@@ -282,6 +288,7 @@ export function PagePanelHost({ mode }: { mode: PanelMode }) {
         {(Object.keys(PAGE_PANELS) as PageKey[]).map((key) => {
           const Panel = PAGE_PANELS[key]
           if (!Panel) return null
+          if (column && key === 'home') return <Panel key={key} active={recentOn} mode={recentOn ? 'room' : 'off'} front={front} onContent={onContent} />
           return <Panel key={key} active={page === key} mode={slot === key ? mode : 'off'} front={front} onContent={onContent} />
         })}
       </PagePanelHeldContext.Provider>

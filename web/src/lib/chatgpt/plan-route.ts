@@ -9,6 +9,7 @@
  * Background jobs use guardBackgroundUsageOnPlan (src/lib/inngest/usage-guard.ts).
  */
 import { checkUsageLimits } from '@/lib/ai/auth'
+import type { OwnAgentWork } from '@/lib/billing/free-account.server'
 import { getServiceClient } from '@/lib/supabase/service'
 import { isChatGptPlanUsage } from './plan-models'
 
@@ -17,12 +18,12 @@ import { isChatGptPlanUsage } from './plan-models'
  * usage: it throws exactly as checkUsageLimits does for everyone it refuses,
  * and resolves to whether this person runs on their plan.
  */
-export async function usageOnPlan(userId: string, signal?: AbortSignal, workspaceId?: string | null): Promise<boolean> {
+export async function usageOnPlan(userId: string, signal?: AbortSignal, workspaceId?: string | null, opts: { ownAgent?: OwnAgentWork } = {}): Promise<boolean> {
   // `workspaceId`: where the work runs, for a caller that takes it from a row
   // and not from the request (a demo workspace's visitor is covered in the
   // demo only, and the request's own workspace always reads as the demo for
   // them: src/lib/workspace.ts).
-  return isChatGptPlanUsage(await checkUsageLimits(userId, signal, { chatgptPlan: true, ...(workspaceId !== undefined ? { workspaceId } : {}) }))
+  return isChatGptPlanUsage(await checkUsageLimits(userId, signal, { chatgptPlan: true, ...(workspaceId !== undefined ? { workspaceId } : {}), ...(opts.ownAgent ? { ownAgent: opts.ownAgent } : {}) }))
 }
 
 /**

@@ -13,7 +13,7 @@
  * `ph-no-capture`: session replay never records the mail.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { EyeOff, Loader2, Mail, Paperclip } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'

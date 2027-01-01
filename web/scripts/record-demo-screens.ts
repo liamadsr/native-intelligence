@@ -9,9 +9,12 @@
  *     under /api/account/ (the app reads some lists with a POST), and
  *   - the app's own request to open that screen (the last `ni:open-card`
  *     window event, lib/chat-cards/open-card.ts), which the demo sends again,
- * to src/lib/demo/snapshots/app/<screen>.json, and a picture of the screen
- * to public/screens/demo/<screen>.webp (what the frame shows until the app
- * is up, and on a phone, where the app is not loaded). Run it again after
+ * to src/lib/demo/snapshots/app/<screen>.json, with the day the workspace was
+ * seeded, which the demo moves its dates from (src/lib/demo/demo-dates.ts). Then
+ * it takes the screens' pictures from the demo itself
+ * (scripts/shoot-demo-screens.ts, which also runs on its own). The screens the demo
+ * workspace has no account for (mail, team chat, the calendar…) and the customer's
+ * record's history are written by scripts/build-demo-screens.ts: run it after this. Run it again after
  * the app's screens or their answers change, and commit what it writes.
  *
  * DEV OR LOCAL ONLY, like scripts/demo-workspace.ts (the same guard), and
@@ -25,10 +28,12 @@
  *   node node_modules/.bin/tsx scripts/record-demo-screens.ts [--port=3002] [--shots=<dir>]
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import sharp from 'sharp'
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { chromium, type Page } from 'playwright'
+import { DEMO_SCREENS, DEMO_WINDOWS, type DemoScreen } from '../src/components/demo/demo-screens'
+import { shootDemoScreens } from './shoot-demo-screens'
 import { DEMO_USER_EMAIL, PROD_SUPABASE_REF, demoSupabaseTarget } from '../src/lib/demo/demo-workspace-guard'
+import { SEED } from '../src/lib/demo/seed'
 
 type Step = { click: string } | { clickText: string } | { search: string }
 interface Screen {
@@ -55,38 +60,25 @@ interface Screen {
    * (components/demo/demo-shell.tsx), so they are saved with the recording.
    */
   then?: string[]
-  /**
-   * Take the picture from the demo itself (/demo/app, once the recording is written), not from
-   * the signed-in app. For the home chat: beside it the demo draws the Recent panel, which the
-   * signed-in app at that moment did not, and the conversation sits further right for it. The
-   * picture stands in for the demo, so it has to be of the same layout.
-   */
-  picture?: 'demo'
-  /** The window the screen is drawn in, where a slot narrower than the hero's wants one (default 1440 x 900). */
-  window?: { width: number; height: number }
 }
-/** A window for a slot narrower than the hero's (a feature page's column), so the app's text stays readable in it. */
-const WINDOW = { width: 1080, height: 740 }
 const MEETING = 'Kickoff: Larkspur Coffee site relaunch'
 const SCREENS: Record<string, Screen> = {
   ask: { steps: [], chat: 'ask' },
   tasks: { steps: [{ click: 'My Actions' }] },
   meeting: { steps: [{ search: 'Kickoff: Larkspur' }], target: { type: 'capture', title: 'Kickoff: Larkspur Coffee site relaunch' } },
   knowledge: { steps: [{ search: 'Knowledge' }], target: { type: 'page', slug: 'knowledge' } },
-  contact: { steps: [{ search: 'Maya Okafor' }], target: { type: 'contact', title: 'Maya Okafor' }, window: WINDOW },
-  // The same app in the narrower window, for the pages whose demos sit in a column.
-  chat: { steps: [], chat: 'memory', window: WINDOW, picture: 'demo' },
-  // The list's columns need the room: a wider window than the other column screens.
-  list: { steps: [{ click: 'My Actions' }], window: { width: 1280, height: 800 } },
-  notes: { steps: [{ search: 'Kickoff: Larkspur' }], target: { type: 'capture', title: MEETING }, window: WINDOW },
-  transcript: { steps: [{ search: 'Kickoff: Larkspur' }], target: { type: 'capture', title: MEETING }, then: ['Transcripts'], window: WINDOW },
+  contact: { steps: [{ search: 'Maya Okafor' }], target: { type: 'contact', title: 'Maya Okafor' } },
+  // For the pages whose demos sit in a column: a narrower window (DEMO_WINDOWS in components/demo/demo-screens.ts).
+  chat: { steps: [], chat: 'memory' },
+  list: { steps: [{ click: 'My Actions' }] },
+  notes: { steps: [{ search: 'Kickoff: Larkspur' }], target: { type: 'capture', title: MEETING } },
+  transcript: { steps: [{ search: 'Kickoff: Larkspur' }], target: { type: 'capture', title: MEETING }, then: ['Transcripts'] },
 }
 
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
 const ORIGIN = `http://localhost:${arg('port') ?? '3002'}`
 const SHOTS = arg('shots')
 const OUT = 'src/lib/demo/snapshots/app'
-const POSTERS = 'public/screens/demo'
 
 for (const line of readFileSync('.env.local', 'utf8').split('\n')) {
   const m = line.match(/^([A-Z0-9_]+)=(.*)$/)
@@ -98,7 +90,7 @@ if (!demoSupabaseTarget(url)) throw new Error('refusing: not DEV or a local Supa
 if (key.includes(PROD_SUPABASE_REF)) throw new Error("refusing: the service role key is PROD's")
 
 /** Answers never saved, whatever they hold: a person's mail and connected accounts. */
-const NEVER = [/^\/api\/account\/email/, /^\/api\/account\/mail/, /^\/api\/account\/messages/, /^\/api\/oauth\//]
+const NEVER = [/^\/api\/account\/email/, /^\/api\/account\/mail/, /^\/api\/account\/inbox/, /^\/api\/account\/messages/, /^\/api\/oauth\//]
 const EMPTY: Record<string, unknown> = { '/api/oauth/status': { accounts: [] }, '/api/account/messages': { messages: [] }, '/api/account/email/agent-drafts': { drafts: [] } }
 
 let keepChat = false
@@ -173,6 +165,17 @@ function conversation(which: 'ask' | 'memory', projectId: string) {
   ]
 }
 
+/**
+ * A contact's email threads come from the signed-in person's mailbox, which is never saved. The
+ * record keeps the ones its own made-up timeline names instead, so its totals agree with it.
+ */
+interface TimelineRow { id: string; interaction_type: string; title: string | null; summary: string | null; occurred_at: string }
+function madeUpThreads(timeline: TimelineRow[]) {
+  return timeline
+    .filter((row) => row.interaction_type.startsWith('email_'))
+    .map((row) => ({ id: row.id, provider_thread_id: `demo-${row.id}`, subject: row.title, snippet: row.summary, last_message_at: row.occurred_at, needs_reply: false }))
+}
+
 function scrub(path: string, body: unknown): unknown {
   const bare = path.split('?')[0]
   if (bare in EMPTY) return EMPTY[bare]
@@ -181,12 +184,19 @@ function scrub(path: string, body: unknown): unknown {
   // The demo is a picture: no nudge to enrol a voice over it.
   if (bare === '/api/account/voice-profile') return { ...(body as object), enrolled: true }
   if (bare === '/api/account/onboarding' && body && typeof body === 'object') return { ...(body as object), connectedAccounts: [] }
+  if (/^\/api\/account\/contacts\/[0-9a-f-]{36}$/.test(bare) && body && typeof body === 'object' && 'contact' in body) {
+    const { contact } = body as { contact: { interactions?: TimelineRow[] } }
+    return { ...body, contact: { ...contact, email_threads: madeUpThreads(contact.interactions ?? []) } }
+  }
   return body
 }
 
-function assertMadeUp(name: string, json: string) {
+const REAL_ADDRESS = /[A-Za-z0-9._%+-]+@(?![A-Za-z0-9.-]+\.(?:test|example)\b)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/i
+function assertMadeUp(name: string, json: string, answers: Record<string, unknown>) {
   const real = [...new Set(json.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [])].filter((e) => !/\.(test|example)$/i.test(e))
-  if (real.length) throw new Error(`${name}: refusing to save, it holds ${real.length} address(es) outside .test/.example`)
+  // Named by the request that brought them, never by the address itself.
+  const from = Object.keys(answers).filter((path) => REAL_ADDRESS.test(JSON.stringify(answers[path]))).map((path) => path.split(/[?#]/)[0])
+  if (real.length) throw new Error(`${name}: refusing to save, it holds ${real.length} address(es) outside .test/.example, in ${[...new Set(from)].join(', ')}`)
   if (/eyJ[A-Za-z0-9_-]{20,}|access_token|refresh_token/.test(json)) throw new Error(`${name}: refusing to save, it holds something token-like`)
 }
 
@@ -221,18 +231,28 @@ async function run(page: Page, steps: Step[]) {
   }
 }
 
+/** When the demo person's workspace was seeded. Every seeded date is counted from then, so that is the day a recording is of. */
+async function seededOn(admin: SupabaseClient, userId: string): Promise<string> {
+  const member = await admin.from('member').select('workspace_id').eq('user_id', userId).limit(1).maybeSingle()
+  if (member.error || !member.data) throw new Error('the demo person has no workspace')
+  const call = await admin.from('captures').select('created_at').eq('workspace_id', member.data.workspace_id).eq('title', MEETING).contains('metadata', SEED).limit(1).maybeSingle()
+  if (call.error || !call.data) throw new Error(`no "${MEETING}" in the demo workspace: seed it first (scripts/demo-workspace.ts)`)
+  return new Date(call.data.created_at as string).toISOString()
+}
+
 async function main() {
   const admin = createClient(url, key, { auth: { persistSession: false } })
   const browser = await chromium.launch({ channel: 'chrome' })
   mkdirSync(OUT, { recursive: true })
   const only = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 
-  for (const [name, { steps, target: wanted, chat, then, window: size, picture }] of Object.entries(SCREENS)) {
+  for (const [name, { steps, target: wanted, chat, then }] of Object.entries(SCREENS)) {
     keepChat = Boolean(chat)
     if (only.length && !only.includes(name)) continue
     const { data, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email: DEMO_USER_EMAIL })
     if (error || !data.properties?.hashed_token) throw new Error(`generateLink: ${error?.message ?? 'no token'}`)
-    const context = await browser.newContext({ viewport: size ?? { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'dark', timezoneId: 'America/Los_Angeles' })
+    const day = await seededOn(admin, data.user.id)
+    const context = await browser.newContext({ viewport: DEMO_WINDOWS[name as DemoScreen], deviceScaleFactor: 2, colorScheme: 'dark', timezoneId: 'America/Los_Angeles' })
     const page = await context.newPage()
     if (chat) {
       const project = await admin.from('projects').select('id, name, workspace_id').eq('name', ASK_PROJECT).limit(1).maybeSingle()
@@ -288,12 +308,6 @@ async function main() {
     await run(page, steps)
     for (const control of then ?? []) await press(page, control)
     const open = chat ? null : await page.evaluate(() => (window as unknown as { __demoOpen?: unknown }).__demoOpen ?? null)
-    // The picture the frame shows until the app is up, and wherever the app is not loaded at all.
-    await page.mouse.move(0, 0)
-    const shot = await page.screenshot({ type: 'png' })
-    mkdirSync(POSTERS, { recursive: true })
-    await sharp(shot).webp({ quality: 82 }).toFile(`${POSTERS}/${name}.webp`)
-    if (SHOTS) writeFileSync(`${SHOTS}/demo-rec-${name}.png`, new Uint8Array(shot))
     // A request still on its way through the chat's route must not fail the run as the page closes.
     await page.unrouteAll({ behavior: 'ignoreErrors' })
     await context.close()
@@ -311,22 +325,14 @@ async function main() {
       if (found.error || !found.data) throw new Error(`${name}: no ${wanted.type} "${wanted.title}" in the demo workspace`)
       target = { type: wanted.type, id: found.data.id, title: wanted.title }
     }
-    const out = JSON.stringify({ open, target, ...(then?.length ? { then } : {}), answers })
-    assertMadeUp(name, out)
+    // The day the demo moves the recording's dates from (lib/demo/demo-dates.ts): the seeded dates are counted from it. The map's own dates stay with the map built from them.
+    const asOf = day.slice(0, 10)
+    const out = JSON.stringify({ open, target, ...(then?.length ? { then } : {}), ...(name === 'knowledge' ? {} : { asOf }), answers })
+    assertMadeUp(name, out, answers)
     writeFileSync(`${OUT}/${name}.json`, out)
-    if (picture === 'demo') {
-      // Signed out, in a context of its own: the demo as a visitor's frame draws it.
-      const demo = await browser.newContext({ viewport: size ?? { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'dark', timezoneId: 'America/Los_Angeles' })
-      const view = await demo.newPage()
-      await view.goto(`${ORIGIN}/demo/app?screen=${name}`, { waitUntil: 'load', timeout: 180_000 })
-      await view.waitForTimeout(20_000)
-      const drawn = await view.screenshot({ type: 'png' })
-      await sharp(drawn).webp({ quality: 82 }).toFile(`${POSTERS}/${name}.webp`)
-      if (SHOTS) writeFileSync(`${SHOTS}/demo-rec-${name}.png`, new Uint8Array(drawn))
-      await demo.close()
-    }
     console.log(`${name}: ${Object.keys(answers).length} answers, ${out.length} bytes, ${open ? 'open request saved' : target ? 'target saved' : chat ? 'the home chat' : 'NOTHING TO OPEN IT WITH'}`)
   }
+  await shootDemoScreens(browser, ORIGIN, only.length ? DEMO_SCREENS.filter((screen) => only.includes(screen)) : DEMO_SCREENS, SHOTS)
   await browser.close()
 }
 

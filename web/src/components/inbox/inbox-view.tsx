@@ -26,11 +26,11 @@
  * the card's RecordOverlay); anything else its own card, as its banner opens
  * it (notification-open.ts).
  *
- * Verbs: Done (E), Hold (H), J / K move (with an item open, J / K open the
- * next one in its place), Enter or O opens, Esc closes the item. For you's
+ * Verbs: Done (E), Hold (H), J / K move (with an item open, J / K, Done and
+ * Hold open the next one in its place), Enter or O opens, Esc closes the item. For you's
  * cards stay in For you: one row says how many wait there and opens it.
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { AtSign, Bell, Check, Clock, Inbox as InboxIcon, ListFilter, Mail, MessagesSquare, Sparkles, Undo2, X } from 'lucide-react'
 import {
   DropdownMenu,
@@ -46,8 +46,10 @@ import {
 import { cn } from '@/lib/utils'
 import { relativeTime } from '@/lib/work/presentation'
 import { TeamChatView } from '@/app/account/(dashboard)/views/team-chat-view'
+import { IMPORTANT_TEXT, RESPOND_TEXT } from '@/components/email/email-thread-tags'
+import { REASON_WORD, TO_RESPOND_WORD } from '@/lib/email/important'
 import { EmailLayout, type MailCardOptions } from '@/components/email/email-layout'
-import { setRightPanelOpen, setSidePanelView } from '@/app/account/(dashboard)/side-panels/side-panel-store'
+import { openSidePanelView } from '@/app/account/(dashboard)/side-panels/side-panel-store'
 import {
   DEFAULT_INBOX_FILTER,
   HOLD_CHOICES,
@@ -61,24 +63,31 @@ import {
   type InboxItem,
   type InboxStatus,
 } from '@/lib/inbox/items'
+import { NO_DOUBLES, withoutDoubles, type ForYouDoubles } from '@/lib/inbox/for-you-doubles'
+import { setInboxForYou } from '@/lib/inbox/for-you-filter'
+import { filterOrder, type FilterOption } from '@/app/account/(dashboard)/page-panel/filter-row'
 import type { CardRecordType } from '@/lib/chat-cards/kinds'
 import { DETAIL_TAB_ROW } from '@/components/views/page-tabs'
 import { keepFocusAfterFlip } from '@/app/account/(dashboard)/page-panel/hub-open'
 import {
   closeInboxItem,
+  dropFromInbox,
   inboxDone,
   inboxHold,
   inboxMailById,
   inboxOpen,
+  inboxState,
   inboxOpened,
   inboxRows,
   inboxTitleOf,
   openInboxFilter,
+  retryInbox,
   setInboxCursor,
   setInboxFilter,
   useInbox,
   type InboxState,
 } from './inbox-store'
+import { toastRemovalFailed } from '@/lib/email/archive-failure'
 
 /** The keys' hint under the list. */
 export const INBOX_KEYS_HINT = 'J / K to move · Enter to open · E done · H hold until tomorrow'
@@ -89,10 +98,40 @@ function typing(target: EventTarget | null): boolean {
 
 function ItemIcon({ item }: { item: InboxItem }) {
   const Icon = item.source === 'mail' ? Mail : item.category === 'messages' ? MessagesSquare : item.category === 'mentions' ? AtSign : Bell
-  return <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+  // The section it belongs to, whose colour it wears in the wide layout's left column (app-layout-wide.css).
+  const section = item.source === 'mail' ? 'mail' : item.category === 'messages' ? 'team-chat' : undefined
+  return <Icon className="h-4 w-4 shrink-0 text-muted-foreground" data-section={section} data-inbox-icon="" aria-hidden />
 }
 
-type OpenOpts = Parameters<typeof inboxOpen>[1]
+type OpenOpts = Parameters<typeof inboxOpen>[1] & {
+  /** Whether the open item is on screen (the panel's list can be there without it). Absent: it is. */
+  showing?: () => boolean
+}
+
+/** The list on screen, the card's or the panel's: the keys' home. */
+const listOnScreen = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-inbox-list]')
+
+/**
+ * Done, or held `until` a time: the open item's place is taken by the next
+ * one, the focus put in the list so E and H go on.
+ */
+function settle(item: InboxItem, s: InboxState, opts: OpenOpts, until?: Date): void {
+  const rows = rowsToGoOn(item, s, opts)
+  void (until ? inboxHold(item, until, rows) : inboxDone(item, rows))
+}
+
+/** The list the next item opens from, when `item` is the one on screen's; the focus goes in the list. */
+function rowsToGoOn(item: InboxItem, s: InboxState, opts: OpenOpts): InboxItem[] | undefined {
+  const showing = opts.showing?.() ?? true
+  if (showing && s.openKey === item.key) {
+    const list = listOnScreen()
+    if (list) {
+      list.focus({ preventScroll: true })
+      keepFocusAfterFlip(list)
+    }
+  }
+  return showing ? inboxRows(s) : undefined
+}
 
 /**
  * The list's keys (src/lib/shortcuts.ts, scope inbox), for whichever draws
@@ -138,10 +177,11 @@ export function inboxKeyDown(e: KeyboardEvent<HTMLElement>, s: InboxState, opts:
     openInboxFilter()
   } else if (key === 'e' && current && s.filter.status !== 'held') {
     e.preventDefault()
-    void inboxDone(current)
+    settle(current, s, opts)
   } else if (key === 'h' && current) {
     e.preventDefault()
-    void inboxHold(current, s.filter.status === 'held' ? null : holdUntil('tomorrow'))
+    if (s.filter.status === 'held') void inboxHold(current, null)
+    else settle(current, s, opts, holdUntil('tomorrow'))
   } else if (e.key === 'Escape' && s.openKey) {
     e.preventDefault()
     closeInboxItem()
@@ -154,6 +194,31 @@ const STATUSES: ReadonlyArray<{ key: InboxStatus; label: string }> = [
   { key: 'read', label: 'Read' },
   { key: 'held', label: 'Held for later' },
 ]
+
+/** The Types the filter offers: those the list has, and any already chosen. */
+const offeredKinds = (filter: InboxState['filter'], counts: ReadonlyMap<string, number>) => INBOX_KINDS.filter((k) => counts.has(k.key) || filter.kinds.includes(k.key))
+
+/** The menu's options as the wide layout's row has them (page-panel/filter-row.tsx): one status, any types, and All for neither. */
+/** `forYou`: what the agent brought, a filter of its own right after All, over the others. */
+export function inboxFilterOptions(s: Pick<InboxState, 'filter' | 'data'>, forYou?: { on: boolean; count: number }): FilterOption[] {
+  // For you alone shows: the list's own filter waits under it.
+  const filter = forYou?.on ? DEFAULT_INBOX_FILTER : s.filter
+  const counts = inboxKindCounts(s.data)
+  const options = filterOrder(
+    STATUSES.map((st) => ({
+      key: st.key,
+      label: st.label,
+      on: st.key === 'all' ? !forYou?.on && isDefaultInboxFilter(filter) : filter.status === st.key,
+      count: st.key === 'held' ? s.data?.held.length : undefined,
+      onPress: () => setInboxFilter(st.key === 'all' ? DEFAULT_INBOX_FILTER : { ...filter, status: filter.status === st.key ? 'all' : st.key }),
+    })),
+    offeredKinds(filter, counts).map((k) => ({ key: k.key, label: k.label, on: filter.kinds.includes(k.key), count: counts.get(k.key), onPress: () => setInboxFilter(toggleInboxKind(filter, k.key)) })),
+    s.data !== null,
+  )
+  if (!forYou) return options
+  const { on, count } = forYou
+  return [options[0], { key: 'for-you', label: 'For you', on, count, onPress: () => (on ? setInboxFilter(DEFAULT_INBOX_FILTER) : setInboxForYou(true)) }, ...options.slice(1)]
+}
 
 /**
  * Incoming's filter (Liam, 11-24: "the same type of filter for the incoming
@@ -180,7 +245,7 @@ export function InboxFilterButton({ s, className, variant = 'panel' }: { s: Inbo
   const filter = s.filter
   const counts = useMemo(() => inboxKindCounts(s.data), [s.data])
   const on = (filter.status === 'all' ? 0 : 1) + filter.kinds.length
-  const kinds = INBOX_KINDS.filter((k) => counts.has(k.key) || filter.kinds.includes(k.key))
+  const kinds = offeredKinds(filter, counts)
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
@@ -243,7 +308,7 @@ export function InboxFilterButton({ s, className, variant = 'panel' }: { s: Inbo
  * For you's row, the loading and empty notes. `lit`: the row whose item is
  * open beside the list.
  */
-export function InboxList({ s, forYouCount = 0, opts = {}, dense = false }: { s: InboxState; forYouCount?: number; opts?: OpenOpts; dense?: boolean }) {
+export function InboxList({ s, forYouCount = 0, opts = {}, dense = false, noMatch, empty }: { s: InboxState; forYouCount?: number; opts?: OpenOpts; dense?: boolean; /** Said when the filter leaves nothing. */ noMatch?: ReactNode; /** Said when there is nothing at all, in place of being all caught up. */ empty?: ReactNode }) {
   const rows = useMemo(() => inboxRows(s), [s])
   const mailById = useMemo(() => inboxMailById(s.data), [s.data, s.headers]) // eslint-disable-line react-hooks/exhaustive-deps -- headers: the live subjects arrived
   const cursor = Math.min(s.cursor, Math.max(0, rows.length - 1))
@@ -260,10 +325,7 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false }: { s:
         <button
           type="button"
           data-inbox-for-you=""
-          onClick={() => {
-            setSidePanelView('forYou')
-            setRightPanelOpen(true)
-          }}
+          onClick={() => openSidePanelView('forYou')}
           className={cn('mb-1 flex w-full items-center gap-2.5 rounded-xl text-left text-muted-foreground hover:bg-accent/60 hover:text-foreground', dense ? 'px-2 py-1.5 text-[13px]' : 'px-3 py-2 text-sm')}
         >
           <Sparkles className="h-4 w-4 shrink-0" />
@@ -273,7 +335,23 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false }: { s:
         </button>
       )}
       {s.data === null ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">{s.failed ? 'The inbox could not be read. It tries again in a minute.' : 'Loading…'}</p>
+        <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
+          <p>{s.failed ? 'The inbox could not be read. It tries again in a minute.' : 'Loading…'}</p>
+          {s.failed && (
+            <button
+              type="button"
+              data-inbox-retry=""
+              onClick={retryInbox}
+              className="rounded-full px-2 py-0.5 font-medium text-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      ) : rows.length === 0 && noMatch && !isDefaultInboxFilter(s.filter) ? (
+        noMatch
+      ) : rows.length === 0 && empty && isDefaultInboxFilter(s.filter) ? (
+        empty
       ) : rows.length === 0 ? (
         <div className={cn('flex flex-col items-center gap-2 text-center', dense ? 'py-8' : 'py-16')} data-inbox-empty="">
           <InboxIcon className="h-7 w-7 text-muted-foreground/60" />
@@ -320,7 +398,17 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false }: { s:
                       <span className="min-w-0 truncate">{title}</span>
                       {item.count > 1 && <span className="shrink-0 text-xs font-normal text-muted-foreground">{item.count}</span>}
                     </span>
-                    {body && <span className="block truncate text-xs text-muted-foreground">{body}</span>}
+                    {(body || item.why) && (
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {item.why && (
+                          <span data-inbox-why={item.why} className={cn('font-medium', item.why === 'respond' ? RESPOND_TEXT : IMPORTANT_TEXT)}>
+                            {item.why === 'respond' ? TO_RESPOND_WORD : REASON_WORD[item.why]}
+                          </span>
+                        )}
+                        {/* The subject is read live: until it is here, the word alone. */}
+                        {item.why ? (body && body !== 'Mail' ? ` · ${body}` : null) : body}
+                      </span>
+                    )}
                     {item.heldUntil && (
                       <span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
                         <Clock className="h-3 w-3" /> Back {new Date(item.heldUntil).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
@@ -335,8 +423,8 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false }: { s:
                       </button>
                     ) : (
                       <>
-                        <HoldMenu onPick={(choice) => void inboxHold(item, holdUntil(choice))} />
-                        <button type="button" data-inbox-done="" title="Done (E)" aria-label="Done" onClick={() => void inboxDone(item)} className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground">
+                        <HoldMenu onPick={(choice) => settle(item, s, opts, holdUntil(choice))} />
+                        <button type="button" data-inbox-done="" title="Done (E)" aria-label="Done" onClick={() => settle(item, s, opts)} className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground">
                           <Check className="h-3.5 w-3.5" />
                         </button>
                       </>
@@ -353,13 +441,30 @@ export function InboxList({ s, forYouCount = 0, opts = {}, dense = false }: { s:
 }
 
 /** A mail thread alone, in the pane (EmailLayout's `single`): never the Mail page's list and reader. */
-function InboxMailThread({ threadId }: { threadId: string }) {
-  const card = useMemo<MailCardOptions>(() => ({ initial: { folder: 'inbox', search: '', accounts: null, threadId }, fullScreen: true, single: true }), [threadId])
+function InboxMailThread({ threadId, onArchive, onTakeOut }: { threadId: string; onArchive: (threadId: string) => void; onTakeOut: MailCardOptions['onTakeOut'] }) {
+  const card = useMemo<MailCardOptions>(() => ({ initial: { folder: 'inbox', search: '', accounts: null, threadId }, fullScreen: true, single: true, onArchive, onTakeOut }), [threadId, onArchive, onTakeOut])
   return <EmailLayout card={card} />
 }
 
 /** The item open: just that item (a conversation, a mail thread), with Close. */
-function InboxPane({ item, children }: { item: InboxItem; children?: ReactNode }) {
+function InboxPane({ item, s, opts, children }: { item: InboxItem; s: InboxState; opts: OpenOpts; children?: ReactNode }) {
+  // The email's own Archive (its button, or E in it) is the list's Done: the next one opens, with Undo.
+  const now = useRef({ item, s, opts })
+  now.current = { item, s, opts }
+  // "Take this one out of Incoming": off the list without archiving, and the next one opens.
+  const takeOut = useCallback((threadId: string, accountId: string | null) => dropFromInbox(threadId, accountId, rowsToGoOn(now.current.item, now.current.s, now.current.opts)), [])
+  // An unsubscribe's Archive can come once another item is open, or none: that email alone is done then.
+  const archive = useCallback((threadId: string) => {
+    const { item: shown, s: state, opts: open } = now.current
+    const { openKey, data } = inboxState()
+    const isThread = (i: InboxItem) => i.open.kind === 'mail' && i.open.providerThreadId === threadId
+    if (isThread(shown) && openKey === shown.key) return settle(shown, state, open)
+    const item = (data?.items ?? []).find(isThread) ?? (isThread(shown) ? shown : null)
+    if (item) return void inboxDone(item)
+    void fetch(`/api/account/email/threads/${threadId}/archive`, { method: 'POST' })
+      .catch(() => null)
+      .then((res) => (res?.ok ? undefined : toastRemovalFailed(res, 'archived')))
+  }, [])
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-inbox-pane="" data-inbox-pane-kind={item.open.kind}>
       <button
@@ -374,7 +479,7 @@ function InboxPane({ item, children }: { item: InboxItem; children?: ReactNode }
       {item.open.kind === 'team_chat' ? (
         <TeamChatView key={item.key} compact single focus={{ type: 'message', id: item.open.messageId }} />
       ) : item.open.kind === 'mail' ? (
-        <InboxMailThread key={item.key} threadId={item.open.providerThreadId} />
+        <InboxMailThread key={item.key} threadId={item.open.providerThreadId} onArchive={archive} onTakeOut={takeOut} />
       ) : null}
       {children}
     </div>
@@ -385,8 +490,11 @@ export function InboxView({
   forYouCount = 0,
   onOpenRecord,
   covered = false,
+  doubles = NO_DOUBLES,
   onBeside,
 }: {
+  /** What the panel's list leaves out (the wide layout: it is in For you). */
+  doubles?: ForYouDoubles
   /** How many of For you's cards wait (its own list, opened from one row here). */
   forYouCount?: number
   /** Open a record over the inbox, in its card (the page card's RecordOverlay). Absent: its own card. */
@@ -396,7 +504,8 @@ export function InboxView({
   /** Bring this card in front (an item opened from the panel while another card is). */
   onBeside?: () => void
 }) {
-  const s = useInbox(true)
+  const all = useInbox(true)
+  const s = useMemo(() => ({ ...all, data: withoutDoubles(all.data, doubles) }), [all, doubles])
   const opts = useMemo(() => ({ onOpenRecord, beside: onBeside }), [onOpenRecord, onBeside])
   const opened = inboxOpened(s)
   const pane = opened && (opened.open.kind === 'team_chat' || opened.open.kind === 'mail') ? opened : null
@@ -406,7 +515,7 @@ export function InboxView({
     return (
       <div className="flex h-full min-h-0" data-inbox-view="" data-inbox-covered="" onKeyDown={(e) => inboxKeyDown(e, s, opts)} tabIndex={-1}>
         {pane ? (
-          <InboxPane item={pane} />
+          <InboxPane item={pane} s={s} opts={opts} />
         ) : (
           // Nothing open: a quiet note, the list being the panel's (docs/plans/hub-panels.md, decision 2).
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center" data-inbox-none-open="">
@@ -423,7 +532,7 @@ export function InboxView({
 
   return (
     <div className="flex h-full min-h-0" data-inbox-view="" onKeyDown={(e) => inboxKeyDown(e, s, opts)} tabIndex={-1}>
-      <div className={cn('flex min-h-0 flex-col', pane ? 'hidden w-[22rem] shrink-0 md:flex' : 'flex-1')}>
+      <div className={cn('flex min-h-0 flex-col', pane ? 'hidden w-[22rem] shrink-0 md:flex' : 'min-w-0 flex-1')}>
         {/* The page's first row, from the card's corner (#263), its one filter at the right (Liam, 11-24: Recent's kind of filter). */}
         <div className={cn(DETAIL_TAB_ROW, 'justify-end')}>
           <InboxFilterButton s={s} variant="page" />
@@ -433,7 +542,7 @@ export function InboxView({
         </div>
         <p className="hidden shrink-0 px-4 pb-2 text-[11px] text-muted-foreground md:block">{INBOX_KEYS_HINT}</p>
       </div>
-      {pane && <InboxPane item={pane} />}
+      {pane && <InboxPane item={pane} s={s} opts={opts} />}
     </div>
   )
 }
@@ -446,7 +555,15 @@ function HoldMenu({ onPick }: { onPick: (choice: HoldChoice) => void }) {
           <Clock className="h-3.5 w-3.5" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
+      <DropdownMenuContent
+        align="end"
+        className="w-48"
+        onCloseAutoFocus={(e) => {
+          // The row it was on may have left the list: the keys stay with the list, not nowhere.
+          e.preventDefault()
+          listOnScreen()?.focus({ preventScroll: true })
+        }}
+      >
         <p className="px-2 pb-1 pt-0.5 text-xs font-medium text-muted-foreground">Hold until</p>
         {HOLD_CHOICES.map((choice) => (
           <DropdownMenuItem key={choice} data-inbox-hold-option={choice} onSelect={() => onPick(choice)}>

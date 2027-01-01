@@ -22,7 +22,7 @@
  *     next answer brings it back. Only a 401 (no guest cookie any more) stops.
  *   - {@link GuestChatView}: the list and the composer, pure. Enter sends,
  *     Shift+Enter is a new line, 2000 characters at most.
- *   - {@link GuestSidePanel}: one panel, clear glass on the sky like the
+ *   - {@link GuestSidePanel}: one panel, clear glass like the
  *     notes pad: two tabs ("Notes", "Chat") when the call's notes are shown
  *     to guests, the chat alone otherwise; the whole width on a phone.
  */

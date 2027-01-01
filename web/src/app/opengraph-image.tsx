@@ -1,19 +1,19 @@
 import { ImageResponse } from 'next/og'
 import { appHost } from '@/lib/app-url'
-import { HOME_TAGLINE } from './home-meta'
+import { HOME_TAGLINE, HOME_TITLE } from './home-meta'
+import { shareLogo, shareLogoStyle } from './share-logo'
 
 // Default social-card image for the whole site (og:image + fallback for pages
 // without their own). Generated at build time via next/og. Kept deliberately
-// simple and font-fetch-free so it can't fail the build — the Native Intelligence brand is
-// monochrome, so a near-black canvas with the wordmark and tagline reads on
-// brand without any downloaded typeface.
+// simple and font-fetch-free so it can't fail the build: the logo, the
+// wordmark and the tagline on a near-black canvas.
 
 export const runtime = 'nodejs'
-export const alt = 'Native Intelligence — The workspace with an agent that’s always on'
+export const alt = HOME_TITLE
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 
-export default function OpengraphImage() {
+export default async function OpengraphImage() {
   return new ImageResponse(
     (
       <div
@@ -31,17 +31,7 @@ export default function OpengraphImage() {
             'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif',
         }}
       >
-        {/* Subtle accent bar echoing the product's minimal chrome */}
-        <div
-          style={{
-            display: 'flex',
-            width: 72,
-            height: 6,
-            borderRadius: 999,
-            background: '#ededed',
-            marginBottom: 44,
-          }}
-        />
+        <img src={await shareLogo()} alt="" style={shareLogoStyle} />
         <div
           style={{
             display: 'flex',

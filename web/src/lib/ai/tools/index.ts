@@ -59,6 +59,7 @@ import { createEntityLinkTools } from './entity-links'
 import { createPackageTools } from './packages'
 import { createAsanaTools } from './asana'
 import { createJiraTools } from './jira'
+import { createCopilotTools } from './copilot'
 import { createLinearTools } from './linear'
 import { createLibraryTools } from './library'
 import { createSequenceTools } from './sequences'
@@ -496,7 +497,7 @@ export function createTools(
     ...createProjectTools(userId, supabase, workspaceId, strict, omitPrivate, createPolicy, omitGrants),
     ...createCycleTools(userId, supabase, workspaceId, strict, createPolicy),
     // get_calendar_events reads and writes times in the person's zone: this turn's browser zone, else their saved one.
-    ...createCalendarTools(userId, workspaceId, { supabase, timeZone: options?.timeZone }),
+    ...createCalendarTools(userId, workspaceId, { supabase, timeZone: options?.timeZone, mailStep: options?.approvedCall?.mailStep ?? null }),
     // When the person can meet, alone or with teammates, and their working hours (src/lib/availability).
     // A guest's or a linked agent's turn reads only the person's own time, never a teammate's.
     ...createAvailabilityTools(userId, workspaceId, { timeZone: options?.timeZone, omitGrants }),
@@ -606,6 +607,8 @@ export function createTools(
     ...createAsanaTools(userId, supabase, workspaceId, strict),
     ...createJiraTools(userId, supabase, workspaceId, strict),
     ...createLinearTools(userId, supabase, workspaceId, strict),
+    // GitHub Copilot's coding agent: an action becomes an issue assigned to Copilot (copilot-push.ts).
+    ...createCopilotTools(userId, supabase, workspaceId, strict),
     // Skill authoring — the tools behind the /create-skill system skill, which
     // replaced the hardcoded "Save as skill" button.
     ...createLibraryTools(userId, supabase, workspaceId, strict, createPolicy),

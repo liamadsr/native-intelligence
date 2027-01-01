@@ -1,9 +1,9 @@
 'use client'
 
 /**
- * A setting kept on the ACCOUNT with a copy on this device: the agent's look
- * (lib/bots/agent-look-store) and its name (lib/voice/assistant-name-store).
- * Both used to live on the device alone, so signing into another account in
+ * A setting kept on the ACCOUNT with a copy on this device: the agent's name
+ * (lib/voice/assistant-name-store) among them.
+ * It used to live on the device alone, so signing into another account in
  * the desktop app kept the last account's agent (Liam, 11-01). The shape
  * follows "Show all workspaces" (lib/workspace-span):
  *
@@ -24,8 +24,7 @@
  *    only carry the value the save replaced.
  *
  * Saves from this window go out one at a time: GoTrue merges `user_metadata`
- * by reading and rewriting it, so two at once (the look and the name, saved
- * together by the agent editor) could each undo the other.
+ * by reading and rewriting it, so two at once could each undo the other.
  */
 
 /** Where the account's settings are read and written. */

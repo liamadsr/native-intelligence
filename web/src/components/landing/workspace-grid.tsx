@@ -2,9 +2,8 @@
  * The landing page's map of the workspace: one entry per area the app's rail
  * offers, each with the rail's own icon (app/account/(dashboard)/rail/
  * rail-icons.ts), so the page names the same places a new member finds when
- * they sign in. Each is a pane of clear glass over the sky, a link to the
- * area's page, and says which apps the area stands in for (the same list the
- * calculator above it adds up: lib/marketing/replace-apps.ts). Under the
+ * they sign in, in words a shop owner uses. Each is a pane of clear glass and
+ * a link to the area's page. Under the
  * pointer a tile lights where the pointer is and its arrow steps out. No
  * timers: the tiles arrive in turn, once.
  *
@@ -17,7 +16,6 @@
 import Link from 'next/link'
 import { motion } from 'framer-motion'
 import { ArrowUpRight, type LucideIcon } from 'lucide-react'
-import { REPLACED_APPS, type ReplacedCategory } from '@/lib/marketing/replace-apps'
 import { GROUP_PAGE_ICONS, RAIL_ICONS } from '@/app/account/(dashboard)/rail/rail-icons'
 import { GROUP, MEMBER } from './motion'
 
@@ -27,73 +25,58 @@ export interface WorkspaceArea {
   href: string
   body: string
   icon: LucideIcon
-  /** The kinds of app this area stands in for; none for the part no other app has. */
-  replaces: readonly ReplacedCategory[]
 }
 
 export const AREAS: readonly WorkspaceArea[] = [
   {
-    name: 'Mail',
+    name: 'Email',
     href: '/features/mail',
-    body: 'Gmail and Outlook in one inbox. Send later, and turn a thread into a task.',
+    body: 'Gmail and Outlook in one inbox, with replies drafted for you.',
     icon: RAIL_ICONS.mail,
-    replaces: ['Mail client'],
   },
   {
-    name: 'Chat and calls',
+    name: 'Team chat',
     href: '/features/chat',
-    body: 'Channels, direct messages and team calls, with your agents in the room.',
+    body: 'Message your staff, or call them, in the same place.',
     icon: RAIL_ICONS['team-chat'],
-    replaces: ['Team chat'],
   },
   {
-    name: 'Meetings',
+    name: 'Call notes',
     href: '/features/meetings',
-    body: 'Every call captured on your Mac. Notes, transcript and next steps when you hang up.',
+    body: 'What was said and what’s next, from any call on your Mac.',
     icon: GROUP_PAGE_ICONS.captures,
-    replaces: ['Meeting notes'],
   },
   {
     name: 'Calendar',
     href: '/features/calendar',
-    body: 'Your calendars in one place, plus booking links people can pick a time from.',
+    body: 'All your calendars together, and a link people can book a time from.',
     icon: RAIL_ICONS.calendar,
-    replaces: ['Scheduling'],
   },
   {
-    name: 'Tasks and projects',
+    name: 'To-dos',
     href: '/features/tasks',
-    body: 'Tasks, projects and initiatives, with workflows for each team.',
+    body: 'Who’s doing what, and by when.',
     icon: RAIL_ICONS.actions,
-    replaces: ['Tasks and projects'],
   },
   {
-    name: 'Docs and tables',
+    name: 'Files',
     href: '/features/docs',
-    body: 'Docs, tables and files in one drive, which your agents can read and edit.',
+    body: 'Documents and spreadsheets the agent can read and update.',
     icon: RAIL_ICONS.drive,
-    replaces: ['Docs and wiki', 'Tables'],
   },
   {
     name: 'Customers',
     href: '/features/crm',
-    body: 'Companies, contacts and deals, created and updated from your calls and mail.',
+    body: 'What was said last, and where each sale stands.',
     icon: RAIL_ICONS.contacts,
-    replaces: ['CRM'],
   },
   {
-    name: 'Agents and flows',
-    href: '/features/agents',
-    body: 'Agents with skills, and flows that run when mail arrives, a meeting ends or a schedule fires.',
+    name: 'Regular jobs',
+    href: '/features/flows',
+    body: 'Work it does on a schedule, or when a certain email comes in.',
     icon: RAIL_ICONS.agents,
-    replaces: [],
   },
 ]
-
-/** The names of the apps an area stands in for, in the calculator's order. */
-export function replacedBy(area: WorkspaceArea): string[] {
-  return REPLACED_APPS.filter((app) => area.replaces.includes(app.category)).map((app) => app.name)
-}
 
 /** Where the pointer is over a tile, for the light that follows it. */
 function trackPointer(event: React.PointerEvent<HTMLElement>) {
@@ -114,7 +97,6 @@ export function WorkspaceHub() {
     >
       {AREAS.map((area) => {
         const { name, href, body, icon: Icon } = area
-        const replaced = replacedBy(area)
         return (
           <motion.li key={name} variants={MEMBER} className="flex">
             <Link
@@ -139,16 +121,6 @@ export function WorkspaceHub() {
               </span>
               <h3 className="relative mt-5 text-lg font-medium text-foreground">{name}</h3>
               <p className="relative mt-1.5 flex-1 text-[15px]/6 text-muted-foreground">{body}</p>
-              <p className="relative mt-5 border-t border-foreground/10 pt-3 text-xs/5 text-muted-foreground">
-                {replaced.length > 0 ? (
-                  <>
-                    <span className="mr-1.5 text-muted-foreground/70">Replaces</span>
-                    <span className="text-foreground/80">{replaced.join(', ')}</span>
-                  </>
-                ) : (
-                  <span className="text-foreground/80">Works across every area here</span>
-                )}
-              </p>
             </Link>
           </motion.li>
         )

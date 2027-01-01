@@ -13,6 +13,9 @@
  */
 import * as React from 'react'
 import { TablesView, type TablesCardState } from '@/app/account/(dashboard)/views/tables-view'
+import { isRecordType } from '../card-body'
+import { CardCovered } from '../card-covered'
+import { RecordOverlay, usePageRecords } from './record-overlay'
 import { PageCardSurface, usePageCardSurface, usePagePlace, type PageCardProps } from './page-card'
 
 export function TablesPageCard({ pipelines = false, ...props }: PageCardProps & { pipelines?: boolean }) {
@@ -22,6 +25,9 @@ export function TablesPageCard({ pipelines = false, ...props }: PageCardProps & 
   const openId = at?.type === 'data_table' ? at.id : at?.type === 'data_row' ? (at.in ?? null) : null
   const rowId = at?.type === 'data_row' ? at.id : null
   const { go } = place
+  // A deal's task opens over the deal, in the card.
+  const records = usePageRecords(props.toolCallId, props.store)
+  const openRecord = records.open
   // Never moved yet: the Deals page opens on the default pipeline.
   const fresh = React.useRef(props.store.state(props.toolCallId).at === undefined && !at)
   const [finding, setFinding] = React.useState(() => (pipelines && fresh.current) || (at?.type === 'data_row' && !at.in))
@@ -61,14 +67,25 @@ export function TablesPageCard({ pipelines = false, ...props }: PageCardProps & 
       rowId,
       layout: place.tab,
       onOpen: (id, name) => go(id ? { type: 'data_table', id, ...(name ? { label: name } : {}) } : null),
+      // A row open is a place too: the header's Back returns to the view under it.
+      onOpenRow: (id, title) => {
+        if (!openId) return
+        go(id ? { type: 'data_row', id, in: openId, ...(title ? { label: title } : {}) } : { type: 'data_table', id: openId })
+      },
+      onOpenRecord: (type, id, title) => {
+        if (isRecordType(type)) openRecord({ type, id, label: title })
+      },
     }),
-    [openId, rowId, place.tab, go],
+    [openId, rowId, place.tab, go, openRecord],
   )
   if (finding) return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Loading…</div>
   return (
     <PageCardSurface surface={surface}>
-      <div className="h-full min-h-0">
-        <TablesView card={card} pipelines={pipelines} />
+      <div className="relative h-full min-h-0">
+        <CardCovered covered={!!records.current}>
+          <TablesView card={card} pipelines={pipelines} />
+        </CardCovered>
+        <RecordOverlay records={records} page={props} />
       </div>
     </PageCardSurface>
   )

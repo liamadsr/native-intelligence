@@ -8,6 +8,9 @@ import { COMPETITORS, VS_COMPETITOR_SLUGS } from '@/data/vs-competitors'
 import { hasDownload } from '@/lib/app-download'
 import { blog, source } from '@/lib/source'
 import { appUrl } from '@/lib/app-url'
+import { basePlan, madeLines, money, paidPlans, yearlyPerMonth, type PlansData } from '@/lib/billing/plans'
+import { getPlans } from '@/lib/billing/plans.server'
+import { FREE_ACCOUNT_LINE } from '@/lib/billing/free-account'
 
 const BASE = appUrl()
 
@@ -45,12 +48,27 @@ function blogSection(): string {
     .join('\n')
 }
 
-function buildLlmsTxt(): string {
+/** Our agent's plans in one sentence, from the prices an admin sets. */
+function plansSentence(plans: PlansData | null): string {
+  const each = paidPlans(plans).map((p) => {
+    const price = [
+      p.month !== null && `${money(p.month)} per person a month`,
+      p.year !== null && `${money(yearlyPerMonth(p.year))} a month paid yearly`,
+    ].filter(Boolean)
+    const ai = p.ai.kind === 'included' ? null : madeLines(p, basePlan(plans))[0]
+    return `${p.name} is ${price.join(' or ')}${ai ? ` (${ai[0].toLowerCase()}${ai.slice(1)})` : ''}`
+  })
+  return each.length ? `Paid plans add our own agent, on our models: ${each.join('; ')}.` : 'Paid plans add our own agent, on our models; the pricing page has them.'
+}
+
+function buildLlmsTxt(plans: PlansData | null): string {
   return `# Native Intelligence
 
-> Native Intelligence is one workspace for a whole company, where meetings, mail, chat, docs, tasks and customers share one memory, and agents use that memory to do the busywork. Calls are captured by a desktop app, so no bot joins the meeting.
+> Native Intelligence is an always-on agent for people who run a small business. They call or text it like someone who works for them. It drafts their email replies, keeps track of their customers and to-dos, and asks before it emails someone for them.
 
-Native Intelligence brings a team's everyday tools into one app: email (Gmail and Outlook), team chat and calls, calendar and booking links, bot-free meeting capture with a live agent, tasks, projects and initiatives, docs, tables and files, and a CRM (companies, contacts, deals). Everything the team says and writes feeds a shared knowledge graph of decisions, commitments and facts, each with its source, so anyone can ask a question and get an answer drawn from calls, threads and documents at once. Agents act on that memory: they turn commitments into tasks, keep projects and customer records current, run flows on triggers (a new email, a channel message, a new document, a finished meeting, a schedule), and take on tasks such as writing code and opening a pull request. The workspace also includes a Studio for videos and ads and an SEO area, and the whole workspace is exposed over the Model Context Protocol (MCP). Web app plus a native macOS app for capture (Windows coming). Free 7-day trial (card required); Pro is $99 per user/month; every teammate gets their own 7-day trial, then their seat is paid. Teams and enterprises via sales for volume pricing.
+The owner reaches the agent by phone from a US or Canadian cell phone they have added, or in the app. It answers the owner's calls and texts, and texts them when it needs an answer. It can't pick up a shop's own phone, and it doesn't call people. Calling and texting the agent come with the paid plans.
+
+The agent works inside an app that has a business's everyday tools in one place: email (Gmail and Outlook), team chat and calls, calendar and booking links, bot-free meeting capture with a live agent, tasks, projects and initiatives, docs, tables and files, and a CRM (companies, contacts, deals). Everything the team says and writes feeds a shared knowledge graph of decisions, commitments and facts, each with its source, so anyone can ask a question and get an answer drawn from calls, threads and documents at once. Agents act on that memory: they turn commitments into tasks, keep projects and customer records current, run flows on triggers (a new email, a channel message, a new document, a finished meeting, a schedule), and take on tasks such as writing code and opening a pull request. The workspace also includes a Studio for videos and ads and an SEO area, and the whole workspace is exposed over the Model Context Protocol (MCP). Web app plus a native macOS app for capture (Windows coming). ${FREE_ACCOUNT_LINE} That agent needs a Mac; the workspace itself also works on Windows. ${plansSentence(plans)}
 
 ## Key concepts
 
@@ -72,8 +90,8 @@ ${docsSection()}
 
 ## Pages
 
-- [Home](${BASE}): One workspace for the whole company: shared memory across meetings, mail, chat, docs, tasks and customers, and agents that do the busywork.
-- [Pricing](${BASE}/pricing): 7-day free trial (card required), Pro, and Enterprise plans.
+- [Home](${BASE}): An always-on agent for a small business that you call or text: what it does, one day of its work, and what it costs.
+- [Pricing](${BASE}/pricing): The free account and the paid plans with our agent.
 - [AI Work Environment](${BASE}/ai-work-environment): What an AI work environment is and how Native Intelligence implements one.
 - [Blog](${BASE}/blog): Product updates and writing.
 - [Release Notes](${BASE}/release-notes): What's new in Native Intelligence.
@@ -98,13 +116,14 @@ ${hasDownload() ? `- [Download for macOS](${BASE}/api/download): Native desktop 
 `
 }
 
-export const dynamic = 'force-static'
+// The prices are rows an admin changes with no release: read when asked for.
+export const dynamic = 'force-dynamic'
 
-export function GET() {
-  return new Response(buildLlmsTxt(), {
+export async function GET() {
+  return new Response(buildLlmsTxt(await getPlans()), {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'public, max-age=3600, s-maxage=86400',
+      'Cache-Control': 'public, max-age=300',
     },
   })
 }

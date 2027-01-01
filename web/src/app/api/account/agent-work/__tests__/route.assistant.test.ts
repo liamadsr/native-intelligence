@@ -95,7 +95,6 @@ function mate(over: Record<string, unknown>) {
     autonomy: 'propose',
     is_system: false,
     system_key: null,
-    bot_character: null,
     created_at: ago(10 * DAY),
     ...over,
   }
@@ -119,7 +118,7 @@ beforeEach(() => {
     { id: 'team-private', workspace_id: 'w1', is_private: true },
   ])
   session.seed('ai_team_member', [
-    mate({ id: ASSISTANT, name: 'Assistant', team_id: null, is_system: true, system_key: 'assistant', bot_character: 'chat' }),
+    mate({ id: ASSISTANT, name: 'Assistant', team_id: null, is_system: true, system_key: 'assistant' }),
     mate({ id: WRITER, name: 'Writer', role: 'writer' }),
     // An owner sees a private team's teammate under RLS, but can't reach it (not on the team).
     mate({ id: PRIVATE, name: 'Closer', team_id: 'team-private' }),
@@ -230,7 +229,7 @@ describe('one face: an area face’s rows are the Assistant’s', () => {
   const MAIL = '00000000-0000-4000-8000-0000000000e4'
 
   beforeEach(() => {
-    session.seed('ai_team_member', [mate({ id: MAIL, name: 'Mail', team_id: null, is_system: true, system_key: 'mail', bot_character: 'mail' })])
+    session.seed('ai_team_member', [mate({ id: MAIL, name: 'Mail', team_id: null, is_system: true, system_key: 'mail' })])
     session.seed('tracked_job', [
       job({ id: 'drafts', kind: 'email_drafts', status: 'needs_review', ai_team_member_id: MAIL }),
       job({ id: 'writer', ai_team_member_id: WRITER, status: 'needs_review' }),
@@ -268,7 +267,7 @@ describe('?light=1: a workspace with no Assistant gets one', () => {
       rpc: {
         seed_system_teammates: (args) => {
           session.seed('ai_team_member', [
-            mate({ id: W2_ASSISTANT, workspace_id: 'w2', name: 'Assistant', team_id: null, is_system: true, system_key: 'assistant', bot_character: 'chat', created_at: ago(0) }),
+            mate({ id: W2_ASSISTANT, workspace_id: 'w2', name: 'Assistant', team_id: null, is_system: true, system_key: 'assistant', created_at: ago(0) }),
           ])
           return { data: args.p_workspace_id === 'w2' ? 5 : 0, error: null }
         },

@@ -11,7 +11,8 @@
  *
  * Client-safe and light (icons only), so the panel needn't load the page.
  */
-import { Archive, Clock, FileEdit, Inbox, MailCheck, Send, ShieldAlert, Star, Trash2, type LucideIcon } from 'lucide-react'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
+import { AlarmClock, Archive, Clock, FileEdit, Inbox, MailCheck, Send, ShieldAlert, Star, Trash2, type LucideIcon } from 'lucide-react'
 
 /** The folders' counts, as /api/account/email/counts answers them. */
 export interface FolderCounts {
@@ -25,6 +26,8 @@ export interface FolderCounts {
   needs_reply?: number
   /** Threads held beside a reply draft, waiting for the person (src/lib/email/hold.ts). */
   review?: number
+  /** Emails that come back (lib/email/returns.ts). */
+  snoozed?: number
 }
 
 export interface MailFolderEntry {
@@ -37,6 +40,8 @@ export interface MailFolderEntry {
 
 export const MAIL_FOLDER_ENTRIES: readonly MailFolderEntry[] = [
   { id: 'inbox', label: 'Inbox', icon: Inbox, countKey: 'inbox_unread', countUnit: 'unread' },
+  // Put off, or waiting for an answer: Mail in lanes draws it itself.
+  ...(mailLanesOn() ? [{ id: 'snoozed', label: 'Snoozed', icon: AlarmClock, countKey: 'snoozed' as const }] : []),
   { id: 'review', label: 'To review', icon: MailCheck, countKey: 'review' },
   { id: 'starred', label: 'Starred', icon: Star, countKey: 'starred' },
   { id: 'sent', label: 'Sent', icon: Send, countKey: null },
@@ -48,3 +53,10 @@ export const MAIL_FOLDER_ENTRIES: readonly MailFolderEntry[] = [
   { id: 'spam', label: 'Spam', icon: ShieldAlert, countKey: null },
   { id: 'trash', label: 'Trash', icon: Trash2, countKey: null },
 ]
+
+/**
+ * Whether a key pressed there is still Mail's: nowhere in particular, or on
+ * Mail's own rows in the menu, which keep the focus once a folder is picked.
+ */
+export const besideMail = (target: EventTarget | null): boolean =>
+  target === document.body || (target instanceof Element && !!target.closest('[data-mail-panel], [data-app-rail-item="mail"]'))

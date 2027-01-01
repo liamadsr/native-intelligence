@@ -34,7 +34,7 @@
  * builder share it.
  */
 
-import { MAX_MESSAGE_BUBBLES, messageBubbles, parseBubbleIndex } from './message-bubbles'
+import { currentBubble, MAX_MESSAGE_BUBBLES, messageBubbles, parseBubbleIndex } from './message-bubbles'
 
 /** The quick row in the picker (the rest come from the full picker). */
 export const QUICK_REACTIONS = ['👍', '👎', '❤️', '🎉', '👀', '🚀'] as const
@@ -125,6 +125,8 @@ export interface MessageReaction {
   emoji: string
   /** When it was made (ISO). */
   at: string
+  /** The fold rule its place was counted by (message-bubbles.ts REPLY_FOLD_RULE); absent on one made under the first. */
+  rule?: number
 }
 
 /** The reaction in `value`, checked (a message's metadata is client-written). */
@@ -133,7 +135,7 @@ export function parseMessageReaction(value: unknown): MessageReaction | null {
   const v = value as Record<string, unknown>
   if (!isReactionEmoji(v.emoji)) return null
   if (typeof v.at !== 'string' || !Number.isFinite(Date.parse(v.at))) return null
-  return { emoji: v.emoji, at: v.at }
+  return { emoji: v.emoji, at: v.at, ...(Number.isInteger(v.rule) ? { rule: v.rule as number } : {}) }
 }
 
 /** The reactions in `value` (a message's `metadata.reactions`), checked, by bubble: bad entries dropped. */
@@ -148,10 +150,26 @@ export function parseMessageReactions(value: unknown): Map<number, MessageReacti
   return out
 }
 
+/**
+ * The reaction on one bubble of `message`, out of the ones saved on it: each
+ * read by the rule its place was counted by, so an old one stays on its words.
+ * Two that meet on one bubble (a first line and a question that are one bubble
+ * now): the newer.
+ */
+export function reactionOnBubble(message: Pick<ReactableMessage, 'role' | 'parts'>, saved: ReadonlyMap<number, MessageReaction>, bubble: number): MessageReaction | null {
+  let found: MessageReaction | null = null
+  for (const [place, reaction] of saved) {
+    if (currentBubble(message, place, reaction.rule) !== bubble) continue
+    if (!found || Date.parse(reaction.at) > Date.parse(found.at)) found = reaction
+  }
+  return found
+}
+
 /** The person's reaction on one bubble of a message, from its metadata, or null. */
-export function reactionOfMetadata(metadata: unknown, bubble: number): MessageReaction | null {
+export function reactionOfMetadata(message: Pick<ReactableMessage, 'role' | 'parts' | 'metadata'>, bubble: number): MessageReaction | null {
+  const { metadata } = message
   if (!metadata || typeof metadata !== 'object') return null
-  return parseMessageReactions((metadata as Record<string, unknown>)[REACTION_METADATA_KEY]).get(bubble) ?? null
+  return reactionOnBubble(message, parseMessageReactions((metadata as Record<string, unknown>)[REACTION_METADATA_KEY]), bubble)
 }
 
 /**
@@ -207,7 +225,7 @@ export function parseReactionNotes(value: unknown): ReactionNote[] {
   return out
 }
 
-type ReactableMessage = { id: string; role: string; metadata?: unknown; parts: ReadonlyArray<{ type: string; text?: string }> }
+export type ReactableMessage = { id: string; role: string; metadata?: unknown; parts: ReadonlyArray<{ type: string; text?: string }> }
 
 /** A message's own words (its text parts), as the thread shows them. */
 export function messageWords(message: Pick<ReactableMessage, 'parts'>): string {
@@ -229,15 +247,15 @@ export function reactionsSince(
   messages: readonly ReactableMessage[],
   since: number | null,
   excerptOf: (words: string) => string,
-  reactions?: (messageId: string, bubble: number) => MessageReaction | null | undefined,
+  reactions?: (message: ReactableMessage, bubble: number) => MessageReaction | null | undefined,
 ): ReactionNote[] {
   const notes: ReactionNote[] = []
   for (const m of messages) {
     if (m.role !== 'assistant') continue
     const bubbles = messageBubbles(m)
     for (let bubble = 0; bubble < bubbles.length && bubble < MAX_MESSAGE_BUBBLES; bubble++) {
-      const fromStore = reactions?.(m.id, bubble)
-      const reaction = fromStore === undefined ? reactionOfMetadata(m.metadata, bubble) : fromStore
+      const fromStore = reactions?.(m, bubble)
+      const reaction = fromStore === undefined ? reactionOfMetadata(m, bubble) : fromStore
       if (!reaction) continue
       const at = Date.parse(reaction.at)
       if (since !== null && !(at > since)) continue

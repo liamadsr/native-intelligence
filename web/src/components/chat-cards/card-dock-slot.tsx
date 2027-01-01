@@ -33,6 +33,10 @@ export interface LiveCaptureDockSlot {
   ending: boolean
   /** The card draws here: its title and Full screen for the header. Returns the detach. */
   attach: (card: DockedCard) => () => void
+  /** The notes are the wide layout's main column, already as large as a page: no full screen of their own. */
+  column?: boolean
+  /** In that column, where the card's header goes: the window's top row. */
+  headerHost?: HTMLElement | null
 }
 
 const LiveCaptureDockContext = React.createContext<LiveCaptureDockSlot | null>(null)

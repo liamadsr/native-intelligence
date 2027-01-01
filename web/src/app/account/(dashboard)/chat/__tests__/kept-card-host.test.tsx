@@ -20,7 +20,7 @@ import { act, createElement as h, Profiler, Suspense } from 'react'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const { mounts } = vi.hoisted(() => ({ mounts: new Map<string, number>() }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/chat-cards/card-body', async () => {
   const React = await import('react')
   function PageBody(props: { toolCallId: string }) {

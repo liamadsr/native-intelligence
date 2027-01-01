@@ -46,13 +46,15 @@
 //! the person's own coding CLI runs with network access for a cloud agent or
 //! a loop. Its facts are Rust's: the folder, the worker, the job's request.
 //!
-//! **The alert** ([`show_alert`]) is `CFUserNotificationDisplayAlert`: drawn
+//! **The alert** ([`show_alert`]) is a `CFUserNotification`: drawn
 //! by macOS, on the calling thread, with a timeout. Deny is the default
 //! button, so Return, Esc, a timeout or a failure all answer no; only a click
 //! on the allow button allows.
 
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -955,7 +957,7 @@ pub fn worker_prompt(
             "A Native Intelligence cloud agent or one of your loops wants to run your own {name}, on your own account and with \
              network access, in {}.\n\n{what}\n\nA yes is remembered for this folder: {name} can then work here whenever \
              Native Intelligence asks, without asking again, until you remove {name} in Settings \u{203A} Model providers \
-             or switch Local Agents off in the menu bar. That covers reading and, when you have shared the folder for \
+             or choose Turn Off Agents on This Mac in the Native Intelligence menu. That covers reading and, when you have shared the folder for \
              editing, changing files there. With no answer within {}, it doesn't run.",
             shown(path, SHOWN_PATH),
             super::human(wait)
@@ -981,7 +983,8 @@ pub fn background_prompt(name: &str, wait: Duration) -> NativePrompt {
              you first.\n\n\
              After your yes it is checked (signed in, then one short test message), and it is set up only if it \
              answers. Turn it off by \
-             removing {name} in Settings \u{203A} Model providers, or by switching Local Agents off in the menu bar. \
+             removing {name} in Settings \u{203A} Model providers, or by choosing Turn Off Agents on This Mac in the Native \
+             Intelligence menu. \
              With no answer within {}, nothing changes.",
             super::human(wait)
         ),
@@ -1035,8 +1038,9 @@ fn shown_end(s: &str, max: usize) -> String {
     format!("\u{2026}{tail}")
 }
 
-/// `CFUserNotificationDisplayAlert`'s responses (the low two bits).
+/// A `CFUserNotification`'s responses (the low two bits).
 const ALTERNATE_RESPONSE: u64 = 1;
+const CANCEL_RESPONSE: u64 = 3;
 const RESPONSE_MASK: u64 = 0x3;
 
 /// The alert's buttons: deny is the default (Return), allow the alternate.
@@ -1050,64 +1054,180 @@ pub fn alert_allowed(rc: i32, response: u64) -> bool {
     rc == 0 && response & RESPONSE_MASK == ALTERNATE_RESPONSE
 }
 
+/// The questions up now, by the job each is about: how the menu bar's row for
+/// that job brings its question back to the front.
+static UP: Mutex<Vec<(String, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
+
+/// One question's place in [`UP`], for as long as it is up.
+pub struct Front(Arc<AtomicBool>);
+
+impl Front {
+    /// `job`: the job the question is about, if any.
+    pub fn register(job: Option<&str>) -> Front {
+        let asked = Arc::new(AtomicBool::new(false));
+        if let Some(job) = job {
+            UP.lock().unwrap().push((job.to_string(), asked.clone()));
+        }
+        Front(asked)
+    }
+
+    /// The person asked for it since the last look.
+    fn take(&self) -> bool {
+        self.0.swap(false, Ordering::SeqCst)
+    }
+}
+
+impl Drop for Front {
+    fn drop(&mut self) {
+        UP.lock().unwrap().retain(|(_, a)| !Arc::ptr_eq(a, &self.0));
+    }
+}
+
+/// Bring the question about `job` to the front. False: none is up.
+/// It only shows it again: the answer is still the person's click on it.
+pub fn bring_forward(job: &str) -> bool {
+    let up = UP.lock().unwrap();
+    let mut any = false;
+    for (_, asked) in up.iter().filter(|(j, _)| j == job) {
+        asked.store(true, Ordering::SeqCst);
+        any = true;
+    }
+    any
+}
+
+/// One alert on screen, as [`ask_until`] needs it.
+trait Alert {
+    /// Wait for an answer for at most `wait`; `None`: none yet.
+    fn wait(&mut self, wait: Duration) -> Option<u64>;
+    /// Take it off the screen.
+    fn close(&mut self);
+}
+
+/// How often a question that is up looks whether to come to the front.
+const FRONT_EVERY: Duration = Duration::from_millis(200);
+
+/// One question, for at most `timeout`, answered once. When `front` says so
+/// its alert is closed and put up again, in front of everything, with the
+/// time left. An answer given in the moment before it closes counts, and
+/// nothing is put up again then. `show`: the alert for the time given, or
+/// `None` when it can't be put up (a no).
+fn ask_until<A: Alert>(timeout: Duration, front: &Front, mut show: impl FnMut(Duration) -> Option<A>) -> bool {
+    let until = Instant::now() + timeout;
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        let Some(mut alert) = show(left) else { return false };
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                alert.close();
+                return false;
+            }
+            if let Some(response) = alert.wait(left.min(FRONT_EVERY)) {
+                return alert_allowed(0, response);
+            }
+            if front.take() {
+                alert.close();
+                // Closing answers "cancelled"; a click that came first is what counts.
+                match alert.wait(FRONT_EVERY) {
+                    Some(r) if r & RESPONSE_MASK != CANCEL_RESPONSE => return alert_allowed(0, r),
+                    _ => break,
+                }
+            }
+        }
+    }
+}
+
 /// Show the alert and wait for it, on this thread, for at most `timeout`;
-/// macOS closes it then. True only for a click on allow.
+/// it is closed then. True only for a click on allow. `front`: the person
+/// can have it brought to the front meanwhile ([`bring_forward`]).
 #[cfg(target_os = "macos")]
-pub fn show_alert(p: &NativePrompt, timeout: Duration) -> bool {
+pub fn show_alert(p: &NativePrompt, timeout: Duration, front: &Front) -> bool {
     use core_foundation::base::TCFType;
+    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
     use core_foundation::string::{CFString, CFStringRef};
     use std::os::raw::{c_ulong, c_void};
 
     const NOTE_LEVEL: c_ulong = 1;
     const CAUTION_LEVEL: c_ulong = 2;
-    const CANCEL_RESPONSE: c_ulong = 3;
 
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
-        fn CFUserNotificationDisplayAlert(
+        fn CFUserNotificationCreate(
+            allocator: *const c_void,
             timeout: f64,
             flags: c_ulong,
-            icon_url: *const c_void,
-            sound_url: *const c_void,
-            localization_url: *const c_void,
-            alert_header: CFStringRef,
-            alert_message: CFStringRef,
-            default_button_title: CFStringRef,
-            alternate_button_title: CFStringRef,
-            other_button_title: CFStringRef,
-            response_flags: *mut c_ulong,
-        ) -> i32;
+            error: *mut i32,
+            dictionary: CFDictionaryRef,
+        ) -> *const c_void;
+        fn CFUserNotificationReceiveResponse(alert: *const c_void, timeout: f64, response_flags: *mut c_ulong) -> i32;
+        fn CFUserNotificationCancel(alert: *const c_void) -> i32;
+        fn CFRelease(cf: *const c_void);
+        static kCFUserNotificationAlertHeaderKey: CFStringRef;
+        static kCFUserNotificationAlertMessageKey: CFStringRef;
+        static kCFUserNotificationDefaultButtonTitleKey: CFStringRef;
+        static kCFUserNotificationAlternateButtonTitleKey: CFStringRef;
+    }
+
+    /// An alert [`CFUserNotificationCreate`] made: never null, released once.
+    struct Up(*const c_void);
+    impl Alert for Up {
+        fn wait(&mut self, wait: Duration) -> Option<u64> {
+            let mut response: c_ulong = CANCEL_RESPONSE as c_ulong;
+            // SAFETY: a live alert. It blocks only this thread, for `wait`
+            // (never 0, which would mean for ever); not 0 back: no answer yet.
+            let rc = unsafe { CFUserNotificationReceiveResponse(self.0, wait.as_secs_f64().max(0.01), &mut response) };
+            (rc == 0).then_some(response as u64)
+        }
+        fn close(&mut self) {
+            // SAFETY: a live alert; closing one already closed does nothing.
+            unsafe { CFUserNotificationCancel(self.0) };
+        }
+    }
+    impl Drop for Up {
+        fn drop(&mut self) {
+            // SAFETY: created by us, released once.
+            unsafe { CFRelease(self.0) };
+        }
     }
 
     let (default, alternate) = alert_buttons(p);
-    let header = CFString::new(&p.title);
-    let message = CFString::new(&p.body);
-    let default = CFString::new(default);
-    let alternate = CFString::new(alternate);
-    let level = if p.warning { CAUTION_LEVEL } else { NOTE_LEVEL };
-    let mut response: c_ulong = CANCEL_RESPONSE;
-    // SAFETY: the strings outlive the call; null URLs and a null third button
-    // are allowed; it blocks only this thread until an answer or the timeout.
-    let rc = unsafe {
-        CFUserNotificationDisplayAlert(
-            timeout.as_secs_f64(),
-            level,
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null(),
-            header.as_concrete_TypeRef(),
-            message.as_concrete_TypeRef(),
-            default.as_concrete_TypeRef(),
-            alternate.as_concrete_TypeRef(),
-            std::ptr::null(),
-            &mut response,
-        )
+    // SAFETY: the framework's own constant strings, never released.
+    let key = |k: CFStringRef| unsafe { CFString::wrap_under_get_rule(k) };
+    // SAFETY: reading those constants.
+    let keys = unsafe {
+        [
+            kCFUserNotificationAlertHeaderKey,
+            kCFUserNotificationAlertMessageKey,
+            kCFUserNotificationDefaultButtonTitleKey,
+            kCFUserNotificationAlternateButtonTitleKey,
+        ]
     };
-    alert_allowed(rc, response as u64)
+    let pairs: Vec<(CFString, CFString)> = keys
+        .into_iter()
+        .zip([p.title.as_str(), p.body.as_str(), default, alternate])
+        .map(|(k, text)| (key(k), CFString::new(text)))
+        .collect();
+    let words = CFDictionary::from_CFType_pairs(&pairs);
+    let level = if p.warning { CAUTION_LEVEL } else { NOTE_LEVEL };
+    ask_until(timeout, front, |left| {
+        let mut error = 0;
+        // SAFETY: the default allocator; the dictionary outlives the call.
+        let alert = unsafe {
+            CFUserNotificationCreate(std::ptr::null(), left.as_secs_f64(), level, &mut error, words.as_concrete_TypeRef())
+        };
+        if alert.is_null() {
+            crate::log_to_file(&format!("[local-agent] a question couldn't be shown ({error}): counted as a no"));
+            return None;
+        }
+        Some(Up(alert))
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn show_alert(_p: &NativePrompt, _timeout: Duration) -> bool {
+pub fn show_alert(_p: &NativePrompt, _timeout: Duration, _front: &Front) -> bool {
     false
 }
 
@@ -1117,6 +1237,75 @@ pub fn show_alert(_p: &NativePrompt, _timeout: Duration) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// An alert whose answers are scripted: one per wait, `None` past them.
+    struct Scripted {
+        answers: Vec<Option<u64>>,
+        closed: Arc<Mutex<usize>>,
+    }
+    impl Alert for Scripted {
+        fn wait(&mut self, _: Duration) -> Option<u64> {
+            std::thread::sleep(Duration::from_millis(2));
+            if self.answers.is_empty() {
+                return None;
+            }
+            self.answers.remove(0)
+        }
+        fn close(&mut self) {
+            *self.closed.lock().unwrap() += 1;
+        }
+    }
+
+    /// Run a question about `job` over alerts with these answers, the row in
+    /// the menu bar clicked once it is up: (the answer, alerts shown, closed).
+    fn asked(job: &str, alerts: Vec<Vec<Option<u64>>>, click: bool, timeout: Duration) -> (bool, usize, usize) {
+        let front = Front::register(Some(job));
+        let (closed, shown) = (Arc::new(Mutex::new(0)), std::cell::Cell::new(0));
+        let mut alerts = alerts.into_iter();
+        let mut lefts = Vec::new();
+        let yes = ask_until(timeout, &front, |left| {
+            lefts.push(left);
+            if shown.replace(shown.get() + 1) == 0 && click {
+                assert!(bring_forward(job));
+            }
+            alerts.next().map(|answers| Scripted { answers, closed: closed.clone() })
+        });
+        assert!(lefts.windows(2).all(|w| w[1] < w[0]), "only the time left: {lefts:?}");
+        let closed = *closed.lock().unwrap();
+        (yes, shown.get(), closed)
+    }
+
+    #[test]
+    fn a_question_comes_back_to_the_front_and_is_still_answered_once() {
+        let long = Duration::from_secs(20);
+        // Clicked in the menu bar: closed (which answers "cancelled"), up again, then allowed.
+        assert_eq!(asked("j1", vec![vec![None, Some(3)], vec![None, Some(1)]], true, long), (true, 2, 1));
+        assert_eq!(asked("j1", vec![vec![None, Some(3)], vec![Some(0)]], true, long), (false, 2, 1));
+        // The person's click came just before it closed: that is the answer, never asked again.
+        assert_eq!(asked("j1", vec![vec![None, Some(1)]], true, long), (true, 1, 1));
+        assert_eq!(asked("j1", vec![vec![None, Some(0)]], true, long), (false, 1, 1));
+        // Not clicked: one alert, one answer.
+        assert_eq!(asked("j1", vec![vec![None, None, Some(1)]], false, long), (true, 1, 0));
+        // Nobody answers: a no, in the time it was given in all, brought forward or not.
+        let started = Instant::now();
+        assert_eq!(asked("j1", vec![vec![], vec![]], true, Duration::from_millis(60)), (false, 2, 2));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        // It can't be shown: a no.
+        assert_eq!(asked("j1", vec![], false, long), (false, 1, 0));
+    }
+
+    #[test]
+    fn only_a_question_that_is_up_is_brought_forward_and_only_its_own_jobs() {
+        let one = Front::register(Some("front-a"));
+        let other = Front::register(Some("front-b"));
+        let none = Front::register(None);
+        assert!(bring_forward("front-a"));
+        assert!(one.take() && !one.take(), "once per click");
+        assert!(!other.take() && !none.take());
+        drop(one);
+        assert!(!bring_forward("front-a"), "answered: nothing to bring");
+        assert!(!bring_forward(""), "a question about no job has no row");
+    }
 
     #[test]
     fn push_details_need_a_title_and_are_cleaned_and_cut() {
@@ -1753,8 +1942,8 @@ mod tests {
             "A Native Intelligence cloud agent or one of your loops wants to run your own Claude Code, on your own account and \
              with network access, in /Users/x/code/site.\n\nIts task: \u{201C}Fix the login redirect\u{201D}\n\n\
              A yes is remembered for this folder: Claude Code can then work here whenever Native Intelligence asks, without \
-             asking again, until you remove Claude Code in Settings \u{203A} Model providers or switch Local Agents off in \
-             the menu bar. That covers reading and, when you have shared the folder for editing, changing files there. With \
+             asking again, until you remove Claude Code in Settings \u{203A} Model providers or choose Turn Off Agents on This \
+             Mac in the Native Intelligence menu. That covers reading and, when you have shared the folder for editing, changing files there. With \
              no answer within 2 min, it doesn't run."
         );
         assert_eq!((p.allow.as_str(), p.deny.as_str()), ("Run Claude Code", WORKER_DENY));

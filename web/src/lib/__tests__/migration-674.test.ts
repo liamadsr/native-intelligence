@@ -54,14 +54,15 @@ describe('migration 674: comments on a project and a contact', () => {
 
   it('together with the policies it stands beside, every kind the app comments on can be viewed, written and resolved', () => {
     const wanted = commentableTypes()
-    // 679 adds a company's discussion with policies of its own (checked below), so
-    // the five kinds here are every kind but that one.
-    expect(wanted.filter((k) => k !== 'company')).toEqual(['action', 'capture', 'contact', 'document', 'project'])
-    expect(wanted).toContain('company')
+    // 679 adds a company's discussion and 754 a table row's, each with policies of
+    // its own (checked below), so the five kinds here are every kind but those.
+    const own = ['company', 'data_row']
+    expect(wanted.filter((k) => !own.includes(k))).toEqual(['action', 'capture', 'contact', 'document', 'project'])
+    expect(wanted).toEqual(expect.arrayContaining(own))
     const view = [...kindsIn(policy('493_entity_access_read_policies.sql', 'View comments: members \\+ own external')), ...kindsIn(policy(file, 'comment_project_contact_select'))].sort()
     const write = [...kindsIn(policy('088_external_commenters.sql', 'Create comments: members or external via share')), ...kindsIn(policy(file, 'comment_project_contact_insert'))].sort()
     const resolve = [...kindsIn(policy('088_external_commenters.sql', 'Members can resolve comments on their entities')), ...kindsIn(policy(file, 'comment_project_contact_resolve'))].sort()
-    const five = wanted.filter((k) => k !== 'company')
+    const five = wanted.filter((k) => !own.includes(k))
     expect(view).toEqual(five)
     expect(write).toEqual(five)
     expect(resolve).toEqual(five)
@@ -76,7 +77,11 @@ describe('migration 674: comments on a project and a contact', () => {
     for (const name of ['comment_company_select', 'comment_company_insert', 'comment_company_resolve']) {
       expect(policy('679_crm_companies.sql', name)).toMatch(/commentable_type::text = 'company'/)
     }
-    for (const name of later.filter((n) => !n.startsWith('679_'))) {
+    // 754 was looked at: a table row's own three, gated the same way.
+    const own754 = ['comment_data_row_select', 'comment_data_row_insert', 'comment_data_row_resolve']
+    expect([...sql('754_deal_page.sql').matchAll(/create\s+policy\s+(\w+)\s+on\s+public\.comment\b/gi)].map((m) => m[1])).toEqual(own754)
+    for (const name of own754) expect(policy('754_deal_page.sql', name)).toMatch(/commentable_type::text = 'data_row'/)
+    for (const name of later.filter((n) => !n.startsWith('679_') && !n.startsWith('754_'))) {
       expect(sql(name), `${name} redefines a comment policy: check every kind still has a branch`).not.toMatch(/create\s+policy\s+[^;]*on\s+public\.comment\b/i)
     }
   })

@@ -651,7 +651,7 @@ async function workRunBot(
   const { data, error } = await supabase.from('ai_team_member').select('id, name').eq('id', teammateId).eq('workspace_id', workspaceId).maybeSingle()
   if (error) throw new Error(`run teammate: ${error.message}`)
   const mate = data as { id: string; name: string | null } | null
-  return mate ? { bot_id: mate.id, name: mate.name?.trim() || 'Teammate', workspace_id: workspaceId, face: null } : null
+  return mate ? { bot_id: mate.id, name: mate.name?.trim() || 'Teammate', workspace_id: workspaceId } : null
 }
 
 // ── The bot's own thread (Phase A4) ──────────────────────────────────────────
@@ -739,7 +739,7 @@ export async function resolveBotThread(
     target: {
       kind: 'thread',
       workspaceId: bot.workspace_id,
-      bot: { bot_id: bot.id, name: teammate.name, workspace_id: bot.workspace_id, face: null },
+      bot: { bot_id: bot.id, name: teammate.name, workspace_id: bot.workspace_id },
       teammate,
       thread,
       jwt,

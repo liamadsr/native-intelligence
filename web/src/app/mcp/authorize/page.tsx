@@ -4,6 +4,7 @@ import { useSearchParams, useRouter } from 'next/navigation'
 import { useEffect, useState, Suspense } from 'react'
 import { Check, Loader2, Shield, Terminal } from 'lucide-react'
 import { ThinkingOrb } from 'thinking-orbs'
+import { Mark } from '@/components/logo'
 import { Button } from '@/components/ui/button'
 import { grantedScopes } from '@/lib/mcp/scopes'
 import { isWithinAppDomain } from '@/lib/app-url'
@@ -163,12 +164,7 @@ function AuthorizeContent() {
         {/* Logo */}
         <div className="flex justify-center">
           <div className="flex items-center gap-2">
-            <img
-              src="/brand/ni-mark.png"
-              alt=""
-              aria-hidden
-              className="h-7 w-7 brightness-0 dark:invert"
-            />
+            <Mark className="h-7" />
             <span className="text-2xl font-semibold">Native Intelligence</span>
           </div>
         </div>

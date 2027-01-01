@@ -158,6 +158,8 @@ export interface ApprovedCall {
    * does publish_post / schedule_post honour the input's account_id.
    */
   postCard?: true
+  /** A step ticked under a reply and sent with it (lib/email/step-store.ts): its event invites the people on it, and its id keeps a second try from booking twice. */
+  mailStep?: { id: string }
   /**
    * The cloud browser's card (docs/plans/cloud-browser.md, C2): the step the
    * person approved. The replayed run_browser_task carries it as its grant, and

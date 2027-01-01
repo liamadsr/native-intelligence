@@ -315,8 +315,6 @@ Some files aren't covered by that license and keep their own:
 - The desktop's speech engines (submodules) and the other third-party code in `desktop/`
   say what license they're under in their own folders (`UPSTREAM.md` files and
   `licenses/` folders).
-- The iOS app's bot avatar bundle (`ios/App/Resources/EveBotAvatar.html`) includes
-  bot-avatars and React, under the MIT License: see `ios/THIRD_PARTY_NOTICES.md`.
 
 The license doesn't cover the Native Intelligence name or logo.
 

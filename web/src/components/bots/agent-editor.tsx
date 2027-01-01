@@ -2,8 +2,8 @@
 
 /**
  * Editing the agent (how to reach it: the Phone and Slack tabs; who can:
- * People; its name and look: Look; agent-look-editor.tsx), opened
- * from the side panel's agent card: a click on its bot (AgentLookButton) or on
+ * People; its look and name: Look; agent-orb/agent-window.tsx), opened
+ * from the side panel's agent card: a click on its orb (AgentOrbButton) or on
  * the settings icon at the row's far right (AgentEditButton, Liam 10-23: "a
  * gear icon or a fine-tune icon ... so that you know that's where you're
  * editing the agent's information").
@@ -11,21 +11,20 @@
  * One editor for both, hosted once by the panel (AgentEditorHost) rather than
  * by the card, so a draft survives the card going away mid-edit. A small
  * module store says whether it's open and what opened it, where the focus
- * goes back when it closes. The editor's module, and the renderer with it, is
+ * goes back when it closes. The editor's module is
  * fetched on the first opening (or when the pointer first comes near either
  * control); each opening mounts it afresh (keyed), so a failed fetch is tried
  * again on the next.
  */
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Settings2 } from 'lucide-react'
-import type { BotAvatarState } from 'bot-avatars'
 import { cn } from '@/lib/utils'
 import { lazyComponent } from '@/lib/lazy-component'
-import { AgentBot } from './agent-bot'
+import { AgentOrb, type OrbState } from '@/components/agent-orb/agent-orb'
 
-const AgentLookDialog = lazyComponent(() => import('./agent-look-editor').then((m) => m.AgentLookDialog))
+const AgentWindow = lazyComponent(() => import('@/components/agent-orb/agent-window').then((m) => m.AgentWindow))
 
-/** The panel's tabs (AGENT_PANEL_TABS in agent-look-editor.tsx, kept here so opening it doesn't fetch the module). */
+/** The panel's tabs (AGENT_PANEL_TABS in agent-window.tsx, kept here so opening it doesn't fetch the module). */
 export type AgentPanelTab = 'look' | 'phone' | 'slack' | 'people'
 
 interface EditorState {
@@ -86,7 +85,7 @@ export function closeAgentEditor(): void {
 
 /** Fetch the editor ahead of a click. */
 export function preloadAgentEditor(): void {
-  AgentLookDialog.preload()
+  AgentWindow.preload()
 }
 
 /** Tests only. */
@@ -107,7 +106,7 @@ export function AgentEditorHost() {
   }, [])
   if (editor.opening === 0) return null
   return (
-    <AgentLookDialog
+    <AgentWindow
       key={editor.opening}
       open={editor.open}
       initialTab={editor.tab}
@@ -119,10 +118,11 @@ export function AgentEditorHost() {
   )
 }
 
-/** The agent's bot as a button: a click opens the editor. Behind the open editor it rests (the preview is the one moving). */
-export function AgentLookButton({ name, state: botState, active, size }: { name: string; state: BotAvatarState; active: boolean; size: number }) {
+/** The agent's orb as a button: a click hops, and opens the editor on its look. It moves only while its surface shows. */
+export function AgentOrbButton({ name, state: orbState, active, size }: { name: string; state: OrbState; active: boolean; size: number }) {
   const editor = useAgentEditor()
-  const label = `Change how ${name} looks`
+  const [pokes, setPokes] = useState(0)
+  const label = `Change ${name}’s look or name`
   return (
     <button
       type="button"
@@ -130,12 +130,15 @@ export function AgentLookButton({ name, state: botState, active, size }: { name:
       aria-haspopup="dialog"
       aria-expanded={editor.open}
       title={label}
-      data-agent-look-open=""
+      data-agent-open=""
       onPointerEnter={preloadAgentEditor}
-      onClick={(e) => openAgentEditor(e.currentTarget)}
-      className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={(e) => {
+        setPokes((n) => n + 1)
+        openAgentEditor(e.currentTarget)
+      }}
+      className="flex shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <AgentBot state={botState} active={active && !editor.open} size={size} />
+      <AgentOrb state={orbState} size={size} watched={active} pokes={pokes} />
     </button>
   )
 }
@@ -153,7 +156,7 @@ export function AgentEditButton({ name, className }: { name: string; className?:
       title={label}
       data-agent-edit=""
       onPointerEnter={preloadAgentEditor}
-      // The settings icon opens on the first tab, Phone; the bot itself opens on Look.
+      // The settings icon opens on the first tab, Phone; the orb itself opens on Look.
       onClick={(e) => openAgentEditor(e.currentTarget, 'phone')}
       className={cn(
         'flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',

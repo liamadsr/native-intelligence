@@ -166,17 +166,18 @@ describe('migrations 572-575 and 585', () => {
     // 642 (send later) adds 'email_send_failed' after it, and is the newest word on the type check since.
     // 671 (mentions everywhere) adds 'mentioned' after that, then 688 (record sharing) 'record_shared';
     // 695 (GitHub notices) adds the GitHub types and is the newest word since.
-    expect(types).toEqual(NOTIFICATION_TYPES.filter((t) => t !== 'email_send_failed' && t !== 'mentioned' && t !== 'record_shared' && t !== 'github_review_requested' && t !== 'github_pr_comment' && t !== 'github_checks_failed'))
+    expect(types).toEqual(NOTIFICATION_TYPES.filter((t) => t !== 'email_send_failed' && t !== 'mentioned' && t !== 'record_shared' && t !== 'github_review_requested' && t !== 'github_pr_comment' && t !== 'github_checks_failed' && t !== 'lead_new' && t !== 'lead_waiting'))
     const newest = (re: RegExp) => [...migrationsInOrder()].reverse().find((m) => re.test(m.sql))!.file
-    expect(newest(/add constraint notification_type_check/i)).toBe('695_github_notifications.sql')
+    expect(newest(/add constraint notification_type_check/i)).toBe('743_leads.sql')
     // 679 (the CRM around the company) adds 'company' to the target check (src/lib/crm/__tests__/migration-679-680.test.ts
     // holds that it adds nothing else). 687 (comments on canvases and spreadsheets) adds 'canvas' and 'spreadsheet'
     // (src/lib/canvas/__tests__/migration-687-692.test.ts holds that it is 679's list plus those two), and 688
     // (record sharing) restates that same list, so 688 is its newest word since
     // (src/lib/entity-access/__tests__/migration-688.test.ts holds it equal to 687's). 695 (GitHub notices) adds
-    // 'github_pr', then 711 (comments on a file) 'attachment', and 711 is the newest word since
-    // (src/lib/drive/__tests__/migration-711.test.ts).
-    expect(newest(/add constraint notification_target_type_check/i)).toBe('711_file_comments.sql')
+    // 'github_pr', then 711 (comments on a file) 'attachment'
+    // (src/lib/drive/__tests__/migration-711.test.ts), then 754 (a deal's page) 'data_row', the newest word since
+    // (src/lib/__tests__/migration-754.test.ts).
+    expect(newest(/add constraint notification_target_type_check/i)).toBe('754_deal_page.sql')
     expect(body).toContain("check (kind in ('channel', 'dm', 'meeting'))")
     expect(body).toContain("(kind = 'meeting' and name is not null and char_length(name) between 1 and 80 and dm_key is null and team_id is null)")
     expect(body).toContain("'meeting_waiting'")

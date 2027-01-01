@@ -26,9 +26,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { visibleMentionTargets } from '@/lib/entity-links/mentions'
 import type { MentionRef } from '@/lib/entity-links/mentionable'
+import { TASK_ABOUT_RELATION } from './task-about-relation'
 import { entityActionsDescriptor, isTaskAboutType, type TaskAboutOnlyType } from './entity-actions-registry'
 
-export const TASK_ABOUT_RELATION = 'about'
+export { TASK_ABOUT_RELATION }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 

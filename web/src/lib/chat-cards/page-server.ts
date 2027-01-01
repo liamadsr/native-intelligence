@@ -834,6 +834,24 @@ export async function readPageCard(
       note: 'This card is the Reviews page: the person\'s GitHub pull requests, read live from GitHub with their own sign-in. Its rows are not readable from here; a pull request linked to an action is read with get_pr_status (by action).',
     }
   }
+  // The website the business keeps (migration 763).
+  if (kind === 'website') {
+    return {
+      success: true,
+      card: entry.n,
+      title: entry.title,
+      note: 'This card is the Website page: the website the business already has and keeps, the forms on it that send a copy to Leads, and what was changed in its code. The person connects and disconnects forms on the page.',
+    }
+  }
+  // Leads (migration 743): the person's own page; the people on it are contacts.
+  if (kind === 'leads') {
+    return {
+      success: true,
+      card: entry.n,
+      title: entry.title,
+      note: 'This card is the Leads page: everyone who got in touch, by whose turn it is to answer, with how long each has waited. Its rows are not readable from here. Each lead is a contact: read one with get_contact_details, and its deal with find_deals.',
+    }
+  }
   // The Studio: what the person is on, as the Studio tools read it (never the whole edit).
   if (kind === 'studio') return readStudioCard(scope, entry)
   // SEO's Site audit: the audits are read with the audit tools, on the

@@ -529,6 +529,10 @@ pub fn install_default_recovery<R: tauri::Runtime>(window: &tauri::WebviewWindow
     let label = window.label().to_string();
 
     install(window, move || {
+        // The page is gone whether or not a reload follows, and so is
+        // whatever could stop a capture it was running.
+        crate::commands::recording::end_for_page(&app, &label);
+
         // Check the budget without spending it: only a reload that actually
         // happened should count against MAX_RELOADS.
         if !would_allow(&label) {

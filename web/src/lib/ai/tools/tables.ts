@@ -554,6 +554,7 @@ export function createTableTools(
       .boolean()
       .optional()
       .describe("A submission must carry a solved challenge, which the form's page and the embed solve. Default true. Pass false only when a website's own HTML form posts to the link: it can't run the challenge."),
+    brings_work: z.boolean().optional().describe('true: everyone who fills it in goes on Leads with a reply drafted (an enquiry, quote or contact form). Default false.'),
   }
 
   const createIn = (explicit: string | undefined) =>
@@ -1154,7 +1155,7 @@ export function createTableTools(
         thanks: z.string().max(FORM_LIMITS.thanks).optional().describe('The line a person sees after submitting.'),
         ...formSettings,
       }),
-      execute: async ({ table, workspace_id, name, fields, files, who_can_submit, allowed_origins, thanks, description, submit_label, bot_check }) => {
+      execute: async ({ table, workspace_id, name, fields, files, who_can_submit, allowed_origins, thanks, description, submit_label, bot_check, brings_work }) => {
         try {
           const found = await writableTable(table, workspace_id)
           if (!found.ok) return { success: false, error: found.error }
@@ -1177,6 +1178,7 @@ export function createTableTools(
             access: who_can_submit,
             allowedOrigins: allowed_origins,
             botCheck: bot_check,
+            bringsWork: brings_work,
             fields: [...asked, ...(files ? [filesEntry(files)] : [])],
           })
           if (!input.ok) return { success: false, error: input.error }
@@ -1208,10 +1210,11 @@ export function createTableTools(
         description: z.string().max(FORM_LIMITS.description).nullable().optional().describe('null clears it.'),
         submit_label: z.string().max(FORM_LIMITS.submitLabel).nullable().optional().describe('null: the default.'),
         bot_check: formSettings.bot_check,
+        brings_work: formSettings.brings_work,
         on: z.boolean().optional(),
         new_link: z.boolean().optional().describe('true: a new link, shown once; the old one stops.'),
       }),
-      execute: async ({ form_id, name, fields, files, who_can_submit, allowed_origins, thanks, description, submit_label, bot_check, on, new_link }) => {
+      execute: async ({ form_id, name, fields, files, who_can_submit, allowed_origins, thanks, description, submit_label, bot_check, brings_work, on, new_link }) => {
         try {
           const found = await changeableForm(form_id)
           if (!found.ok) return { success: false, error: found.error }
@@ -1239,6 +1242,7 @@ export function createTableTools(
             access: who_can_submit,
             allowedOrigins: allowed_origins,
             botCheck: bot_check,
+            bringsWork: brings_work,
             active: on,
             fields: mapped,
             newLink: new_link || undefined,

@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * The agent panel's reach tabs (agent-look-editor.tsx): how the person and
+ * The agent panel's reach tabs (agent-orb/agent-window.tsx): how the person and
  * their agent reach each other outside the app, and who else may (Liam,
  * 2026-10-24: "break communication out into their own tabs ... so you can
  * comfortably set up each one", and a People tab "where you can see who's

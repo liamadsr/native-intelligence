@@ -37,20 +37,16 @@
  * only as the list reaches or leaves an end (scroll-fades.ts, shared with the
  * page panel's recents).
  */
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import type { AgentWorkShared } from '@/components/work/agent-work-provider'
 import { useCardPickers } from '@/lib/bots/card-pickers'
 import { uniqueColumnEntries, type ColumnEntry } from '@/lib/bots/for-you-column'
-import { pruneFullRows, useFullRows } from '@/lib/work/full-rows'
-import { reviewCardOf } from './rail-cards'
-import { ColumnCompactCard, type ColumnShown } from './column-compact-card'
+import { ColumnCompactCard } from './column-compact-card'
+import { useColumnShown } from './use-column-shown'
 import { useScrollFades } from './scroll-fades'
 
 /** How many cards are mounted at first, and how many each "Show more" adds. */
 export const COLUMN_PAGE = 30
-
-/** `area`: the area an agent's card came from (one face: for-you-column.ts), its tag. */
-type Shown = ColumnShown
 
 export function ForYouColumnPanel({
   entries,
@@ -63,33 +59,13 @@ export function ForYouColumnPanel({
   /** Where the cards stand in their host's box (the side panel's For you view fills it). */
   style?: CSSProperties
 }) {
-  const { work } = shared
   const [limit, setLimit] = useState(COLUMN_PAGE)
   // Newest first (as the bots brought them), each thing once, then the cap over cards.
   const ordered = useMemo(() => uniqueColumnEntries(entries), [entries])
   const windowed = useMemo(() => ordered.slice(0, limit), [ordered, limit])
 
-  // The reviews on show, whole (their title and deliverables): read once, shared with the bubble.
-  const reviewRows = useMemo(() => windowed.flatMap((e) => (e.kind === 'review' ? [e.row] : [])), [windowed])
-  const whole = useFullRows(reviewRows)
-  // What no longer waits (in the shell's open rows) goes from the shared cache.
-  const openRows = work.rows
-  useEffect(() => pruneFullRows(openRows), [openRows])
-
-  const shown = useMemo<Shown[]>(() => {
-    const out: Shown[] = []
-    for (const e of windowed) {
-      if (e.kind === 'card' || e.kind === 'draft') {
-        out.push(e)
-        continue
-      }
-      // As the bubble: a review card once its whole row is held and still waiting.
-      const row = whole.get(e.id)
-      if (!row || row.status !== 'needs_review') continue
-      out.push({ kind: 'review', id: e.id, at: e.at, card: reviewCardOf(row, { seen: e.seen }), source: e.source, ...(e.area ? { area: e.area } : {}) })
-    }
-    return out
-  }, [windowed, whole])
+  // The reviews on show, whole (their title and deliverables): read once, shared with the bubble; as the bubble, each once it is held and still waiting.
+  const shown = useColumnShown(windowed, shared)
 
   // Each card's workspace's lists for its pills: the one set AgentInfraHost loads for the page.
   const cardWorkspaces = useMemo(() => shown.flatMap((s) => (s.kind === 'card' ? [s.card.workspace_id] : [])), [shown])

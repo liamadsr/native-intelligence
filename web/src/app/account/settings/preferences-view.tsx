@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, useRef } from 'react'
 import { ThinkingOrb } from 'thinking-orbs'
-import { Monitor, Moon, Sun, ChevronDown, Check, Palette, Paintbrush, Image as ImageIcon, Upload, X, Volume2, AppWindow } from 'lucide-react'
+import { Monitor, Moon, Sun, ChevronDown, Check, Palette, Paintbrush, Image as ImageIcon, Upload, X, Volume2, AppWindow, PanelsTopLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Switch } from '@/components/ui/switch'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -23,10 +23,10 @@ import {
   availableBackgrounds,
   getStoredBackgroundId,
   applyBackground,
+  showStoredBackground,
   reconcileCustomBackground,
   CUSTOM_BACKGROUND_ID,
   DEFAULT_BACKGROUND_ID,
-  SKY_BACKGROUND_ID,
   isGlassBackground,
   type BackgroundDefinition,
 } from '@/lib/app-background'
@@ -36,7 +36,6 @@ import {
   DEFAULT_GLASS_OPACITY,
   GLASS_WINDOW_UNSUPPORTED_ATTR,
 } from '@/lib/window-backdrop'
-import { SKY_WEATHER_CREDIT, SKY_WEATHER_CREDIT_URL } from '@/lib/sky/weather'
 import {
   processBackgroundFile,
   setCustomBackground,
@@ -45,8 +44,9 @@ import {
   type BackgroundMode,
 } from '@/lib/custom-background'
 import { AssistantSection } from './assistant-section'
-import { WeatherLocationSection } from './weather-location-section'
 import { mediaMatches, subscribeMedia } from '@/lib/media-query'
+import { applyAppLayout, type AppLayout } from '@/lib/app-layout'
+import { useAppLayout } from '@/components/use-app-layout'
 
 type ThemeMode = 'system' | 'light' | 'dark'
 
@@ -162,7 +162,7 @@ function BackgroundSwatch({
   // shows the user's uploaded preview (or a placeholder); "None" is flat.
   const src = isCustom
     ? customPreview ?? null
-    : images && images !== 'sky' && images !== 'window'
+    : images && images !== 'window'
       ? (isDark ? images.dark : images.light)
       : null
 
@@ -182,12 +182,6 @@ function BackgroundSwatch({
       >
         {src ? (
           <img src={src} alt="" className="h-full w-full object-cover" draggable={false} />
-        ) : images === 'sky' ? (
-          // The live sky: a still of a soft day-to-golden sky.
-          <div
-            className="h-full w-full"
-            style={{ background: isDark ? 'linear-gradient(to bottom, #16223f, #3b3550 70%, #6b4a46)' : 'linear-gradient(to bottom, #6f9fdc, #b9d3ef 60%, #f1d2a6)' }}
-          />
         ) : images === 'window' ? (
           // Glass: a checkerboard (the "see-through" convention) with a
           // frosted pane over it.
@@ -225,6 +219,40 @@ function BackgroundSwatch({
       )}>
         {background.name}
       </span>
+    </button>
+  )
+}
+
+const LAYOUTS: Array<{ id: AppLayout; name: string; description: string }> = [
+  { id: 'wide', name: 'Full width', description: 'Pages fill the window, with the chat beside them' },
+  { id: 'floating', name: 'Floating', description: 'Panels float over the background' },
+]
+
+/** A layout's small picture: the rail, the list panel and the page, apart or edge to edge with the chat's column. */
+function LayoutSwatch({ layout, isActive, onClick }: { layout: (typeof LAYOUTS)[number]; isActive: boolean; onClick: () => void }) {
+  const wide = layout.id === 'wide'
+  const part = wide ? 'bg-background' : 'rounded-[4px] border border-border/70 bg-background'
+  return (
+    <button type="button" aria-pressed={isActive} onClick={onClick} className="group flex flex-col items-center gap-1.5" title={layout.description}>
+      <div
+        className={cn(
+          'relative h-16 w-24 rounded-xl border-2 transition-all',
+          isActive ? 'border-foreground shadow-sm' : 'border-transparent hover:border-foreground/20',
+        )}
+      >
+        <div className={cn('flex h-full w-full overflow-hidden rounded-[10px]', wide ? 'gap-px bg-border' : 'gap-1 bg-muted p-1.5')}>
+          <div className={cn('w-2', part)} />
+          <div className={cn('w-4', part)} />
+          <div className={cn('flex-1', part)} />
+          {wide && <div className={cn('w-5', part)} />}
+        </div>
+        {isActive && (
+          <div className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-foreground text-background">
+            <Check className="h-2.5 w-2.5" strokeWidth={3} />
+          </div>
+        )}
+      </div>
+      <span className={cn('text-[11px] font-medium', isActive ? 'text-foreground' : 'text-muted-foreground')}>{layout.name}</span>
     </button>
   )
 }
@@ -385,6 +413,7 @@ export function PreferencesView() {
   const [customLight, setCustomLight] = useState<string | null>(null)
   const [customDark, setCustomDark] = useState<string | null>(null)
   const [mounted, setMounted] = useState(false)
+  const layout = useAppLayout()
   const [darkMode, setDarkMode] = useState(false)
   // Glass's Opacity slider (percent, lib/window-backdrop.ts).
   const [glassOpacity, setGlassOpacityState] = useState(DEFAULT_GLASS_OPACITY)
@@ -495,6 +524,12 @@ export function PreferencesView() {
     applyThemeVariables(themeId)
   }
 
+  // Each layout keeps its own background (app-background.ts): the one it had comes back with it.
+  function handleLayout(next: AppLayout) {
+    applyAppLayout(next)
+    setActiveBackgroundId(showStoredBackground())
+  }
+
   function handleBackground(backgroundId: string) {
     setActiveBackgroundId(backgroundId)
     applyBackground(backgroundId)
@@ -583,6 +618,27 @@ export function PreferencesView() {
           {/* Dashed divider */}
           <div className="mx-5 border-t border-dashed border-border" />
 
+          {/* Layout row */}
+          <div className="px-5 py-4">
+            <div className="mb-4 flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+                <PanelsTopLeft className="h-4.5 w-4.5 text-muted-foreground" />
+              </div>
+              <div>
+                <p className="text-sm font-medium">Layout</p>
+                <p className="text-[13px] text-muted-foreground">Floating panels, or pages that fill the window</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-4 overflow-x-auto rounded-lg bg-muted/40 px-4 py-3">
+              {LAYOUTS.map((l) => (
+                <LayoutSwatch key={l.id} layout={l} isActive={layout === l.id} onClick={() => handleLayout(l.id)} />
+              ))}
+            </div>
+          </div>
+
+          {/* Dashed divider */}
+          <div className="mx-5 border-t border-dashed border-border" />
+
           {/* Background row */}
           <div className="px-5 py-4">
             <div className="flex items-center gap-3 mb-4">
@@ -619,22 +675,12 @@ export function PreferencesView() {
               )}
             </div>
 
-            {/* The sky's weather comes from MET Norway, whose licence (CC BY 4.0) asks for credit. */}
-            {mounted && activeBackgroundId === SKY_BACKGROUND_ID && (
-              <p className="mt-2 px-1 text-[11px] text-muted-foreground/80">
-                Follows the time of day and the weather where you are.{' '}
-                <a href={SKY_WEATHER_CREDIT_URL} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">
-                  {SKY_WEATHER_CREDIT}
-                </a>
-              </p>
-            )}
-
             {/* Glass: how solid the window is, from frosted glass to near solid. */}
             {mounted && isGlassBackground(activeBackgroundId) && (
               <div className="mt-3 rounded-lg bg-muted/40 px-4 py-3">
                 {windowBackdropUnsupported ? (
                   <p className="text-[12px] text-muted-foreground">
-                    Update the Native Intelligence desktop app to see through the window. Until then it shows the Sky.
+                    Update the Native Intelligence desktop app to see through the window. Until then the background is plain.
                   </p>
                 ) : (
                   <>
@@ -687,9 +733,6 @@ export function PreferencesView() {
         </div>
       </div>
 
-      {/* Weather location — on the account: where the sky's weather is for. */}
-      <WeatherLocationSection />
-
       {/* Sounds — every platform; the setting lives on this device. */}
       <div>
         <h3 className="mb-3 text-sm font-medium text-muted-foreground">Sounds</h3>
@@ -736,7 +779,7 @@ export function PreferencesView() {
                   </p>
                   <p className="text-[13px] text-muted-foreground">
                     Native Intelligence stays in the {windows ? 'system tray' : 'menu bar'} so
-                    notifications keep arriving. Quit from the tray menu to
+                    notifications keep arriving. Quit from its menu there to
                     close it fully.
                   </p>
                 </div>

@@ -76,6 +76,8 @@ export const COMMENTABLE: Readonly<Record<string, string>> = {
   contact: 'contact',
   // A company's discussion (migration 679).
   company: 'company',
+  // A deal's or a table row's (migration 754).
+  data_row: 'data_row',
 }
 
 /**
@@ -87,6 +89,9 @@ export const WIPE: readonly WipeStep[] = [
   // Links, approvals and feeds that only hold ids.
   { table: 'entity_link' },
   { table: 'entity_activity' },
+  { table: 'website_form_entry' },
+  { table: 'website_form' },
+  { table: 'website_keep' },
   { table: 'comment', commentable: true },
   { table: 'tool_approval' },
   { table: 'agent_run' },

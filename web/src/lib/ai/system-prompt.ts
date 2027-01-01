@@ -28,7 +28,7 @@ ${WEB_ACCESS_GUIDANCE}`
 
 /**
  * BASE_PROMPT's opening sentence: who the model is in the user's main chat,
- * by the app's default name for it (AGENT_DEFAULT_NAME, src/lib/bots/agent-face.ts):
+ * by the app's default name for it (AGENT_DEFAULT_NAME, src/lib/bots/agent-teammate.ts):
  * Native Intelligence is the product. withAssistantName puts the name they gave in its place,
  * and a teammate chat (bots v2) the teammate's identity (withTeammateIdentity);
  * every rule after it is the same in all three.

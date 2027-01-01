@@ -2,15 +2,14 @@ import type { FeaturePage } from './types'
 
 export const agents: FeaturePage = {
   slug: 'agents',
-  name: 'Agents',
-  title: 'Agents that already know how your team works.',
-  lead: 'Each agent starts with what your workspace knows: the calls, the mail, the docs and the tasks. Hand it work the way you would hand it to a teammate.',
+  name: 'Your agent',
+  title: 'An agent that already knows your customers.',
+  lead: 'Call it, text it or type to it. It works from your email, your documents and the notes from your calls, so you don’t have to explain the background each time.',
   metaTitle: 'Agents that work from your team’s memory',
   metaDescription:
     'Agents that start with what your team knows, follow your skills, are checked against examples, and draft, propose or do the work for you to review.',
   intro: [
-    'Most of the time spent briefing an assistant is spent explaining context. In Native Intelligence the context is already there. What was said on Tuesday’s call, what Lena wrote on Wednesday and what the project plan says all sit in one shared memory, and every agent reads from it.',
-    'Agents work across the whole workspace. They write documents and email drafts, stage changes to tasks and records for you to accept, follow the skills your team has written down, and report back where you can reply and keep going.',
+    'It writes documents and email drafts, follows the instructions you’ve written down, and shows you changes to your to-dos and customer records so you can accept them. It reports back where you can reply and keep going.',
   ],
   demo: 'execution',
   sections: [
@@ -25,18 +24,6 @@ export const agents: FeaturePage = {
         'Work an agent finishes goes back into the same memory',
       ],
       demo: 'intelligence-loop',
-    },
-    {
-      id: 'build-an-agent',
-      nav: 'Build one',
-      title: 'Give each agent a job.',
-      body: 'An agent has its own instructions, the tools it may use and up to five skills it always checks. Owners and admins choose whether it can only read, or read and change records in the workspace.',
-      points: [
-        'Roles for research, writing, correspondence and code',
-        'Pick its tools from the workspace’s tool list',
-        'Start from a built-in agent or one from Discover',
-        'Several agents can share one persona, or each get their own copy',
-      ],
     },
     {
       id: 'propose-or-do',
@@ -58,6 +45,24 @@ export const agents: FeaturePage = {
       demo: 'live-agent',
     },
     {
+      id: 'limits',
+      nav: 'Limits',
+      title: 'Work done on its own stops short of sending.',
+      body: 'When an agent works without you watching, it cannot send mail, delete anything or change your calendar. It drafts, writes and stages, and the step that reaches another person stays yours.',
+    },
+    {
+      id: 'build-an-agent',
+      nav: 'Build one',
+      title: 'Give each agent a job.',
+      body: 'An agent has its own instructions, the tools it may use and up to five skills it always checks. Owners and admins choose whether it can only read, or read and change records in the workspace.',
+      points: [
+        'Roles for research, writing, correspondence and code',
+        'Pick its tools from the workspace’s tool list',
+        'Start from a built-in agent or one from Discover',
+        'Several agents can share one persona, or each get their own copy',
+      ],
+    },
+    {
       id: 'evals',
       nav: 'Evals',
       title: 'Check an agent before it runs alone.',
@@ -67,12 +72,6 @@ export const agents: FeaturePage = {
         'See each run’s outcome, case by case',
         'Re-run after you change the agent’s instructions',
       ],
-    },
-    {
-      id: 'limits',
-      nav: 'Limits',
-      title: 'Work done on its own stops short of sending.',
-      body: 'When an agent works without you watching, it cannot send mail, delete anything or change your calendar. It drafts, writes and stages, and the step that reaches another person stays yours.',
     },
     {
       id: 'report-back',
@@ -100,7 +99,7 @@ export const agents: FeaturePage = {
     },
     {
       q: 'How much does it cost?',
-      a: 'Start with a 7-day free trial. The pricing page has the details.',
+      a: 'Free, with no card, when they run in your own Claude Code on your Mac. Our agent, with skills and flows, comes with a paid plan. The pricing page has the plans.',
     },
   ],
   related: ['skills', 'flows', 'coding'],

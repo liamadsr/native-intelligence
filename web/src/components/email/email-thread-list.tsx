@@ -9,8 +9,8 @@ import type { ThreadUpdate } from './email-thread-detail'
 import { fillHeaders, withCachedHeaders } from '@/lib/email/header-cache'
 import { getJsonOnce } from '@/lib/email/inflight-get'
 import { ensureIndexed } from '@/lib/email/ensure-indexed'
-import { archiveFailure } from '@/lib/email/archive-failure'
-import { toast } from 'sonner'
+import { toastRemovalFailed } from '@/lib/email/archive-failure'
+import { toast } from '@/lib/toast'
 
 /**
  * The list once per provider_thread_id, first (most recent) one kept. The
@@ -259,7 +259,7 @@ export function EmailThreadList({
         })
         if (!res.ok) {
           // Said, then put back (Gmail without permission to change mail says so: lib/email/archive-failure.ts).
-          toast.error(await archiveFailure(res, 'Could not archive the email'))
+          await toastRemovalFailed(res, 'archived')
           throw new Error(`archive failed: ${res.status}`)
         }
         onThreadAction?.()
@@ -284,7 +284,7 @@ export function EmailThreadList({
         })
         if (!res.ok) {
           // Said, then put back (Gmail without permission to change mail says so: lib/email/archive-failure.ts).
-          toast.error(await archiveFailure(res, 'Could not delete the email'))
+          await toastRemovalFailed(res, 'deleted')
           throw new Error(`trash failed: ${res.status}`)
         }
         onThreadAction?.()

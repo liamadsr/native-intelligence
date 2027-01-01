@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from 'react'
 import { parseISO } from 'date-fns'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { useOptionalRecordingStable } from '@/hooks/recording-context'
 import { exclusiveEndDate } from '@/calendar/adapters'
 import type { IEvent } from '@/calendar/interfaces'

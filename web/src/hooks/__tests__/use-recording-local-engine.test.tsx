@@ -69,7 +69,7 @@ const env = vi.hoisted(() => {
 
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => true }))
 vi.mock('@/lib/recording-telemetry', () => ({ trackRecordingEvent: env.track }))
-vi.mock('sonner', () => ({ toast: { info: env.toastInfo, error: env.toastError, success: vi.fn(), warning: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { info: env.toastInfo, error: env.toastError, success: vi.fn(), warning: vi.fn() } }))
 vi.mock('@/lib/tauri-bridge', () => ({
   tauriBridge: {
     // Local modules + stt:// / audio:// on the in-memory bus.

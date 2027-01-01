@@ -320,7 +320,7 @@ fatal; so is a `LOCAL_AGENT_LOCAL_MODEL_*` setting. An older desktop's
 per-agent tick in the menu bar: an agent the registry lists and the desktop
 finds installed is available. Each launch in a folder still waits for the
 person's native confirm (or a remembered yes for that folder), and removing
-the agent in Settings › Model providers, or switching Local Agents off,
+the agent in Settings › Model providers, or the app menu's Turn Off Agents on This Mac,
 forgets its folder yeses and its background yes and stops its jobs.
 
 **Setup checks (`LOCAL_AGENT_CHECK`).** Setting an agent up for background

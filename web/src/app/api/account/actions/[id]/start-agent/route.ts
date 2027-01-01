@@ -12,6 +12,8 @@ import { lastActionPlace } from '@/lib/environments/last-action-place'
 import { isUuid } from '@/lib/local-agent/store'
 import { startActionOnMac, startInEnvironment } from '@/lib/environments/start'
 import { liveActionMacJob, type PersonAgentChoice } from '@/lib/local-agent/unattended'
+import { NEEDS_SEAT_CODE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { CHATGPT_PLAN_NO_CODING_REASON } from '@/lib/chatgpt/plan-models'
 
@@ -399,6 +401,7 @@ export async function POST(
   if (await chatgptPlanFor(user.id)) {
     return NextResponse.json({ error: CHATGPT_PLAN_NO_CODING_REASON, code: 'CHATGPT_PLAN_NO_CODING' }, { status: 403 })
   }
+  if (await lacksPaidSeat(user.id)) return apiError(NEEDS_SEAT_MESSAGE, { status: 403, code: NEEDS_SEAT_CODE })
 
   // The project's cloud environment: the eve coding agent, queued through
   // Inngest. The run records the environment it starts in (migration 420):

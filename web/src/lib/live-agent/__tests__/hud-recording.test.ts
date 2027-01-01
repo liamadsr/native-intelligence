@@ -53,7 +53,7 @@ describe('the state', () => {
 })
 
 describe('a click', () => {
-  const handlers = () => ({ pauseRecording: vi.fn(), resumeRecording: vi.fn(), stopRecording: vi.fn(async () => {}), openCapture: vi.fn() })
+  const handlers = () => ({ pauseRecording: vi.fn(), resumeRecording: vi.fn(), stopRecording: vi.fn(async () => {}), openCapture: vi.fn(), hidePanel: vi.fn() })
 
   it('runs its handler, for its own capture only', () => {
     const hs = handlers()

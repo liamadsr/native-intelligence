@@ -32,8 +32,6 @@
  * every custom and work bot vanishing until the next read. The roster stands.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { BotCharacterType } from '@/lib/bots/bot-faces'
-import { asBotCharacter } from '@/lib/bots/teammate-faces'
 import { asVoiceId } from '@/lib/bots/voice-id'
 import { agentsWorkBotsSpeakFor } from '@/lib/bots/agent-bot-names'
 import { ROSTER_LIMIT as SHARED_ROSTER_LIMIT } from './bot-owner'
@@ -67,8 +65,6 @@ export interface RosterTeammate {
   fronts: string[]
   /** A custom agent's work bot: the agent it speaks for, by name (bots-v3 Phase 6, agent-bot-names.ts). */
   speaks_for_agent?: string | null
-  /** The bot character it wears (migration 294); null = none, drawn as its icon or initials. */
-  bot_character: BotCharacterType | null
   /**
    * The agent (persona recipe) it's built on, or null (bots-v4 Phase C). The
    * id only; whether the recipe is readable is the recipe's own RLS.
@@ -79,7 +75,7 @@ export interface RosterTeammate {
    * an unreachable bot's work is the Assistant's (bot-owner.ts). Set
    * when the roster was read for a user; absent, read it as unreachable.
    * Null when the reach read failed (unknown): the agent's page treats it as
-   * unreachable, the crew draws it (teammate-faces.ts drawnBots).
+   * unreachable, the For you column shows it (agent-teammate.ts drawnBots).
    */
   reachable?: boolean | null
   /** Null when the role cannot attempt (or has none), or the breaker read failed. */
@@ -111,20 +107,19 @@ export async function loadAgentRoster(args: {
   if (args.workspaceIds.length === 0 || args.teammateIds?.length === 0) return { roster: [], error: null }
   let mates = args.session
     .from('ai_team_member')
-    .select('id, workspace_id, team_id, name, avatar_url, role, autonomy, allowed_side_effects, is_system, system_key, fronts_only, bot_character, voice, agent_recipe_id, created_at')
+    .select('id, workspace_id, team_id, name, avatar_url, role, autonomy, allowed_side_effects, is_system, system_key, fronts_only, voice, agent_recipe_id, created_at')
     .in('workspace_id', args.workspaceIds)
   if (args.teammateIds) mates = mates.in('id', args.teammateIds)
   // Oldest first, then by id: seeded teammates share a `created_at` (a batch
   // at a time), and ties must read the same in every window and on every
-  // reload. The first voice a face's teammates chose depends on this order
-  // (bot-voice.ts chosenVoicesOf), and so does which 200 the limit keeps.
+  // reload. The voices are dealt in this order (bot-voice.ts voicesForCrew),
+  // and it decides which 200 the limit keeps.
   const { data, error } = await mates.order('created_at', { ascending: true }).order('id', { ascending: true }).limit(ROSTER_LIMIT)
   if (error) return { roster: [], error: error.message }
 
   const rows = (data ?? []) as Array<
-    Omit<RosterTeammate, 'breaker' | 'role' | 'bot_character' | 'fronts_only' | 'fronts' | 'voice'> & {
+    Omit<RosterTeammate, 'breaker' | 'role' | 'fronts_only' | 'fronts' | 'voice'> & {
       role: unknown
-      bot_character?: unknown
       voice?: unknown
       fronts_only?: unknown
       agent_recipe_id?: string | null
@@ -233,7 +228,6 @@ export async function loadAgentRoster(args: {
         fronts_only: r.fronts_only === true,
         fronts: fronts.get(r.id) ?? [],
         speaks_for_agent: agents.get(r.id) ?? null,
-        bot_character: asBotCharacter(r.bot_character),
         agent_recipe_id: r.agent_recipe_id ?? null,
         ...(reachable ? { reachable: reachable.ids.has(r.id) ? true : reachable.failed ? null : false } : {}),
         breaker: role ? (breakers.get(`${r.workspace_id}:${role}`) ?? null) : null,

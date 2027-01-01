@@ -18,7 +18,7 @@ const hoisted = vi.hoisted(() => ({
 }))
 
 vi.mock('@/app/account/notification-context', () => ({ useNotifications: () => ({ botNotices: [] }) }))
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/lib/sounds/triggers', () => ({ announceAttentionItem: hoisted.announce }))
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({

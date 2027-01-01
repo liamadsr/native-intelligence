@@ -1,5 +1,7 @@
 import { requireUser, requireWorkspaceMember } from '@/lib/api-auth'
 import { apiError, badRequest, rateLimited, serverError } from '@/lib/api-errors'
+import { NEEDS_SEAT_CODE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { lacksPaidSeat } from '@/lib/billing/free-account.server'
 import { getServiceClient } from '@/lib/supabase/service'
 import { startPhoneVerification } from '@/lib/sms/phone-verification'
 import { twilioConfig, twilioPhoneNumber } from '@/lib/twilio/config'
@@ -10,11 +12,13 @@ import { maskPhone } from '@/lib/twilio/phone'
  * The person's linked phone (Settings → Phone; docs/plans/text-and-calling.md).
  *
  * GET    → { phone: { number, masked, verifiedAt, optedOut, alertsOn, workspaceId } | null,
- *            niNumber, agentNumber, canGetNumber, available }: their own
+ *            niNumber, agentNumber, canGetNumber, available, needsPlan }: their own
  *            rows, read under RLS. `niNumber` is the number they text: their
  *            agent's own (`agentNumber`, POST /api/account/agent-number) when it
  *            has one, else the Native Intelligence one. `canGetNumber`: it has none and this
  *            Native Intelligence has a pool to give one from (src/lib/sms/agent-number.ts).
+ *            `needsPlan`: a phone is linked and they hold no paid seat, so its
+ *            texts and calls get no answer.
  * POST   { phone, consent: true, consentVersion } → texts a 6-digit code to
  *            the number (E.164, or a US/Canada number without +1) in the
  *            current workspace; 400 without the SMS consent ticked on the
@@ -56,6 +60,7 @@ export async function GET() {
     agentNumber,
     canGetNumber: !own.error && !agentNumber && agentNumbersAvailable(),
     available: twilioConfig() !== null,
+    needsPlan: data ? await lacksPaidSeat(user.id).catch(() => false) : false,
   })
 }
 
@@ -63,6 +68,8 @@ export async function POST(req: Request) {
   const auth = await requireWorkspaceMember()
   if (auth instanceof Response) return auth
   const { user, workspaceId } = auth
+  // Texts cost money no trial cap sees (migration 740).
+  if (await lacksPaidSeat(user.id)) return apiError(NEEDS_SEAT_MESSAGE, { status: 403, code: NEEDS_SEAT_CODE })
 
   let body: { phone?: unknown; consent?: unknown; consentVersion?: unknown }
   try {

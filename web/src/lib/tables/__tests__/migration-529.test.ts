@@ -23,15 +23,15 @@ describe('529: a table’s saved views', () => {
     expect([...added, 'board'].sort()).toEqual([...TABLE_LAYOUTS].sort())
   })
 
-  it('the scope CHECK is the newest, adds data_table and keeps every older scope', () => {
+  it('the scope CHECK adds data_table and keeps every older scope', () => {
     const hits = all.flatMap((m) =>
       [...m.sql.matchAll(/add constraint view_scope_type_check\s+check \(scope_type is null or scope_type in \(([^)]*)\)\)/gi)].map((h) => ({ file: m.file, list: quoted(h[1]) })),
     )
-    const last = hits[hits.length - 1]
-    expect(last.file.startsWith('529_')).toBe(true)
-    const before = hits[hits.length - 2]
-    expect(before.file.startsWith('257_')).toBe(true)
-    expect(last.list).toEqual([...before.list, 'data_table'])
+    // 754 adds a row's own views (a deal page's Actions tab) to 529's list.
+    const [before, own, last] = hits.slice(-3)
+    expect([before, own, last].map((h) => h.file.slice(0, 4))).toEqual(['257_', '529_', '754_'])
+    expect(own.list).toEqual([...before.list, 'data_table'])
+    expect(last.list).toEqual([...own.list, 'data_row'])
   })
 
   it('indexes the rows’ values for containment (jsonb_path_ops) and the name for a sort, live rows only', () => {

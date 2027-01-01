@@ -1,9 +1,9 @@
 /**
- * PATCH  /api/account/work-bots/[id] — rename, re-face or re-voice a work bot
+ * PATCH  /api/account/work-bots/[id] — rename or re-voice a work bot
  * DELETE /api/account/work-bots/[id] — delete a work bot
  *
  * Bots-v3 Phase 3. Any workspace member who can reach the bot (its team isn't
- * private, or they are on it) may rename it, change its face or its voice
+ * private, or they are on it) may rename it, change its voice
  * (`voice`, migration 308, bots-v4 B2: one of the desktop's voice ids, or null
  * for Automatic, checked for its shape) or delete it:
  * any member may edit any loop (migration 107), so "it fronts only loops they
@@ -38,15 +38,13 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { requireWorkspaceMember } from '@/lib/api-auth'
 import { apiError, badRequest, forbidden, notFound, serverError } from '@/lib/api-errors'
 import { getServiceClient } from '@/lib/supabase/service'
-import { isBotCharacterType } from '@/lib/bots/teammate-faces'
 import { parseVoice } from '@/lib/bots/voice-id'
 import { callerCanReachTeammate } from '@/lib/chat/teammate-access'
 import { cleanBotName, othersTalkTo } from '@/lib/flows/flow-bot'
 import { botRule, personaKindOf } from '@/lib/agents/editable-fields'
 import { replaceBotSkills, skillsOnJoining } from '@/lib/agents/agent-bots'
-import { AGENT_FACE_RESERVED_ERROR, agentFaceRefused } from '@/lib/bots/agent-face'
 
-const COLUMNS = 'id, workspace_id, team_id, name, is_system, system_key, fronts_only, bot_character, voice, agent_recipe_id'
+const COLUMNS = 'id, workspace_id, team_id, name, is_system, system_key, fronts_only, voice, agent_recipe_id'
 
 interface WorkBotRow {
   team_id: string | null
@@ -138,14 +136,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const name = typeof body.name === 'string' ? cleanBotName(body.name) : null
     if (!name) return badRequest('name must be a non-empty string', { field: 'name' })
     updates.name = name
-  }
-  if (body.bot_character !== undefined) {
-    if (!isBotCharacterType(body.bot_character)) {
-      return badRequest('bot_character must be one of the characters', { field: 'bot_character' })
-    }
-    // One face: a work bot (never the Assistant) never wears the assistant's own face.
-    if (agentFaceRefused(body.bot_character)) return badRequest(AGENT_FACE_RESERVED_ERROR, { field: 'bot_character' })
-    updates.bot_character = body.bot_character
   }
   if (body.voice !== undefined) {
     const voice = parseVoice(body.voice)

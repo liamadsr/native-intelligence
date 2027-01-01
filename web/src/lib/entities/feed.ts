@@ -310,6 +310,10 @@ export async function loadFeed(supabase: SupabaseClient, viewer: FeedViewer, fil
     if (other) refs.set(key(other.type, other.id), other)
   }
 
+  // The names (members, states, fields) wait for nothing here: read beside the
+  // fence and the labels, under the viewer's RLS, and used only for the rows kept.
+  const naming = readNames(supabase, viewer.workspaceId, rows)
+  naming.catch(() => {})
   let hidden: Set<string>
   let labels: Map<string, string>
   try {
@@ -339,7 +343,7 @@ export async function loadFeed(supabase: SupabaseClient, viewer: FeedViewer, fil
     if (other?.type === 'team_chat_message') messageIds.add(other.id)
   }
   const [names, contexts] = await Promise.all([
-    readNames(supabase, viewer.workspaceId, kept),
+    naming,
     messageChannels(supabase, [...messageIds]),
   ])
 

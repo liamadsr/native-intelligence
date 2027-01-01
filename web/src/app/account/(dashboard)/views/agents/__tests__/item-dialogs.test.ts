@@ -405,23 +405,6 @@ describe('the tool picker', () => {
   })
 })
 
-describe('buildSubmitBody — Give it a bot (bots-v3 Phase 6)', () => {
-  it('sends a new agent’s bot, a character or a built one', () => {
-    expect(buildSubmitBody(agentForm({ bot_character: 'ember' }), false).bot_character).toBe('ember')
-    expect(buildSubmitBody(agentForm({ bot_character: 'xaabcaaa' }), false).bot_character).toBe('xaabcaaa')
-  })
-
-  it('sends none on edit, for a skill, or when none is picked', () => {
-    expect('bot_character' in buildSubmitBody(agentForm({ bot_character: 'ember' }), true)).toBe(false)
-    expect('bot_character' in buildSubmitBody(skillForm({ bot_character: 'ember' }), false)).toBe(false)
-    expect('bot_character' in buildSubmitBody(agentForm(), false)).toBe(false)
-  })
-
-  it('sends none for a personal agent: its bot would be on a team everyone sees', () => {
-    expect('bot_character' in buildSubmitBody(agentForm({ bot_character: 'ember', visibility: 'personal' }), false)).toBe(false)
-  })
-})
-
 describe('the skill’s area ("Use it whenever I work on")', () => {
   it('a new skill has none, and sends null', () => {
     expect(defaultForm('skill').area).toBe('')

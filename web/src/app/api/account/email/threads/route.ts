@@ -1,8 +1,10 @@
 import { createClient } from '@/lib/supabase/server'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
-import { getWorkspaceEmailAccountIds, readableWorkspaceEmailAccounts } from '@/lib/email/account-scope'
+import { listedEmailAccountIds } from '@/lib/email/listed-accounts'
 import { searchThreadsLive } from '@/lib/email/live-thread-search'
 import { searchResultRows } from '@/lib/email/search-result-rows'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
+import { withRecipients } from '@/lib/email/recipients'
 import { heldThreadsFor } from '@/lib/email/held-threads'
 import { NextResponse, type NextRequest } from 'next/server'
 
@@ -38,13 +40,6 @@ export async function GET(request: NextRequest) {
   const fromEmail = searchParams.get('from_email')
   const fromEmailContains = searchParams.get('from_email_contains')
   const autoClassified = searchParams.get('auto_classified')
-  const accountIds = searchParams.get('accountIds')
-    ? searchParams.get('accountIds')!.split(',').filter(Boolean)
-    : null
-  // A mail card in the chat lists exactly what show and read_card count: the
-  // person's ENABLED mailboxes here (readableWorkspaceEmailAccounts), searched
-  // with the same filter. The Mail page leaves this off and lists as before.
-  const readableOnly = searchParams.get('readable') === '1'
   // A tag (Liam, 11-11: the Mail sub-nav's Tags, "any tags that are available
   // for email"): only the threads wearing that label (email_thread_label,
   // indexed by label_id; its RLS keeps it to the person's own threads),
@@ -55,12 +50,11 @@ export async function GET(request: NextRequest) {
 
   // Resolve which accounts are assigned to this workspace via junction table
   // (self-heals an empty junction so a freshly-connected inbox isn't blank).
-  let scopedAccountIds =
-    accountIds ?? (await getWorkspaceEmailAccountIds(supabase, user.id, workspaceId))
-  if (readableOnly) {
-    const readable = new Set((await readableWorkspaceEmailAccounts(user.id, workspaceId)).map((a) => a.id))
-    scopedAccountIds = scopedAccountIds.filter((id) => readable.has(id))
-  }
+  // A mail card in the chat (`readable=1`) lists exactly what show and read_card
+  // count: the person's ENABLED mailboxes here, searched with the same filter.
+  // The Mail page leaves it off and lists every linked one. The folders' counts
+  // (../counts) use the same rule.
+  const scopedAccountIds = await listedEmailAccountIds(supabase, user.id, workspaceId, searchParams)
 
   // A thread has a copy per workspace its mailbox is linked to (each with that
   // workspace's own contact link and labels); this workspace lists its own.
@@ -83,6 +77,10 @@ export async function GET(request: NextRequest) {
     // No accounts assigned to this workspace — return empty
     return NextResponse.json({ threads: [], total: 0, page, per_page: perPage, has_more: false })
   }
+
+  // `who=1` (Mail in lanes): a row the person wrote says who it is to.
+  const rowsOut = async <T extends Record<string, unknown>>(rows: T[]): Promise<T[]> =>
+    mailLanesOn() && searchParams.get('who') === '1' ? withRecipients(supabase, { userId: user.id, workspaceId }, rows) : rows
 
   // Folder filtering. "To review" (the holding pattern, src/lib/email/hold.ts)
   // is the person's held threads: the ones Native Intelligence drafted a reply to.
@@ -126,7 +124,7 @@ export async function GET(request: NextRequest) {
       cursor = found.cursor
     }
     return NextResponse.json({
-      threads: tagged,
+      threads: await rowsOut(tagged),
       total: tagged.length,
       page,
       per_page: perPage,
@@ -223,7 +221,7 @@ export async function GET(request: NextRequest) {
   })
 
   return NextResponse.json({
-    threads: threadsWithLabels,
+    threads: await rowsOut(threadsWithLabels),
     total: count || 0,
     page,
     per_page: perPage,

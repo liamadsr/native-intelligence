@@ -1,3 +1,4 @@
+import { onFreeAccount } from '@/lib/billing/free-account.server'
 import { NextResponse, type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/admin'
 import { requireCronSecret } from '@/lib/api-auth'
@@ -170,9 +171,17 @@ export async function GET(request: NextRequest) {
       .filter((v): v is string => !!v),
   )
 
-  const stragglers = candidates.filter(
+  const gaps = candidates.filter(
     (c) => !captureIdsWithChunks.has(c.id) || !captureIdsWithClaims.has(c.id),
   )
+  // A free account's captures have no vectors by design: they would never heal,
+  // and would take the run's places from the ones that do.
+  const free = new Set<string>()
+  for (const id of new Set(gaps.map((c) => c.user_id))) {
+    // Unreadable: left for the next hour, never spent on a guess.
+    if (id && (await onFreeAccount(id).catch(() => true))) free.add(id)
+  }
+  const stragglers = gaps.filter((c) => !c.user_id || !free.has(c.user_id))
 
   // 3. Warn loudly for any straggler that survived a full day of hourly runs
   //    (created > ~26h ago). Nothing is persisted — age IS the signal — so this

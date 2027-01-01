@@ -51,7 +51,7 @@ const FORM: DataForm = {
   thanks: null,
   description: null,
   submitLabel: null,
-  botCheck: true,
+  botCheck: true, bringsWork: false,
   active: true,
   keyPrefix: 'fk_abcdef',
   createdBy: 'u-1',

@@ -162,6 +162,8 @@ ARG NEXT_PUBLIC_POSTHOG_HOST=
 # when `next build` runs (next.config.mjs). Source maps are not uploaded: that needs
 # SENTRY_AUTH_TOKEN at build time, which this build never sees.
 ARG NEXT_PUBLIC_SENTRY_DSN=
+# `1`: the new Mail, with lanes (web/src/lib/email/mail-lanes-flag.ts). Empty: off.
+ARG NEXT_PUBLIC_MAIL_LANES=
 ARG APP_DOWNLOAD_URL=
 ARG APP_DOWNLOAD_URL_WINDOWS=
 # Where the web role finds the agents: the origin that serves
@@ -177,6 +179,7 @@ RUN NEXT_PUBLIC_APP_URL="$NEXT_PUBLIC_APP_URL" \
     NEXT_PUBLIC_POSTHOG_KEY="$NEXT_PUBLIC_POSTHOG_KEY" \
     NEXT_PUBLIC_POSTHOG_HOST="$NEXT_PUBLIC_POSTHOG_HOST" \
     NEXT_PUBLIC_SENTRY_DSN="$NEXT_PUBLIC_SENTRY_DSN" \
+    NEXT_PUBLIC_MAIL_LANES="$NEXT_PUBLIC_MAIL_LANES" \
     VERCEL_GIT_COMMIT_SHA="$NI_BUILD_ID" \
     APP_DOWNLOAD_URL="$APP_DOWNLOAD_URL" \
     APP_DOWNLOAD_URL_WINDOWS="$APP_DOWNLOAD_URL_WINDOWS" \
@@ -212,6 +215,9 @@ COPY --link --from=build /app/deploy /app/deploy
 COPY --link --from=build /app/web /app/web
 COPY --link --from=build /app/BUILD_ID /app/BUILD_ID
 RUN supercronic -test /app/deploy/app/cron/crontab
+# The static files web shares with the proxy (keep-static.mjs). compose.yaml puts a
+# volume here, which takes its owner from this folder.
+RUN install -d -o node -g node /app/next-static
 USER node
 
 EXPOSE 3000

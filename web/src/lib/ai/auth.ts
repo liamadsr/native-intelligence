@@ -6,7 +6,10 @@ import { isDeviceToken, resolveDeviceToken } from '@/lib/device-tokens'
 import { inngest } from '@/lib/inngest/client'
 import { CHATGPT_PLAN_PROVIDER } from '@/lib/chatgpt/plan-models'
 import { LOCAL_MODEL_PROVIDER } from '@/lib/local-agent/local-model-wire'
+import { ownAgentWorkerOfSlug } from '@/lib/local-agent/own-agent-slug'
 import { DEMO_CAP_REACHED_MESSAGE, DEMO_CAP_REACHED_REASON, DEMO_ONLY_MESSAGE, DEMO_ONLY_REASON, DEMO_UNREADABLE_MESSAGE, DEMO_USAGE_REASON, isDemoWorkspace, readDemoWorkspace } from '@/lib/demo/demo-mode'
+import { AGENT_NOT_SET_UP_MESSAGE, NEEDS_SEAT_MESSAGE } from '@/lib/billing/free-account'
+import { freeAccountMayRun, isFreeAccountUsage, onFreeAccount, runsOnOwnAgent, type OwnAgentWork } from '@/lib/billing/free-account.server'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
 import type { JobPayer } from '@/lib/ai/jobs/catalog'
 import type { UsageLedger } from '@/lib/ai/jobs/usage'
@@ -124,6 +127,14 @@ export async function checkUsageLimits(
      * instead of the request's cookie or header.
      */
     workspaceId?: string | null
+    /**
+     * The job this work runs as, for a caller that hands it to the person's
+     * own coding agent. A free account (migration 746) is let past only while
+     * that job is set to their own agent; the row still says `free_account`
+     * and `allowed: false`, so the caller knows our models are not theirs.
+     * Leave it out and a free account is refused.
+     */
+    ownAgent?: OwnAgentWork
   } = {},
 ): Promise<UsageLimitRow | undefined> {
   const serviceClient = getServiceClient()
@@ -147,7 +158,12 @@ export async function checkUsageLimits(
     })
     // Fail CLOSED: a failed limit check must not hand out free unlimited AI.
     // BILLING_FAIL_OPEN can be flipped during an incident to allow through.
-    if (billingFailOpen()) return undefined
+    // Never for a free account, except work on the person's own agent; a check
+    // that can't tell refuses.
+    if (billingFailOpen()) {
+      const free = await onFreeAccount(userId).catch(() => true)
+      if (!free || (opts.ownAgent && (await runsOnOwnAgent(userId, opts.ownAgent)))) return undefined
+    }
     throw new Response(
       JSON.stringify({ error: 'Usage check unavailable', code: 'BILLING_UNAVAILABLE' }),
       { status: 503, headers: { 'Content-Type': 'application/json' } },
@@ -192,12 +208,16 @@ export async function checkUsageLimits(
     }
   }
 
+  if (await freeAccountMayRun(userId, limit, opts.ownAgent)) return limit
+
   if (limit && !limit.allowed) {
     throw new Response(
       JSON.stringify({
         error: 'Usage limit exceeded',
         reason: limit.reason,
         ...(limit.reason === DEMO_CAP_REACHED_REASON ? { message: DEMO_CAP_REACHED_MESSAGE } : {}),
+        // Work their own agent could do: it isn't set up. Anything else needs ours.
+        ...(isFreeAccountUsage(limit) ? { message: opts.ownAgent ? AGENT_NOT_SET_UP_MESSAGE : NEEDS_SEAT_MESSAGE } : {}),
         plan: limit.plan_name,
         isPaidPlan: limit.is_paid_plan,
         usageResetDate: limit.usage_reset_date,
@@ -315,6 +335,8 @@ export async function runLogUsageRpc(
   // caller's onUsage) would count it twice: it is dropped here, as logged.
   const onComputer = params.provider === LOCAL_MODEL_PROVIDER || params.model.startsWith(`${LOCAL_MODEL_PROVIDER}/`)
   if (onComputer && typeof params.metadata?.local_model_call !== 'string') return { error: null, duplicate: true }
+  // The person's own coding agent, on their own plan: nothing of ours was spent.
+  const onOwnAgent = ownAgentWorkerOfSlug(params.model) !== null
   const ledger = await ledgerMetadataOf(params)
   const args = {
     p_user_id: userId,
@@ -335,7 +357,7 @@ export async function runLogUsageRpc(
         : { ...(params.metadata ?? {}), ...ledger },
     // skipBilling (eval runs) and plan steps: force a zero cost into the RPC so
     // nothing accrues to the user's Native Intelligence plan; any real cost rides in metadata only.
-    p_cost_usd: params.skipBilling || onPlan || onComputer ? 0 : (params.costUsd ?? null),
+    p_cost_usd: params.skipBilling || onPlan || onComputer || onOwnAgent ? 0 : (params.costUsd ?? null),
     p_audio_seconds: params.audioSeconds ?? 0,
   }
   if (params.idempotencyKey) {

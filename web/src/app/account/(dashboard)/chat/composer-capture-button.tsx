@@ -22,7 +22,7 @@
  * size), so the row never moves when a capture starts or stops.
  */
 import { Suspense, lazy, useSyncExternalStore } from 'react'
-import { Disc, Pause, Play, Square } from 'lucide-react'
+import { CircleDot, Disc, Pause, Play, Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PromptInputAction } from '@/components/ui/prompt-input'
 import { cn } from '@/lib/utils'
@@ -30,7 +30,9 @@ import { useIsDesktop } from '@/components/desktop-titlebar'
 import { useModKeyLabel } from '@/lib/hotkeys'
 import type { useRecordingStable } from '@/hooks/recording-context'
 import { hudShowsRecordingControls, subscribeHudRecordingControls } from '@/lib/live-agent/hud-recording'
+import { ShowLiveAgentButton } from '@/components/live-hud/show-live-agent-button'
 import { openActiveCapture, recordingDotClass } from '@/components/capture/recording-status'
+import { ComposerRecordingPill } from './composer-recording-pill'
 
 /**
  * The composer's own round buttons' look (the attach "+" and the mic): no fill
@@ -65,8 +67,12 @@ export type ComposerRecording = ReturnType<typeof useRecordingStable>
  * `composer` (a phone's chat composer): the composer's icon size. `header`
  * (the top bar's right header from `md` up): the header's 18px, 1.75 stroke,
  * as its other icons (Liam, 11-09: it looked smaller than the panel icon).
+ * `corner` (the wide layout, at the top right while the chat is hidden): a
+ * thin line icon, with no metal ring and no red until something records; then
+ * the timer pill (composer-recording-pill.tsx), whatever the HUD shows. With
+ * the chat there, Start capture is in the composer's "+" (composer-plus-menu.tsx).
  */
-export function ComposerCaptureButton({ recording: rec, variant = 'composer' }: { recording: ComposerRecording; variant?: 'composer' | 'header' }) {
+export function ComposerCaptureButton({ recording: rec, variant = 'composer' }: { recording: ComposerRecording; variant?: 'composer' | 'header' | 'corner' }) {
   const isDesktop = useIsDesktop()
   const captureKey = useModKeyLabel('N')
   const isRecording = !!rec.isRecording
@@ -77,6 +83,8 @@ export function ComposerCaptureButton({ recording: rec, variant = 'composer' }: 
     () => isRecording && hudShowsRecordingControls(captureId),
     () => false,
   )
+  const wide = variant === 'corner'
+  if (isRecording && wide) return <ComposerRecordingPill recording={rec} corner />
   if (inHud) return null
   const { isStarting, transcriptionStatus, isPaused, isAgentFinalizing, startRecording, pauseRecording, resumeRecording, stopRecording } = rec
 
@@ -124,6 +132,7 @@ export function ComposerCaptureButton({ recording: rec, variant = 'composer' }: 
             <Square className="h-3 w-3 fill-current" />
           </Button>
         </PromptInputAction>
+        <ShowLiveAgentButton captureId={captureId} />
       </div>
     )
   }
@@ -145,7 +154,7 @@ export function ComposerCaptureButton({ recording: rec, variant = 'composer' }: 
           variant="ghost"
           size="icon"
           // The header's icons are 18px; the Button sets its icons' size itself ([&_svg]:size-4).
-          className={cn(ICON_BUTTON, variant === 'header' && '[&_svg]:size-[18px]')}
+          className={cn(ICON_BUTTON, variant !== 'composer' && '[&_svg]:size-[18px]')}
           aria-label="Start capture"
           data-composer-capture={isStarting ? 'starting' : 'idle'}
           data-onboarding-target="capture"
@@ -153,7 +162,9 @@ export function ComposerCaptureButton({ recording: rec, variant = 'composer' }: 
           disabled={isStarting}
           onClick={() => startRecording()}
         >
-          {isStarting ? (
+          {wide ? (
+            <CircleDot strokeWidth={1.75} />
+          ) : isStarting ? (
             <span className="relative flex h-2.5 w-2.5">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
               <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
@@ -165,9 +176,11 @@ export function ComposerCaptureButton({ recording: rec, variant = 'composer' }: 
       </PromptInputAction>
       {/* Over the button (after it, so its hover fill doesn't hide the ring);
           its centre is clear and it takes no clicks. */}
-      <Suspense fallback={null}>
-        <MetalRing radius={RING_RADIUS} />
-      </Suspense>
+      {!wide && (
+        <Suspense fallback={null}>
+          <MetalRing radius={RING_RADIUS} />
+        </Suspense>
+      )}
     </span>
   )
 }

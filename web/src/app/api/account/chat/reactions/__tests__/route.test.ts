@@ -8,6 +8,8 @@
  *     ({ "0": { emoji, at } }), and nothing else of the message changes; a new
  *     one replaces it, null takes it off (the key goes with the last); each
  *     bubble keeps its own;
+ *   - it is saved with the fold rule its place was counted by, and a write moves
+ *     the message's older reactions to today's places, so each stays on its words;
  *   - 404 for a message not persisted yet, 400 for the person's own message;
  *   - 400 on bad input: an id that isn't one, a word or two emoji;
  *   - a provisional reply (the server's backup) is written fenced on its
@@ -24,6 +26,8 @@ import { makeFakeSupabase, type FakeSupabase } from '@/lib/work/__tests__/fake-s
 const hoisted = vi.hoisted(() => ({ requireWorkspace: vi.fn() }))
 vi.mock('@/lib/api-auth', () => ({ requireWorkspace: hoisted.requireWorkspace }))
 
+import { FIVE_BULLETS } from '@/lib/chat/__tests__/long-reply-samples'
+import { REPLY_FOLD_RULE } from '@/lib/chat/message-bubbles'
 import { GET, POST } from '@/app/api/account/chat/reactions/route'
 
 const WS = 'a1000000-0000-4000-8000-000000000001'
@@ -88,7 +92,7 @@ describe('POST', () => {
     const { reaction } = (await readJson(res)) as { reaction: { emoji: string; at: string } }
     expect(reaction.emoji).toBe('👍🏽')
     expect(Number.isFinite(Date.parse(reaction.at))).toBe(true)
-    expect(stored('r2')).toEqual({ ...before, metadata: { ...before.metadata, reactions: { '0': reaction } } })
+    expect(stored('r2')).toEqual({ ...before, metadata: { ...before.metadata, reactions: { '0': { ...reaction, rule: REPLY_FOLD_RULE } } } })
   })
 
   it('a new one replaces it; null takes it off and leaves the rest', async () => {
@@ -113,6 +117,25 @@ describe('POST', () => {
     expect(Object.keys((stored('r2').metadata as Reactions).reactions!)).toEqual(['2'])
     await post({ conversationId: CONV, messageId: 'msg-a1', bubble: 2, emoji: null })
     expect(stored('r2').metadata).not.toHaveProperty('reactions')
+  })
+
+  it('a write moves older reactions to today’s places, and never lands on another’s words', async () => {
+    const AT = '2026-10-20T10:00:00.000Z'
+    // Text, a step, text: the first text folded (its question was bubble 1, the second text bubble 2) and is one bubble now.
+    const parts = [{ type: 'text', text: FIVE_BULLETS }, { type: 'tool-find' }, { type: 'text', text: 'Lena wrote back.' }] as Array<{ type: 'text'; text: string }>
+    const old = { '1': { emoji: '👍', at: AT }, '2': { emoji: '🎉', at: AT } }
+    fake.seed('chat_messages', [
+      { id: 'r5', conversation_id: CONV, user_id: USER, workspace_id: WS, role: 'assistant', ui_message: { ...reply('msg-a5', { reactions: old }), parts }, ui_message_id: 'msg-a5' },
+    ])
+    const saved = () => (stored('r5').metadata as Reactions).reactions
+    await post({ conversationId: CONV, messageId: 'msg-a5', bubble: 1, rule: REPLY_FOLD_RULE, emoji: '👀' })
+    expect(saved()).toEqual({ '0': { emoji: '👍', at: AT, rule: REPLY_FOLD_RULE }, '1': { emoji: '👀', at: expect.any(String), rule: REPLY_FOLD_RULE } })
+    // A page opened before the change still counts by the first rule.
+    await post({ conversationId: CONV, messageId: 'msg-a5', bubble: 2, emoji: '🚀' })
+    expect(saved()?.['1']?.emoji).toBe('🚀')
+    await post({ conversationId: CONV, messageId: 'msg-a5', bubble: 0, rule: REPLY_FOLD_RULE, emoji: null })
+    expect(Object.keys(saved()!)).toEqual(['1'])
+    expect(stored('r5').parts).toEqual(parts)
   })
 
   it('400 for a bubble that isn’t one', async () => {

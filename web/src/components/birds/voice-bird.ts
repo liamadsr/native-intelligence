@@ -1,7 +1,7 @@
 /**
  * The voice bird, the one easter egg left of the persona (Liam, 2026-10-17):
  * five quick clicks on the main chat's composer and the agent's bot (drawn as
- * a bird until 10-23: bots/agent-bot.tsx) hatches in the app.
+ * a bird until 10-23: now agent-orb/agent-orb.tsx) hatches in the app.
  * It is the main chat's voice mode (same conversation, same agent): it is
  * here while that voice mode runs, and gone once it ends, from any side.
  *

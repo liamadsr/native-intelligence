@@ -46,6 +46,7 @@ import {
   Paperclip,
   ScanSearch,
   Shapes,
+  Globe,
   SearchCheck,
   Send,
   Sparkles,
@@ -57,6 +58,7 @@ import {
   Users,
   Workflow,
   GitPullRequest,
+  UserRoundPlus,
   type LucideIcon,
 } from 'lucide-react'
 import type { OfferedRailPage, RailPageId } from './rail-pages'
@@ -72,6 +74,7 @@ export const RAIL_ICONS: Readonly<Record<RailPageId, LucideIcon>> = {
   calendar: Calendar,
   contacts: Contact,
   outreach: Send,
+  website: Globe,
   seo: SearchCheck,
   agents: Sparkles,
   teams: Users,
@@ -83,6 +86,7 @@ export const GROUP_PAGE_ICONS: Readonly<Record<string, LucideIcon>> = {
   // Liam, 11-11: Availability, its own page under Calendar.
   availability: CalendarClock,
   captures: AudioLines,
+  leads: UserRoundPlus,
   companies: Building2,
   contacts: Contact,
   deals: HandCoins,

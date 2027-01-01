@@ -39,9 +39,6 @@ import { createRoot, type Root } from 'react-dom/client'
 
 // The orb is a canvas animation; jsdom has no 2d context. A stub that keeps
 // the state name is enough to assert WHICH orb a row draws.
-vi.mock('thinking-orbs', () => ({
-  ThinkingOrb: (props: { state: string }) => <span data-orb={props.state} />,
-}))
 
 import {
   EntityRow,
@@ -344,7 +341,7 @@ describe('prospect_list_entry row — the score slot', () => {
     expect(orb()!.getAttribute('aria-label')).toBe('Finding people at Querylane')
     // The rail's own orb, not a spinner — "that search globe icon thing"
     // (Liam, 2026-09-06), on the row the user pressed.
-    expect(orb()!.querySelector('[data-orb="searching"]')).toBeTruthy()
+    expect(orb()!.querySelector('[data-agent-orb="working"]')).toBeTruthy()
     // The score stays beside it.
     expect(scoreChip()!.textContent).toBe('88match score')
   })

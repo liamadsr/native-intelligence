@@ -71,6 +71,7 @@
  * Between "no move" and "a shift" there is no line to flip across: the shift
  * grows from zero with the shortfall.
  */
+import { MIN_WIDE_MAIN_PX, WIDE_COLUMNS, rightWithin } from '@/lib/wide-columns'
 import { dockMode, dockPush } from '../chat/live-capture-dock-store'
 
 /** The right panel's width (Liam, 10-15: the agents rail was "a bit too narrow"); the For you cards fill it too. */
@@ -158,6 +159,8 @@ export interface SpaceInput {
   right: boolean
   /** How wide the right panel is, px: RIGHT_PANEL_WIDTH_PX (the default) or CHANGES_PANEL_WIDTH_PX. */
   rightWidth?: number
+  /** How wide the page panel is in the wide layout, px (lib/wide-columns.ts); the floating plan has its own. */
+  leftWidth?: number
   /** The page panel has something to show (the page on screen has one, and the notepad doesn't hold the left). */
   left?: boolean
   /** The page panel was opened by hand this session: where it can't make room it floats instead of staying out. */
@@ -263,6 +266,25 @@ function planRoom({ width, right, rightWidth = RIGHT_PANEL_WIDTH_PX, left = fals
   // Else the right panel first; the page panel only beside it making room, or alone.
   if (right) return (left ? attempt(true, true) : null) ?? attempt(true, false) ?? float
   return attempt(false, true) ?? NO_PANELS
+}
+
+/**
+ * The plan in the wide layout (lib/app-layout.ts): the panels are columns of
+ * the window, so the chat gives up each one's whole width and is centred in
+ * what is left. The left one is the app's navigation: open, it always has its
+ * room. The right one is as wide as beside a page (rightWithin), and floats
+ * where even its least would leave the chat too narrow.
+ */
+export function planColumns({ width, right, rightWidth = RIGHT_PANEL_WIDTH_PX, leftWidth = WIDE_COLUMNS.list.initial, left = false }: SpaceInput): SpacePlan {
+  const insetLeft = left ? leftWidth : 0
+  const rightDrawn = rightWithin(rightWidth, width - insetLeft)
+  const rightRoom = right && width - insetLeft - rightDrawn >= MIN_WIDE_MAIN_PX
+  return {
+    right: rightRoom ? 'room' : right ? 'float' : 'off',
+    left: left ? 'room' : 'off',
+    insetLeft,
+    insetRight: rightRoom ? rightDrawn : 0,
+  }
 }
 
 /** How far the plan moves the chat's content, px: + right, − left (half the margins' difference). */

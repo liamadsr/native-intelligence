@@ -19,7 +19,7 @@ import { TEMPLATE_TOKENS } from '@/lib/flows/template'
 import { OWNER_EVENT_TRIGGER_TYPES } from '@/lib/flows/types'
 import { FLOW_TOOL_TRIGGER_TYPES } from '@/lib/ai/tools/flows'
 import { estimateTokens } from '../memory'
-import { allShippedSkills, PREFERRED_TOOLS_REWRITE_MIGRATIONS, PROMPT_REWRITE_MIGRATIONS, promptRewrites, readMigration, seededSkills } from './playbook-seeds'
+import { allShippedSkills, PREFERRED_TOOLS_REWRITE_MIGRATIONS, PROMPT_REWRITE_MIGRATIONS, promptRewrites, readMigration, seededSkills, withSentenceEdits } from './playbook-seeds'
 
 const FILE = '641_flow_triggers_playbooks.sql'
 const sql = readMigration(FILE)
@@ -99,7 +99,8 @@ describe('migration 641', () => {
     for (const { id } of [FLOWS, RECIPE, SEO]) {
       const shipped = allShippedSkills().find((s) => s.id === id)!
       expect(shipped.file, id).toBe(FILE)
-      expect(shipped.prompt, id).toBe(text(id))
+      // 747 changes one sentence of the flows playbook after it.
+      expect(shipped.prompt, id).toBe(withSentenceEdits(id, shipped.slug, text(id)))
     }
     const earlier = PROMPT_REWRITE_MIGRATIONS.slice(0, PROMPT_REWRITE_MIGRATIONS.indexOf(FILE))
     const writers = (id: string) => earlier.filter((f) => promptRewrites(f).some((r) => r.id === id))

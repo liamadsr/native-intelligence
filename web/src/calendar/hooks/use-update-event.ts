@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useCalendarMutators } from "@/calendar/contexts/calendar-context";
 import { patchCalendarEventsCache } from "@/calendar/hooks/use-calendar-events";
 

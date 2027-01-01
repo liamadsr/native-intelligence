@@ -5,7 +5,9 @@ import { ThinkingOrb } from 'thinking-orbs'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { RefreshCw } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
+import { MailSettings } from '@/components/email/lanes/mail-settings'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
 import { CompanyStagesSettings } from '@/components/crm/company-stages-settings'
 
 /**
@@ -99,6 +101,8 @@ export default function EmailCrmSettingsPage() {
         <h1 className="text-xl font-semibold">Email & CRM</h1>
         <p className="text-sm text-muted-foreground">Sync your email threads, contacts and companies.</p>
       </div>
+
+      {mailLanesOn() && <MailSettings />}
 
       <Card>
         <CardHeader>

@@ -56,6 +56,30 @@
  *   pagePanelShown the page panel is on screen now (told by its host, from
  *                  the row's plan): what lights its button.
  *
+ * The wide layout (lib/app-layout.ts) has one column at the right instead,
+ * whatever is in it (Liam, 12-28: "maybe we don't need a button for it at all
+ * and we could just have two tabs"). There, `rightOpen` and `view` wait for the
+ * floating layout, and these say what shows (columnView):
+ *
+ *   column         that column is here (told by the panel): `md` up.
+ *   mainFilled     a page or a live capture's notes are the main column, the
+ *                  chat one of the right one's tabs. Not so on Home and with
+ *                  the chat at full size: the chat is the main column.
+ *   the tab        Recent or Incoming where the chat is the main column
+ *                  (page-panel/home-side.ts, remembered per device); Chat,
+ *                  Recent or Incoming beside a page (`pageTab`): it starts on
+ *                  Chat, stays from page to page, and a row opened from Home's
+ *                  tab keeps that one (keepTabForPage). A new capture: Chat.
+ *   cover          the properties, over the tab until turned off. (For you is
+ *                  Incoming with only that: openSidePanelView('forYou').)
+ *                  Never saved.
+ *   columnTight    the window has no room for the column beside the chat on
+ *                  Home: it starts put away there, and opened by hand
+ *                  (columnFloatOk) it is over the chat's edge until closed.
+ *   columnHidden   the whole column put away, on every page, remembered per
+ *                  device (app-layout.ts CHAT_HIDDEN_STORAGE_KEY). A cover
+ *                  brings it back until it is turned off.
+ *
  * Every read and write of storage is in try/catch: blocked storage keeps the
  * state in memory for the session. The server snapshot is closed, on the
  * sections, every card closed and in the default order, so hydration never
@@ -68,13 +92,21 @@
  * puts them back there in the same frame (restoreChatAnchor), before paint.
  */
 
+import { mediaMatches } from '@/lib/media-query'
+import { columnKeptHidden, getAppLayout, getChatSize, keepColumnHidden, setChatSize } from '@/lib/app-layout'
+import { inboxForYou, setInboxForYou } from '@/lib/inbox/for-you-filter'
+import { homeSide, setHomeSide, type HomeSide } from '../page-panel/home-side'
+
 export type SectionId = 'computer' | 'agents' | 'plan' | 'context' | 'environment' | 'connections'
 
 /** The current chat's kind, as the panel reads it (chat/current-chat-store.ts CurrentChatKind). */
 export type PanelChatKind = 'agent' | 'code' | 'code-new'
 
-/** The right panel's two views: its sections, or the For you cards. */
-export type SidePanelView = 'panel' | 'forYou'
+/** The wide layout's tabs in the right column: the chat (beside a page), and Home's two sides. */
+export type SideTab = 'chat' | HomeSide
+
+/** The right panel's views: its sections, the For you cards, or (the wide layout) the Recent and Incoming tabs. */
+export type SidePanelView = 'panel' | 'forYou' | 'recent'
 
 export interface SidePanelState {
   /** The right panel is open (on screen unless its view is For you with no cards: rightShown). */
@@ -83,6 +115,14 @@ export interface SidePanelState {
   view: SidePanelView
   /** For you has cards to show (told by the panel). */
   forYouContent: boolean
+  /** The wide layout's one right column is here, from `md` up (told by the panel). */
+  column: boolean
+  /** That column is put away, on every page. */
+  columnHidden: boolean
+  columnTight: boolean
+  columnFloatOk: boolean
+  /** Its tab beside a page or a capture. */
+  pageTab: SideTab
   /** The right panel's cards the person opened (closed by default: one row each). */
   sectionOpen: Readonly<Record<SectionId, boolean>>
   /** The right panel's cards in the person's order, every id once (a hidden one keeps its slot). */
@@ -91,6 +131,12 @@ export interface SidePanelState {
   connectionsAttention: boolean
   /** The live capture's notepad is docked on the chat's left (live-capture-dock.tsx): the chat's content moves over for it. */
   captureDock: boolean
+  /** In the wide layout the live capture's notes are the main column, the chat a column at their right. */
+  captureColumn: boolean
+  /** In the wide layout a page or a live capture's notes are the main column, the chat the one column at their right. */
+  mainFilled: boolean
+  /** The properties, over that column's tab (coverShown says whether they show). */
+  cover: 'panel' | null
   /**
    * Home's current chat, by its kind (chat/current-chat-store.ts, the one
    * writer: setPanelChatKind; docs/plans/one-home.md): the panel shows what
@@ -169,10 +215,18 @@ const SERVER: SidePanelState = {
   rightOpen: false,
   view: 'panel',
   forYouContent: false,
+  column: false,
+  columnHidden: false,
+  columnTight: false,
+  columnFloatOk: false,
+  pageTab: 'chat',
   sectionOpen: NONE_OPEN,
   order: SECTION_IDS,
   connectionsAttention: false,
   captureDock: false,
+  captureColumn: false,
+  mainFilled: false,
+  cover: null,
   chatKind: 'agent',
   codeDetailsOpen: true,
   codeChanges: false,
@@ -267,10 +321,18 @@ function readSaved(): SidePanelState {
     rightOpen: readKey(RIGHT_OPEN_KEY) === '1',
     view: parseView(readKey(VIEW_KEY)),
     forYouContent: false,
+    column: false,
+    columnHidden: typeof window !== 'undefined' && columnKeptHidden(),
+    columnTight: false,
+    columnFloatOk: false,
+    pageTab: 'chat',
     sectionOpen: parseSectionOpen(readKey(SECTIONS_KEY)),
     order: parseOrder(readKey(ORDER_KEY)),
     connectionsAttention: false,
     captureDock: false,
+    captureColumn: false,
+    mainFilled: false,
+    cover: null,
     chatKind: 'agent',
     codeDetailsOpen: readKey(CODE_DETAILS_OPEN_KEY) !== '0',
     codeChanges: false,
@@ -282,23 +344,62 @@ function readSaved(): SidePanelState {
   }
 }
 
+type ChatPanelFields = 'column' | 'columnHidden' | 'columnTight' | 'columnFloatOk' | 'pageTab' | 'chatKind' | 'codeDetailsOpen' | 'codeChanges' | 'mainFilled' | 'cover'
+
+/** The properties over the column's tab, or null while the tab shows. */
+export function coverShown(s: Partial<Pick<SidePanelState, 'chatKind' | 'cover'>>): 'panel' | null {
+  return s.cover && s.chatKind !== 'code-new' ? s.cover : null
+}
+
+/** Home in a window too narrow for the chat and the column side by side. Beside a page the page gives way instead. */
+const noRoomFor = (s: Partial<Pick<SidePanelState, 'columnTight' | 'mainFilled'>>): boolean => !!s.columnTight && !s.mainFilled
+
+/** The column is put away: by hand, or for want of room. */
+export function columnAway(s: Partial<Pick<SidePanelState, 'columnHidden' | 'columnTight' | 'columnFloatOk' | 'mainFilled'>>): boolean {
+  return !!s.columnHidden || (noRoomFor(s) && !s.columnFloatOk)
+}
+
+/** The tab under whatever the column shows. */
+const tabOf = (s: Pick<SidePanelState, 'mainFilled' | 'pageTab'>): SideTab => (s.mainFilled ? s.pageTab : homeSide())
+
+/** The wide layout's one right column stands in for the floating panel. */
+const inColumn = (s: Partial<Pick<SidePanelState, 'column' | 'mainFilled'>>): boolean => !!s.column || !!s.mainFilled
+
+/** The wide layout's column is on screen, whatever is in it. */
+export function columnShown(s: Pick<SidePanelState, 'forYouContent'> & Partial<Pick<SidePanelState, ChatPanelFields>>): boolean {
+  return inColumn(s) && (!columnAway(s) || coverShown(s) !== null)
+}
+
+/** What of this panel is in the column: a cover, or the Recent and Incoming tabs; null with the chat's tab, or put away. */
+function columnView(s: Pick<SidePanelState, 'forYouContent'> & Partial<Pick<SidePanelState, ChatPanelFields>>): SidePanelView | null {
+  const cover = coverShown(s)
+  if (cover) return cover
+  if (columnAway(s) || (s.mainFilled && (s.pageTab ?? 'chat') === 'chat')) return null
+  return 'recent'
+}
+
+/** The view covering the chat beside a page or a capture, or null while the chat shows. */
+export function sideCover(s: Pick<SidePanelState, 'forYouContent'> & Partial<Pick<SidePanelState, ChatPanelFields>>): SidePanelView | null {
+  return s.mainFilled ? columnView(s) : null
+}
+
 /**
  * The panel is on screen: open, on the sections or on For you with cards.
  * Open on For you with none, it waits off screen (rightOpen and the view
  * kept), and the space plan gives the chat its room back.
  */
-type ChatPanelFields = 'chatKind' | 'codeDetailsOpen' | 'codeChanges'
-
 export function rightShown(s: Pick<SidePanelState, 'rightOpen' | 'view' | 'forYouContent'> & Partial<Pick<SidePanelState, ChatPanelFields>>): boolean {
+  if (inColumn(s)) return columnView(s) !== null
   // A coding chat: its details, open or closed by their own switch. A new one: nothing to show yet.
   // The agent's own panel waits, as it was, for the way back.
   if (s.chatKind === 'code') return s.codeDetailsOpen !== false
   if (s.chatKind === 'code-new') return false
-  return s.rightOpen && (s.view === 'panel' || s.forYouContent)
+  return s.rightOpen && (s.view === 'panel' || (s.view === 'forYou' && s.forYouContent))
 }
 
-/** The view on screen now, or null with the panel off screen: what lights its button. */
+/** The view on screen now, or null while the panel is off it: which of the two buttons is lit. */
 export function shownView(s: Pick<SidePanelState, 'rightOpen' | 'view' | 'forYouContent'> & Partial<Pick<SidePanelState, ChatPanelFields>>): SidePanelView | null {
+  if (inColumn(s)) return columnView(s)
   // A coding chat's panel has one view: its details (the side panel's button is theirs).
   if (s.chatKind && s.chatKind !== 'agent') return rightShown(s) ? 'panel' : null
   return rightShown(s) ? s.view : null
@@ -306,7 +407,7 @@ export function shownView(s: Pick<SidePanelState, 'rightOpen' | 'view' | 'forYou
 
 /** The coding chat's Changes are on screen: the right panel is its Changes panel, at its wider width. */
 export function codeChangesShown(s: Pick<SidePanelState, 'rightOpen' | 'view' | 'forYouContent'> & Partial<Pick<SidePanelState, ChatPanelFields>>): boolean {
-  return s.chatKind === 'code' && s.codeChanges === true && rightShown(s)
+  return s.chatKind === 'code' && s.codeChanges === true && shownView(s) === 'panel'
 }
 
 /** The page panel asks the row for the left: it has something to show and is open. */
@@ -377,6 +478,124 @@ export function setSidePanelView(view: SidePanelView): void {
   set({ view })
 }
 
+// ── The wide layout's one right column ─────────────────────────────────────
+
+/** Put the column away, or bring it back: on every page, remembered per device. */
+function setColumnHidden(hidden: boolean): void {
+  if (getSidePanelState().columnHidden === hidden && (getChatSize() === 'hidden') === (hidden && getChatSize() !== 'full')) return
+  if (getChatSize() === 'full') keepColumnHidden(hidden)
+  else setChatSize(hidden ? 'hidden' : 'side')
+  set({ columnHidden: hidden })
+}
+
+/** The person's own show or hide: shown, it is there even without room beside the chat. */
+function setColumnShown(shown: boolean): void {
+  if (shown && noRoomFor(getSidePanelState())) set({ columnFloatOk: true })
+  setColumnHidden(!shown)
+}
+
+/** The chat's size changed elsewhere (chat-size-controls.tsx, app-layout.ts): the column is there or not with it. */
+export function noteColumnHidden(hidden: boolean): void {
+  set({ columnHidden: hidden })
+}
+
+/** The window has room for the column beside the chat on Home, or not (side-panels.tsx). */
+export function setColumnTight(tight: boolean): void {
+  if (getSidePanelState().columnTight !== tight) set({ columnTight: tight, columnFloatOk: false })
+}
+
+/** The column's show / hide button, and ⌘\: whatever it shows goes, or the tab it had is back. */
+export function toggleColumn(): void {
+  const current = getSidePanelState()
+  const shown = columnShown(current)
+  closeCover()
+  // Over the chat for want of room: closed for now, not put away for good.
+  if (shown && noRoomFor(current)) set({ columnFloatOk: false })
+  else setColumnShown(!shown)
+}
+
+/** The properties off: the tab under them again (or no column, as it was). */
+export function closeCover(): void {
+  set({ cover: null, codeChanges: false })
+}
+
+/** A tab pressed, or asked for (a link, a shortcut, a chat picked): on screen, with nothing over it. */
+export function selectSideTab(tab: SideTab): void {
+  if (tab !== 'inbox') leaveForYou()
+  showTab(tab)
+}
+
+function showTab(tab: SideTab): void {
+  const { mainFilled } = getSidePanelState()
+  closeCover()
+  setColumnShown(true)
+  if (mainFilled) set({ pageTab: tab })
+  else if (tab !== 'chat') setHomeSide(tab)
+}
+
+/** For you was asked for by a link or a shortcut: the filter it found, given back once the person goes elsewhere. Null when it wasn't. */
+let beforeForYou: { page: boolean; only: boolean } | null = null
+
+/** For you, in the wide layout: Incoming with only that. */
+function openForYouInColumn(): void {
+  if (!beforeForYou) beforeForYou = { page: getSidePanelState().mainFilled, only: inboxForYou() }
+  showTab('inbox')
+  setInboxForYou(true)
+}
+
+/** Gone elsewhere: Incoming is as it was before For you was asked for. */
+function leaveForYou(): void {
+  if (!beforeForYou) return
+  if (inboxForYou()) setInboxForYou(beforeForYou.only)
+  beforeForYou = null
+}
+
+/** The tab a page opened now starts on: the one its row was in. */
+let tabForPage: { tab: SideTab; at: number } | null = null
+/** How long a page may take to open after its row was pressed, ms. */
+const TAB_FOR_PAGE_MS = 5000
+
+/** Home's other list (the S key, in either): the column's tab, or the floating panel's side. */
+export function showHomeSide(side: HomeSide): void {
+  if (inColumn(getSidePanelState())) selectSideTab(side)
+  else setHomeSide(side)
+}
+
+/** A row of Home's Recent or Incoming opens a page: the page keeps that tab. */
+export function keepTabForPage(tab: HomeSide): void {
+  if (getSidePanelState().column && !getSidePanelState().mainFilled) tabForPage = { tab, at: Date.now() }
+}
+
+/** Recent or Incoming on screen, for whatever leads there. False where they aren't in this panel (the floating layout): the caller's own way then. */
+export function showRecentPanel(tab: HomeSide): boolean {
+  if (getAppLayout() !== 'wide' || !mediaMatches('(min-width: 48rem)')) return false
+  keepTabForPage(tab)
+  selectSideTab(tab)
+  return true
+}
+
+/** The panel says whether the wide layout's right column is here. */
+export function setSideColumn(here: boolean): void {
+  set({ column: here })
+}
+
+/** The chat on screen, for whatever puts it to use (a message sent, a chat picked, words put in its composer). Where it is the main column it is. */
+export function showChatColumn(): void {
+  if (getSidePanelState().mainFilled) selectSideTab('chat')
+}
+
+/** A page or a capture's notes fill the main column, or no longer (side-panels.tsx). */
+export function setMainFilled(filled: boolean): void {
+  if (getSidePanelState().mainFilled === filled) return
+  const kept = filled && !getSidePanelState().captureColumn && tabForPage && Date.now() - tabForPage.at < TAB_FOR_PAGE_MS ? tabForPage.tab : 'chat'
+  set({ mainFilled: filled, cover: null, codeChanges: false, pageTab: kept })
+  tabForPage = null
+  // Home's Incoming is as it was left: a page's For you is not its own.
+  if (tabOf(getSidePanelState()) !== 'inbox' || (!filled && beforeForYou?.page)) leaveForYou()
+}
+
+// ── The panel's buttons ────────────────────────────────────────────────────
+
 /**
  * ⌘\: the panel off screen if it is on, else on, on the view it had. Open
  * on For you with no cards (nothing on screen), the key opens the sections:
@@ -384,6 +603,10 @@ export function setSidePanelView(view: SidePanelView): void {
  */
 export function toggleRightPanel(): void {
   const current = getSidePanelState()
+  if (inColumn(current)) {
+    toggleColumn()
+    return
+  }
   // A coding chat (or a new one): its details open or close, by their own switch; the agent's panel is left as it was.
   if (current.chatKind !== 'agent') {
     toggleCodeDetails()
@@ -398,20 +621,37 @@ export function toggleRightPanel(): void {
 }
 
 /**
- * A view's top-bar button (side-panel-toggles.tsx): the panel closes when
- * that view is the one on screen, else it opens on it (switched in place,
- * no slide, when the other view was showing). For you's button shows only
- * with cards.
+ * A view's button (side-panel-toggles.tsx): the panel closes when that view
+ * is the one on screen, else it opens on it (switched in place, no slide,
+ * when the other view was showing). For you's button shows only with cards.
+ * In the wide layout's column the properties go over the tab, or give it
+ * back; For you is Incoming with only that, and has no button.
  */
-export function toggleSidePanelView(view: SidePanelView): void {
+export function toggleSidePanelView(view: 'panel' | 'forYou'): void {
   const current = getSidePanelState()
+  if (inColumn(current)) {
+    if (view === 'panel' && coverShown(current) === view) closeCover()
+    else openSidePanelView(view)
+    return
+  }
   // A coding chat's panel is its details only: its button opens or closes them (For you is the agent's, and has no button there).
   if (current.chatKind !== 'agent') {
     if (view === 'panel') toggleCodeDetails()
     return
   }
-  if (shownView(getSidePanelState()) === view) {
+  if (shownView(current) === view) {
     setRightPanelOpen(false)
+    return
+  }
+  setSidePanelView(view)
+  setRightPanelOpen(true)
+}
+
+/** Show a view, wherever the panel is (a link to it). */
+export function openSidePanelView(view: 'panel' | 'forYou'): void {
+  if (inColumn(getSidePanelState())) {
+    if (view === 'forYou') openForYouInColumn()
+    else set({ cover: view, codeChanges: false })
     return
   }
   setSidePanelView(view)
@@ -508,6 +748,10 @@ export function setCodeDetailsOpen(open: boolean): void {
 export function openCodeChanges(): void {
   const current = getSidePanelState()
   if (current.chatKind !== 'code') return
+  if (inColumn(current)) {
+    set({ codeChanges: true, cover: 'panel' })
+    return
+  }
   if (current.codeChanges && current.codeDetailsOpen) return
   if (!current.codeDetailsOpen) writeKey(CODE_DETAILS_OPEN_KEY, null)
   captureChatAnchor()
@@ -530,6 +774,14 @@ export function setCaptureDockOpen(open: boolean): void {
   if (getSidePanelState().captureDock === open) return
   captureChatAnchor()
   set({ captureDock: open })
+}
+
+/** The wide layout: the live capture's notes are the main column, or no longer (live-capture-dock.tsx). */
+export function setCaptureColumnOpen(open: boolean): void {
+  if (getSidePanelState().captureColumn === open) return
+  captureChatAnchor()
+  // A new capture starts with the chat beside it.
+  set({ captureColumn: open, ...(open ? { cover: null, pageTab: 'chat' as const } : {}) })
 }
 
 // ── The chat's bottom anchor ───────────────────────────────────────────────
@@ -594,6 +846,9 @@ export function restoreChatAnchor(): void {
 /** Test seam: forget the session's state and any pending anchor. */
 export function resetSidePanelStore(): void {
   state = null
+  tabForPage = null
+  beforeForYou = null
+  setInboxForYou(false)
   pendingAnchor = null
   holdChatScroll = null
 }

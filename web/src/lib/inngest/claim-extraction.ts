@@ -1,5 +1,6 @@
 import { getServiceClient } from '@/lib/admin'
 import { guardBackgroundUsageOnPlan } from './usage-guard'
+import { onFreeAccount } from '@/lib/billing/free-account.server'
 import {
   attachClaimProvenance,
   type ProvenanceLink,
@@ -213,6 +214,9 @@ export const claimExtraction = inngest.createFunction(
       return { status: 'skipped', reason: 'mail_is_not_a_source' as const }
     }
 
+    // Not one of the jobs a person's own agent does: quiet on a free account.
+    if (await onFreeAccount(data.userId)) return { status: 'skipped', reason: 'free_account' as const }
+
     // Opted in to the ChatGPT free tier: a free user's extraction runs on their own plan.
     const { chatgptPlan } = await guardBackgroundUsageOnPlan(data.userId, data.workspaceId as string | undefined)
 
@@ -272,11 +276,13 @@ export const claimExtraction = inngest.createFunction(
             // which the length guard below correctly treats as non-extractable.
             const { data: row } = await supabase
               .from('attachments')
-              .select('file_name, note_id')
+              .select('file_name, note_id, data_row_id')
               .eq('id', data.sourceId)
               .eq('workspace_id', data.workspaceId)
               .maybeSingle()
             if (!row) return result
+            // A table row's file is its table's readers' (664), and a claim has no such audience: nothing is taken from it.
+            if (row.data_row_id) return result
             // An attachment on a capture is readable by that capture's audience
             // (claim_visible_to's attachment rule); one with no parent, by all.
             const noteId = (row.note_id as string | null) ?? null

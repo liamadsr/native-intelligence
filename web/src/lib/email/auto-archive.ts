@@ -12,7 +12,8 @@
  *   • in the inbox, classified `notification` or `transactional` (receipts,
  *     statements, order and shipping notices, alerts, calendar mail);
  *     newsletters stay, since people read those;
- *   • not starred, not a draft, not marked as needing a reply; and live, at
+ *   • not starred, not a draft, not marked as needing a reply, not in
+ *     Incoming as important (migration 745); and live, at
  *     the mailbox, neither starred on any message nor flagged (Outlook): the
  *     index's star is the newest message's alone, and Outlook's is its
  *     importance (changeEmailThreads `skipStarred`);
@@ -49,10 +50,13 @@
  * and the agent reads one agent_log line (kind `mail_archived`) in its log.
  * Thread ids and sender addresses only; no subject, name or body.
  */
+import { readMailSettings } from './lane-store'
+import { mailLanesOn } from './mail-lanes-flag'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isMissingColumnError } from '@/lib/mcp-client/public-row'
 import { appendLogLine, logDedupeKey, logLineFor } from '@/lib/log/agent-log'
 import { changeEmailThreads, type ChangeOptions, type ThreadChange, type ThreadTriageOutcome } from './thread-triage'
+import { isPre745Error } from './important-store'
 import { MAX_THREADS_PER_UPDATE } from './triage-limits'
 import {
   EMAIL_AUTO_ARCHIVE_MESSAGE_KIND,
@@ -185,7 +189,7 @@ export async function autoArchivePlan(
   const kept = new Set<string>()
   for (const row of (undone.data as Array<{ senders?: unknown }> | null) ?? []) for (const s of strings(row.senders)) kept.add(s.toLowerCase())
 
-  const { data, error } = await supabase
+  const candidates = () => supabase
     .from('email_thread_index')
     .select('provider_thread_id, from_email')
     .eq('workspace_id', scope.workspaceId)
@@ -199,6 +203,8 @@ export async function autoArchivePlan(
     .lte('last_message_at', cutoffIso)
     .order('last_message_at', { ascending: false })
     .limit(CANDIDATE_ROWS)
+  let { data, error } = await candidates().is('important_reason', null)
+  if (error && isPre745Error(error)) ({ data, error } = await candidates())
   if (error) throw new Error(`email_thread_index read failed: ${error.message}`)
 
   const ids: string[] = []
@@ -348,6 +354,9 @@ export async function runAutoArchive(
   }
   let row = batchRow(existing.data)
   if (row?.status === 'done') return { status: 'already', batchId: row.id, archived: row.archived_ids.length }
+
+  // The person's switch in Mail settings. A batch already started is finished.
+  if (!row && mailLanesOn() && !(await readMailSettings(supabase, scope.userId, { strict: true })).tidy) return { status: 'nothing' }
 
   const conversationId = await homeConversationId(supabase, scope)
   if (!conversationId) return { status: 'no_home_thread' }

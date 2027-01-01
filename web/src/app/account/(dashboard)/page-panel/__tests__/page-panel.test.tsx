@@ -68,7 +68,7 @@ import { RAIL_MEDIA } from '../../rail/rail-media'
 import { PAGE_PANEL_ID } from '../page-panel-types'
 import { pagePanelBottom, pagePanelBottomCss } from '../page-panel-frame'
 import { MINIMIZED_TILE_BAND_PX, PAGE_PANEL_HEIGHT_SHARE } from '../../side-panels/space-plan'
-import { SEEN_KEY } from '../use-recents'
+import { RECENTS_PRELOAD_MS, SEEN_KEY, forgetRecents } from '../use-recents'
 import { recentGroupLabel, recentGroupOf } from '../recents-model'
 import * as store from '../../side-panels/side-panel-store'
 import { PAGE_PANEL_W_VAR, holdFrontCard } from '@/components/chat-cards/front-card'
@@ -80,6 +80,7 @@ import { __resetCodeViewForTests, setCodeChatLive } from '../../chat/code-chat-l
 import { RECENTS_FILTER_KEY, showOnlyCoding } from '../use-recents-filter'
 import { publishChatFeed, resetChatFeed } from '../../side-panels/chat-feed'
 import { HOME_SIDE_KEY, __resetHomeSideForTests, homeSide, setHomeSide } from '../home-side'
+import { setNavSlot } from '../nav-slots'
 import { __resetSubnavOnScreenForTests, subnavCovers, subnavOnScreen, subscribeSubnavOnScreen } from '../subnav-on-screen'
 
 const DOC = 'd0000000-0000-4000-8000-000000000001'
@@ -126,6 +127,7 @@ beforeEach(() => {
   reads = 0
   sources = []
   window.localStorage.clear()
+  forgetRecents()
   __resetSelectedPlaceForTests()
   __resetHomeSideForTests()
   __resetSubnavOnScreenForTests()
@@ -1035,5 +1037,224 @@ describe('Recent with one current chat', () => {
     // On the agent's own chat a finished reply is never unseen.
     act(() => noteAgentReplied())
     expect(agentHasUnseenReply()).toBe(false)
+  })
+})
+
+/**
+ * In the wide layout's right column (12-28: "when I clicked on recent the
+ * panel just went blank"): opened, Recent always says something, however
+ * slow its reads are, and when they fail.
+ */
+describe('Recent in the side column is never blank', () => {
+  let slot: HTMLDivElement
+  const words = () => slot.querySelector('[data-page-panel="home"]:not([hidden])')?.textContent ?? ''
+  const open = async () => {
+    act(() => root.render(<PagePanelHost mode="room" />))
+    act(() => {
+      store.setSideColumn(true)
+    })
+    await flush()
+  }
+  beforeEach(() => {
+    document.documentElement.setAttribute('data-app-layout', 'wide')
+    slot = document.createElement('div')
+    container.appendChild(slot)
+    // React's root is beside the slot, as the side panel's own is.
+    root = createRoot(container.appendChild(document.createElement('div')))
+    setNavSlot('home', slot)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    root = createRoot(document.createElement('div'))
+    setNavSlot('home', null)
+    document.documentElement.removeAttribute('data-app-layout')
+  })
+
+  it('says it is loading while its reads are out, then shows the rows', async () => {
+    const answer = globalThis.fetch
+    let release = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (await gate, answer(url))))
+    await open()
+    expect(words()).toContain('Loading…')
+    // The filters are in place from the start; what stands after the types waits for them.
+    expect(pills().map((p) => p.textContent)).toEqual(['All', 'Unread'])
+    // The column's tabs name the list: no switch of its own.
+    expect(slot.querySelector('[data-home-side]')).toBeNull()
+    expect(slot.querySelector('[data-recent-pinned]')).not.toBeNull()
+    release()
+    await flush()
+    await flush()
+    expect(words()).not.toContain('Loading…')
+    expect(words()).toContain('Q4 renewals plan')
+  })
+
+  const pills = () => [...slot.querySelectorAll<HTMLButtonElement>('[data-page-panel="home"] [data-filter-option]')]
+  const pressed = () => pills().filter((p) => p.getAttribute('aria-pressed') === 'true').map((p) => p.textContent)
+  const pill = (label: string) => pills().find((p) => p.textContent === label)!
+
+  it('its filters are a row of words: All, Unread, the types, then Read; one status with any types, All clearing both', async () => {
+    await open()
+    await flush()
+    expect(slot.querySelector('[data-recents-filter]')).toBeNull()
+    expect(pills().map((p) => p.textContent)).toEqual(['All', 'Unread', 'Docs', 'Actions', 'Read'])
+    expect(pressed()).toEqual(['All'])
+    act(() => pill('Unread').click())
+    act(() => pill('Docs').click())
+    expect(pressed()).toEqual(['Unread', 'Docs'])
+    expect(JSON.parse(window.localStorage.getItem(RECENTS_FILTER_KEY)!)).toEqual({ status: 'unread', types: ['docs'] })
+    // A status takes the other's place; pressed again, it goes.
+    act(() => pill('Read').click())
+    expect(pressed()).toEqual(['Docs', 'Read'])
+    act(() => pill('Read').click())
+    expect(pressed()).toEqual(['Docs'])
+    act(() => pill('Actions').click())
+    expect(pressed()).toEqual(['Docs', 'Actions'])
+    act(() => pill('All').click())
+    expect(pressed()).toEqual(['All'])
+    expect(JSON.parse(window.localStorage.getItem(RECENTS_FILTER_KEY)!)).toEqual({ status: 'all', types: [] })
+  })
+
+  it('a filter saved by the menu loads; with nothing left it names what is on, and "Show all" clears it', async () => {
+    window.localStorage.setItem(RECENTS_FILTER_KEY, JSON.stringify({ status: 'read', types: ['actions'] }))
+    await open()
+    await flush()
+    expect(pressed()).toEqual(['Actions', 'Read'])
+    const none = slot.querySelector<HTMLElement>('[data-filter-empty]')!
+    expect(none.textContent).toContain('Nothing here matches “Actions” and “Read”.')
+    act(() => none.querySelector('button')!.click())
+    expect(pressed()).toEqual(['All'])
+    expect(words()).toContain('Q4 renewals plan')
+  })
+
+  it('F goes to the row, one stop for Tab; the arrows move along it', async () => {
+    await open()
+    await flush()
+    const key = (target: Element, k: string) => act(() => void target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })))
+    key(slot.querySelector('[data-recents-keys]')!, 'f')
+    expect(document.activeElement).toBe(pill('All'))
+    key(document.activeElement!, 'ArrowRight')
+    expect(document.activeElement).toBe(pill('Unread'))
+    key(document.activeElement!, 'End')
+    expect(document.activeElement).toBe(pill('Read'))
+    expect(pills().filter((p) => p.tabIndex === 0)).toEqual([pill('Read')])
+  })
+
+  it('says it couldn’t be read, and reads again on "Try again"', async () => {
+    const answer = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) }) as Response))
+    await open()
+    expect(words()).toContain('couldn’t be read')
+    vi.stubGlobal('fetch', answer)
+    act(() => slot.querySelector<HTMLButtonElement>('[data-recents-failed] button')!.click())
+    expect(words()).toContain('Loading…')
+    await flush()
+    await flush()
+    expect(words()).toContain('Q4 renewals plan')
+  })
+
+  it('says there is nothing yet with an empty list, and never when a part of it failed', async () => {
+    inbox = []
+    recent = []
+    await open()
+    expect(words()).toContain('What you open and work on shows here.')
+    feedOk = false
+    act(() => void window.dispatchEvent(new Event('focus')))
+    await flush()
+    await flush()
+    expect(words()).toContain('couldn’t be read')
+  })
+
+  /** Each of the three reads answered when the test says. */
+  const gated = () => {
+    const answer = globalThis.fetch
+    const open: Record<'inbox' | 'recent' | 'sources', () => void> = { inbox: () => {}, recent: () => {}, sources: () => {} }
+    const wait = {
+      inbox: new Promise<void>((r) => (open.inbox = r)),
+      recent: new Promise<void>((r) => (open.recent = r)),
+      sources: new Promise<void>((r) => (open.sources = r)),
+    }
+    const which = (url: string) => (url === '/api/account/recents' ? 'sources' : url.includes('assigned_to=me') ? 'inbox' : 'recent')
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (await wait[which(String(url))], answer(url))))
+    return async (key: 'inbox' | 'recent' | 'sources') => {
+      open[key]()
+      await flush()
+      await flush()
+    }
+  }
+  const mouse = (type: 'over' | 'out') =>
+    act(() => {
+      const e = new MouseEvent(`pointer${type}`, { bubbles: true, relatedTarget: document.body })
+      Object.defineProperty(e, 'pointerType', { value: 'mouse' })
+      slot.querySelector('[data-recents-scroller]')!.dispatchEvent(e)
+    })
+  const again = async () => {
+    act(() => void window.dispatchEvent(new Event('focus')))
+    await flush()
+    await flush()
+  }
+
+  it('shows each list as it is answered, saying more is coming; an empty first answer is no "nothing yet"', async () => {
+    inbox = []
+    const answer = gated()
+    await open()
+    await answer('inbox')
+    expect(words()).toContain('Loading…')
+    expect(words()).not.toContain('What you open and work on shows here.')
+    await answer('recent')
+    expect(words()).toContain('Q4 renewals plan')
+    expect(words()).toContain('Loading more…')
+    await answer('sources')
+    expect(words()).not.toContain('Loading')
+  })
+
+  it('rows stay where they are under the mouse: the new order comes when it leaves', async () => {
+    await open()
+    await flush()
+    expect(titles()).toEqual(['Send the Fernhill quote', 'Q4 renewals plan'])
+    mouse('over')
+    recent = [entry('document', DOC, 'Q4 renewals plan', ago(1), true)]
+    await again()
+    expect(titles()).toEqual(['Send the Fernhill quote', 'Q4 renewals plan'])
+    mouse('out')
+    expect(titles()).toEqual(['Q4 renewals plan', 'Send the Fernhill quote'])
+  })
+
+  it('mounted again, its last rows are there at once, while it reads; never another workspace’s', async () => {
+    await open()
+    await flush()
+    act(() => root.unmount())
+    gated()
+    root = createRoot(container.appendChild(document.createElement('div')))
+    act(() => root.render(<PagePanelHost mode="room" />))
+    expect(words()).toContain('Q4 renewals plan')
+    act(() => root.unmount())
+    windowWs.id = 'ws-other'
+    root = createRoot(container.appendChild(document.createElement('div')))
+    act(() => root.render(<PagePanelHost mode="room" />))
+    expect(words()).not.toContain('Q4 renewals plan')
+  })
+
+  it('is read once, a moment after the start, before it is opened; opened, it has its rows at once', async () => {
+    vi.useFakeTimers()
+    try {
+      act(() => root.render(<PagePanelHost mode="room" />))
+      await flush()
+      expect(reads).toBe(0)
+      act(() => vi.advanceTimersByTime(RECENTS_PRELOAD_MS))
+      await flush()
+      await flush()
+      expect(reads).toBe(2)
+      act(() => vi.advanceTimersByTime(10 * RECENTS_PRELOAD_MS))
+      await flush()
+      expect(reads).toBe(2)
+      gated()
+      act(() => {
+        store.setSideColumn(true)
+      })
+      expect(words()).toContain('Q4 renewals plan')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

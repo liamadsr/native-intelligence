@@ -185,6 +185,7 @@ export const CARD_PAGES: readonly CardPage[] = [
     personalTool: 'list_emails',
     spec: () => ({ kind: 'mail', title: 'Inbox', mail: { folder: 'inbox' } }),
   },
+  { slug: 'leads', label: 'Leads', description: 'Everyone who got in touch, by whose turn it is', kind: 'leads', view: 'contacts', keywords: ['crm', 'enquiries', 'inquiries', 'waiting', 'follow up'], spec: page('leads', 'Leads') },
   { slug: 'contacts', label: 'Contacts', description: 'Your CRM contacts', kind: 'list', view: 'contacts', keywords: ['crm', 'people'], spec: list('Contacts', 'contact') },
   // The pipeline board (roadmap #8): the default pipeline's board, the other
   // pipelines a step back (Tables, phase 7). It shares the Companies page's
@@ -202,6 +203,8 @@ export const CARD_PAGES: readonly CardPage[] = [
   { slug: 'prospecting', label: 'Prospecting', description: 'Your prospect lists', kind: 'prospecting', view: 'prospecting', keywords: ['prospects', 'leads'], spec: page('prospecting', 'Prospecting') },
   { slug: 'sequences', label: 'Sequences', description: 'Your outreach sequences', kind: 'sequences', view: 'sequences', keywords: ['outreach'], spec: page('sequences', 'Sequences') },
   { slug: 'campaigns', label: 'Campaigns', description: 'Your campaigns', kind: 'campaigns', view: 'campaigns', spec: page('campaigns', 'Campaigns') },
+  // The website the business keeps: its forms' entries are leads, so it is on wherever Leads is.
+  { slug: 'website', label: 'Website', description: 'Connect your website: its forms, its booking button and its changes', kind: 'website', view: 'contacts', keywords: ['site', 'web page', 'homepage', 'landing page', 'form', 'typeform', 'framer', 'jotform'], spec: page('website', 'Website') },
   // SEO (the `seo` feature): one page per section, every one on the `seo` view (the rail's SEO group, rail/page-groups.ts).
   {
     slug: 'seo-audit',
@@ -266,6 +269,8 @@ export function pagesFor(
 
 /** A page under the edition's name for it, if it has one; else the page as it is. */
 function inEditionWords(edition: EditionDefinition, page: OfferedPage): OfferedPage {
+  // Leads and the Website are on the contacts' gate, and are not the contacts' page: they keep their own names.
+  if (page.slug === 'leads' || page.slug === 'website') return page
   const named = pageWords(edition, page.view, page)
   if (named.label === page.label) return page
   return {

@@ -62,6 +62,42 @@
 	}
 }
 
+# A page's own scripts, stylesheets and fonts. During a roll-out two web containers
+# answer, each with only its own build's files, so a page from one can ask the other,
+# which has no such file. That 404 is answered from the folder in which every web
+# container has put its files before it listens (../keep-static.mjs): this build's and
+# earlier ones'. Everything else about these requests is web's answer, unchanged.
+(static) {
+	reverse_proxy {
+		dynamic a web 3000 {
+			refresh 1s
+		}
+		lb_try_duration 10s
+		fail_duration 5s
+		flush_interval -1
+		header_down X-NI-Upstream web:3000
+
+		@missing status 404
+		handle_response @missing {
+			root * /srv/next-static
+			@kept file
+			handle @kept {
+				# As Next sends them: the name changes with the content.
+				header Cache-Control "public, max-age=31536000, immutable"
+				header X-Content-Type-Options nosniff
+				header X-NI-Upstream kept
+				file_server
+			}
+			handle {
+				header Cache-Control "no-store"
+				header X-Content-Type-Options nosniff
+				header X-NI-Upstream web:3000
+				respond "Not Found" 404
+			}
+		}
+	}
+}
+
 # /eve/<name>/v1/x  ->  agent-<name>:3000/eve/v1/x
 (agent) {
 	handle_path /eve/{args[0]}/v1/* {
@@ -105,6 +141,10 @@ http://:8080 {
 	@calls path /api/calls/live /api/calls/meeting/status
 	handle @calls {
 		import service worker
+	}
+
+	handle /_next/static/* {
+		import static
 	}
 
 	handle {

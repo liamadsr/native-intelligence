@@ -50,7 +50,7 @@ import { useAssistantName } from '@/lib/voice/assistant-name-store'
 import { FIRST_TIME_KEY, FIRST_TIME_LINE } from './one-home-decisions'
 import { showOnlyCoding } from '../page-panel/use-recents-filter'
 import { setHomeSide } from '../page-panel/home-side'
-import { openCodeChanges, setPagePanelOpen } from '../side-panels/side-panel-store'
+import { openCodeChanges, setPagePanelOpen, showRecentPanel } from '../side-panels/side-panel-store'
 
 export function CodeChatStage() {
   const state = useSidePanelState()
@@ -82,7 +82,7 @@ export function CodeChatStage() {
   // Recent isn't on screen beside the navigation (a narrow window, a phone,
   // the panel closed): a new chat's middle lists the coding chats, so one can
   // always be picked, and a chat on screen has its way back to the agent
-  // here ("‹ Joseph"; the pinned row and the toggle are the other two).
+  // here ("‹ Joseph"; the pinned row and the composer's menu are the other two).
   const listHere = !state.pagePanelShown
   // The right panel shows the chat's agent, folder, status and Stop: the conversation's own header would say them twice.
   const detailsShown = rightShown(state)
@@ -178,8 +178,10 @@ function NewChat({ listHere }: { listHere: boolean }) {
               onClick={() => {
                 // Recent, on its coding chats only, on screen.
                 showOnlyCoding()
-                setHomeSide('recent')
-                setPagePanelOpen(true)
+                if (!showRecentPanel('recent')) {
+                  setHomeSide('recent')
+                  setPagePanelOpen(true)
+                }
                 dismiss()
               }}
               className="shrink-0 rounded-full px-2 py-0.5 font-medium text-foreground hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

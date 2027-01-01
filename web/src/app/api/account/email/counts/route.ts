@@ -1,11 +1,13 @@
 import { createClient } from '@/lib/supabase/server'
 import { getServiceClient } from '@/lib/admin'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
-import { getWorkspaceEmailAccountIds } from '@/lib/email/account-scope'
+import { listedEmailAccountIds } from '@/lib/email/listed-accounts'
 import { heldThreadCount } from '@/lib/email/held-threads'
-import { NextResponse } from 'next/server'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
+import { waitingCount } from '@/lib/email/return-store'
+import { NextResponse, type NextRequest } from 'next/server'
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -13,12 +15,14 @@ export async function GET() {
   const workspaceId = await getCurrentWorkspaceId()
   if (!workspaceId) return NextResponse.json({ error: 'No workspace' }, { status: 400 })
 
-  // Resolve workspace-scoped accounts via junction table
-  // (self-heals an empty junction so counts aren't stuck at zero).
-  const scopedAccountIds = await getWorkspaceEmailAccountIds(
+  // The mailboxes the list beside these counts shows, by the list's own
+  // parameters (`readable`, `accountIds`): a linked mailbox that is turned off
+  // was counted but never listed. (Self-heals an empty junction, as the list.)
+  const scopedAccountIds = await listedEmailAccountIds(
     supabase,
     user.id,
     workspaceId,
+    new URL(request.url).searchParams,
   )
 
   if (scopedAccountIds.length === 0) {
@@ -44,11 +48,16 @@ export async function GET() {
   }
 
   // "To review": the threads held beside a reply draft (src/lib/email/hold.ts).
-  const review = await heldThreadCount(supabase, user.id, workspaceId)
-  if (data) return NextResponse.json({ ...(data as Record<string, unknown>), review })
+  // Snoozed: for the menu, whose numbers show while Mail isn't open.
+  const [review, snoozed] = await Promise.all([
+    heldThreadCount(supabase, user.id, workspaceId),
+    mailLanesOn() ? waitingCount(getServiceClient(), { userId: user.id, workspaceId, accountIds: scopedAccountIds }) : undefined,
+  ])
+  if (data) return NextResponse.json({ ...(data as Record<string, unknown>), review, snoozed })
 
   return NextResponse.json({
     review,
+    snoozed,
     inbox_unread: 0,
     inbox_total: 0,
     starred: 0,

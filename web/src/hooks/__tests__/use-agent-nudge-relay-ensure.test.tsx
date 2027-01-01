@@ -50,6 +50,7 @@ vi.mock('@/lib/tauri-bridge', () => ({
   tauriBridge: {
     showAgentHud: vi.fn(async () => {}),
     hideAgentHud: vi.fn(async () => {}),
+    hideAgentHudTransient: vi.fn(async () => {}),
     pushAgentNudge: vi.fn(async (nudge: { id: string }) => {
       relay.calls.push(`push:${nudge.id}`)
     }),
@@ -66,6 +67,7 @@ vi.mock('@/lib/tauri-bridge', () => ({
 
 import { HUD_HEARTBEAT_MS, useAgentNudgeRelay } from '../use-agent-nudge-relay'
 import { tauriBridge } from '@/lib/tauri-bridge'
+import { hideLiveHud, showLiveHud } from '@/lib/live-agent/hud-hidden'
 
 let root: Root
 
@@ -95,6 +97,10 @@ const ensureReasons = () => vi.mocked(tauriBridge.ensureAgentHud).mock.calls.map
 
 beforeEach(() => {
   vi.useFakeTimers()
+  showLiveHud('cap-1')
+  vi.mocked(tauriBridge.showAgentHud).mockClear()
+  vi.mocked(tauriBridge.hideAgentHud).mockClear()
+  vi.mocked(tauriBridge.hideAgentHudTransient).mockClear()
   relay.broadcast = null
   relay.focus = null
   relay.calls = []
@@ -187,5 +193,45 @@ describe('useAgentNudgeRelay: the HUD is kept up', () => {
     await act(async () => vi.advanceTimersByTime(HUD_HEARTBEAT_MS * 2))
     expect(tauriBridge.ensureAgentHud).not.toHaveBeenCalled()
     expect(tauriBridge.onMainFocusChanged).not.toHaveBeenCalled()
+  })
+})
+
+describe('useAgentNudgeRelay: the person hid the panel', () => {
+  const hide = async () => {
+    await act(async () => hideLiveHud('cap-1'))
+    await settle()
+  }
+
+  it('hides the window without closing it, and nothing brings it back meanwhile; nudges still go to it', async () => {
+    await mount()
+    await hide()
+    expect(tauriBridge.hideAgentHudTransient).toHaveBeenCalledTimes(1)
+    await nudge('n1')
+    await act(async () => relay.focus!(true))
+    await act(async () => vi.advanceTimersByTime(HUD_HEARTBEAT_MS * 2))
+    await settle()
+    expect(ensureReasons()).toEqual([])
+    expect(relay.calls).toEqual(['push:n1'])
+    expect(tauriBridge.hideAgentHud).not.toHaveBeenCalled()
+  })
+
+  it('shows it again on their word, and keeps it up from then on', async () => {
+    await mount()
+    await hide()
+    vi.mocked(tauriBridge.showAgentHud).mockClear()
+    await act(async () => showLiveHud('cap-1'))
+    await settle()
+    expect(tauriBridge.showAgentHud).toHaveBeenCalledTimes(1)
+    await nudge('n1')
+    expect(relay.calls).toEqual(['ensure:nudge', 'push:n1'])
+  })
+
+  it('does not open it when the window reloads during that call, and opens it for the next one', async () => {
+    hideLiveHud('cap-1')
+    await mount()
+    expect(tauriBridge.showAgentHud).not.toHaveBeenCalled()
+    await act(async () => root.render(h(Harness, { captureId: 'cap-2' })))
+    await settle()
+    expect(tauriBridge.showAgentHud).toHaveBeenCalledTimes(1)
   })
 })

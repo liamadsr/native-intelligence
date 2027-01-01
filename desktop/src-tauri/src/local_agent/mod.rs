@@ -60,16 +60,16 @@
 //!   most [`starts::MAX_REMOTE_STARTS_PER_HOUR`] jobs start in any hour
 //!   (kept in state.json), and a worker's launches run only after the
 //!   person's yes in a native confirm, start and resume alike, each yes
-//!   lasting an hour. The per-agent tick in the menu bar (Local Agents →
-//!   Coding Agents) that a worker also needed was removed on the owner's
+//!   lasting an hour. The per-agent tick in the menu bar that a
+//!   worker also needed was removed on the owner's
 //!   decision of 2026-12-09: every coding agent the bundle's registry lists
 //!   and this computer has installed is available. What consent remains is
 //!   native and per use: the confirm before an agent first works in a
 //!   folder (then remembered for that folder and agent), the confirm before
 //!   it runs background jobs unattended (after checks that it is installed
 //!   and signed in, and kept only if it answers a test message:
-//!   [`setup`]), the hourly start cap, and the Local Agents switch. Removing
-//!   an agent in Settings › Model providers, or switching Local Agents off,
+//!   [`setup`]), the hourly start cap, and turning agents off. Removing
+//!   an agent in Settings › Model providers, or turning agents off on this Mac,
 //!   takes its yeses back and stops its jobs. A page can ask for any of it,
 //!   but nothing it asks runs a coding agent without one of those clicks.
 //! - **The model URL is Rust's**: built from the app's own API origin
@@ -152,8 +152,10 @@
 //! **The tray and the off switch** (plan §1, invariant 6). The actor
 //! publishes a [`TrayView`] whenever it changes: the jobs with a launcher
 //! (and starts being prepared), and whether local agents are off. The tray
-//! draws it once a folder is shared: "Working in <folder>" with a Stop per
-//! job, and a "Local Agents" check item; while a turn runs, the menu bar
+//! draws what matters now: each working or asking job, with a Stop ("Claude
+//! Code is working in <folder>"), "Turn On Agents on This Mac" while they are
+//! off, and "Turn Off" while the hour's starts are used up; the app's own menu
+//! has the switch whenever a folder is shared. While a turn runs, the menu bar
 //! title says so too (plan §5). Turning it off is native only (no
 //! command; the webview runs code our server sends): it stops every job
 //! (`cancelled`, resumable), refuses starts, resumes and new folders, and
@@ -236,7 +238,7 @@ const MIN_TOKEN_BYTES: usize = 16;
 /// A start or resume without a model relay token, where one is required.
 const NEEDS_TOKEN: &str = "local agents need a session from Native Intelligence";
 /// Everything refused while the person has local agents turned off.
-pub const OFF: &str = "local agents are turned off on this Mac (the menu bar's Local Agents menu turns them back on)";
+pub const OFF: &str = "agents are turned off on this Mac (turn them on from the Native Intelligence icon in the menu bar)";
 /// Longest eve session id `resume` may name.
 const MAX_SESSION_ID: usize = 256;
 /// Largest single event kept and emitted. The launcher truncates tool input
@@ -272,8 +274,9 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn tray(&self, _view: &TrayView) {}
     /// Ask the person, natively (invariant 5), for at most `timeout` (then
     /// the alert closes). `answer` gets true only for the allow button;
-    /// dropping it is a no.
-    fn ask(&self, prompt: &NativePrompt, timeout: Duration, answer: oneshot::Sender<bool>);
+    /// dropping it is a no. `job`: the job it is about, so its row in the
+    /// menu bar can bring the question to the front ([`prompts::bring_forward`]).
+    fn ask(&self, job: Option<&str>, prompt: &NativePrompt, timeout: Duration, answer: oneshot::Sender<bool>);
     /// Tell the person, natively, what needs no answer: a launch a cloud
     /// agent or a loop started, the hour's cap reached ([`starts`]).
     fn notify(&self, _title: &str, _body: &str) {}
@@ -307,13 +310,14 @@ impl Host for AppHost {
         let _ = self.tray.send(view.clone());
     }
 
-    /// `CFUserNotificationDisplayAlert` ([`prompts::show_alert`]): drawn by
+    /// A `CFUserNotification` ([`prompts::show_alert`]): drawn by
     /// macOS, not the webview, on a thread of its own. It closes itself a
     /// little after `timeout`, so the actor's own deadline answers first.
-    fn ask(&self, prompt: &NativePrompt, timeout: Duration, answer: oneshot::Sender<bool>) {
+    fn ask(&self, job: Option<&str>, prompt: &NativePrompt, timeout: Duration, answer: oneshot::Sender<bool>) {
         let p = prompt.clone();
+        let front = prompts::Front::register(job);
         std::thread::spawn(move || {
-            let _ = answer.send(prompts::show_alert(&p, timeout + Duration::from_secs(2)));
+            let _ = answer.send(prompts::show_alert(&p, timeout + Duration::from_secs(2), &front));
         });
     }
 
@@ -351,6 +355,12 @@ pub(crate) fn latest_worker<T: Send + 'static>(
     tx
 }
 
+/// The menu bar's row for `job_id`: bring its open question to the front.
+/// False: none is up. No command does this, and it answers nothing.
+pub(crate) fn bring_question_forward(job_id: &str) -> bool {
+    prompts::bring_forward(job_id)
+}
+
 /// The tray's local agents section (plan §5, "On the Mac").
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TrayView {
@@ -360,8 +370,16 @@ pub struct TrayView {
     pub off: bool,
     /// Jobs with a launcher, and starts being prepared; by folder.
     pub jobs: Vec<TrayJob>,
-    /// Local Agents → Model ([`workers`]).
-    pub l4: workers::L4View,
+    /// The hour's starts are used up ([`starts`]).
+    pub full: Option<StartsFull>,
+}
+
+/// No more starts in this hour: how many there were, and when (ms since the
+/// epoch) there is room again. The tray checks the time itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StartsFull {
+    pub started: usize,
+    pub until: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -369,6 +387,11 @@ pub struct TrayJob {
     pub id: String,
     /// The grant's folder name.
     pub label: String,
+    /// The coding agent's name, from the bundle's registry; `None`: Native
+    /// Intelligence's own ("Your agent").
+    pub agent: Option<String>,
+    /// A background job: it works in no folder of the person's.
+    pub background: bool,
     pub state: TrayJobState,
 }
 
@@ -746,6 +769,9 @@ pub struct JobSummary {
 #[serde(rename_all = "camelCase")]
 pub struct StatusReport {
     pub available: bool,
+    /// The person turned agents off on this Mac ([`OFF`] is the `reason`):
+    /// Settings › Environments says so there, and how to turn them on.
+    pub off: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1164,7 +1190,7 @@ enum Cmd {
         since: u64,
         reply: Reply<Vec<Entry>>,
     },
-    /// The tray's switch.
+    /// Turn agents off or on (the app menu's switch, the tray's).
     SetOff {
         off: bool,
         reply: Reply<()>,
@@ -1283,7 +1309,7 @@ impl LocalAgentService {
             enabled,
         );
         tauri::async_runtime::spawn(actor.run());
-        // The tray's Model submenu follows this Mac ([`workers`]).
+        // What Settings and the starts offer follows this Mac ([`workers`]).
         if enabled {
             tauri::async_runtime::spawn(workers::watch(service.cmds.clone(), resolver.clone()));
             tauri::async_runtime::spawn(return_leftover_logins(service.cmds.clone(), resolver.clone()));
@@ -1390,6 +1416,7 @@ impl LocalAgentService {
         let background_agents = self.background_agents().await;
         Ok(StatusReport {
             available: r.available() && !snap.off,
+            off: snap.off,
             reason: if snap.off { Some(OFF.into()) } else { r.reason },
             node: r.node.map(|p| p.display().to_string()),
             agent_dir: r.agent_dir.map(|p| p.display().to_string()),
@@ -1682,7 +1709,7 @@ impl LocalAgentService {
         self.ask(|reply| Cmd::Events { job_id, since, reply }).await?
     }
 
-    /// The tray's switch: off stops every job and refuses new ones; on
+    /// The switch in the app's menu and the tray: off stops every job and refuses new ones; on
     /// gets the runtime ready again for someone with a folder shared.
     pub(crate) async fn set_off(&self, off: bool) -> Result<(), String> {
         self.ask(|reply| Cmd::SetOff { off, reply }).await??;
@@ -2207,6 +2234,8 @@ impl Actor {
                 Some(TrayJob {
                     id: id.clone(),
                     label: label(&job.grant_id),
+                    agent: live.worker.as_ref().map(|w| w.label.clone()),
+                    background: job.grant_id == workers::BACKGROUND_GRANT,
                     state,
                 })
             })
@@ -2214,6 +2243,8 @@ impl Actor {
         jobs.extend(self.preparing.iter().filter(|(_, p)| !p.stopped).map(|(id, p)| TrayJob {
             id: id.clone(),
             label: label(&p.grant_id),
+            agent: p.worker.as_ref().map(|w| w.label.clone()),
+            background: p.grant_id == workers::BACKGROUND_GRANT,
             // A worker's confirm is up: it waits for the person.
             state: if p.confirming {
                 TrayJobState::Asking
@@ -2230,7 +2261,7 @@ impl Actor {
                     || !self.live.is_empty()),
             off: self.state.off,
             jobs,
-            l4: self.l4_view(),
+            full: self.starts.full(&self.state.starts, starts::now_ms()),
         }
     }
 
@@ -2246,7 +2277,7 @@ impl Actor {
         }
     }
 
-    /// The tray's switch. Off: every job is stopped as if by the person
+    /// The person's switch (the app menu's Turn Off, the menu bar's Turn On). Off: every job is stopped as if by the person
     /// (`cancelled`, its session kept) and nothing new starts.
     fn set_off(&mut self, off: bool) -> Result<(), String> {
         if !self.enabled {
@@ -3371,7 +3402,7 @@ impl Actor {
         self.log
             .append(job_id, Who::Ask, &format!("{}: {}", worker.id, prompt.title));
         let (tx, answer) = oneshot::channel();
-        self.host.ask(&prompt, wait, tx);
+        self.host.ask(Some(job_id), &prompt, wait, tx);
         Confirm { worker, answer, wait }
     }
 
@@ -5023,7 +5054,7 @@ impl Actor {
             .append(job_id, Who::Ask, &format!("{kind} {id}: {}", prompt.title));
         self.push_event(job_id, prompt_event(&id, kind, "asking", None), Some(run_id.clone()));
         let (answer, answered) = oneshot::channel();
-        self.host.ask(&prompt, left, answer);
+        self.host.ask(Some(job_id), &prompt, left, answer);
         let (tx, job_id) = (self.job_tx.clone(), job_id.to_string());
         tokio::spawn(async move {
             let allow = answered.await.unwrap_or(false);

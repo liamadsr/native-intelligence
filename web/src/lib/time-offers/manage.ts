@@ -30,6 +30,7 @@
  *
  * Server only; service role. Never throws: every outcome is a result.
  */
+import { bookingOffLeads, bookingOnLeads, linkBookingLead } from '@/lib/leads/bookings'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { deleteCalendarEvent, updateCalendarEvent } from '@/lib/integrations/calendar'
 import { bookingMeetingCancelled } from '@/lib/meeting-links/bookings'
@@ -117,6 +118,7 @@ export async function cancelMeeting(
     await deleteBookingClaims(supabase, booking.id).catch(() => {})
     // Meets on a call here: 585's trigger revoked its link with the cancellation; anyone still in its call goes now.
     await (deps.meetingCancelled ?? ((id) => bookingMeetingCancelled(supabase, id)))(booking.id)
+    if (booking.source === 'link') await bookingOffLeads(supabase, linkBookingLead(booking))
     if (args.by === 'guest') {
       const zone = await hostZone(supabase, booking)
       await (deps.tellHost ?? ((a) => reportToOwner(supabase, a)))({
@@ -300,6 +302,8 @@ export async function rescheduleMeeting(
       }
     }
     await deleteBookingClaims(supabase, booking.id, claim.ids).catch(() => {})
+    // The report below tells the host: Leads only shows the new time.
+    if (moved.source === 'link') await bookingOnLeads(supabase, { ...linkBookingLead(moved), told: true })
     if (args.by === 'guest') {
       const zone = await hostZone(supabase, moved)
       await (deps.tellHost ?? ((a) => reportToOwner(supabase, a)))({

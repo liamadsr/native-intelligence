@@ -143,17 +143,27 @@ export function ColumnTypeFields({
   )
 }
 
+/** The words a record's page and the view settings use for the same form. */
+export interface AddColumnWords {
+  name: string
+  submit: string
+  /** Where the new field appears ("Every deal in Sales gets this field."). */
+  note?: string
+}
+
 /** The + header's form: a name and a type. */
 export function AddColumnForm({
   tableId,
   columns,
   onAdd,
   onCancel,
+  words = { name: 'Column name', submit: 'Add column' },
 }: {
   tableId: string
   columns: readonly DataColumn[]
   onAdd: (label: string, shape: ColumnShape) => string | null
   onCancel: () => void
+  words?: AddColumnWords
 }) {
   const [label, setLabel] = useState('')
   const [shape, setShape] = useState<ColumnShape>({ field_type: 'text', options: [], config: {} })
@@ -171,12 +181,13 @@ export function AddColumnForm({
         submit()
       }}
     >
-      <Input autoFocus aria-label="Column name" className="h-8" placeholder="Column name" value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && onCancel()} />
+      <Input autoFocus aria-label={words.name} className="h-8" placeholder={words.name} value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && onCancel()} />
       <ColumnTypeFields value={shape} onChange={setShape} tableId={tableId} columns={columns} />
+      {words.note && <p className="text-xs text-muted-foreground">{words.note}</p>}
       {error && <p className="text-xs text-destructive">{error}</p>}
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" size="sm" disabled={!label.trim()}>Add column</Button>
+        <Button type="submit" size="sm" disabled={!label.trim()}>{words.submit}</Button>
       </div>
     </form>
   )

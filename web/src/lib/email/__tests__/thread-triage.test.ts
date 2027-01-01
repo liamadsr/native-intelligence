@@ -285,6 +285,7 @@ describe('changeEmailThreads on Gmail', () => {
     expect(outcomes.map((o) => o.status)).toEqual(['failed', 'changed'])
     // In plain words, and its code: an older connection without the modify scope.
     // A Gmail 403 without a code is read as the grant: it says what Gmail lets the app do.
+    expect(outcomes[0].account).toContain('@')
     expect(outcomes[0]).toMatchObject({ reason: 'permission', provider: 'google', httpStatus: 403, error: 'Gmail needs permission to change your mail. Update access in Settings › Connectors.' })
   })
 })
@@ -607,5 +608,54 @@ describe('groupUndo', () => {
       { threadIds: ['a', 'b'], change: { archive: false, read: false } },
       { threadIds: ['c', 'f'], change: { archive: false } },
     ])
+  })
+})
+
+describe('junk: the mailbox’s own Spam', () => {
+  const index = (over = {}) => db.seed('email_thread_index', [{ id: 'r', user_id: 'u-1', provider_thread_id: 'amazon', account_id: 'acct-g', provider_message_id: 'a2', folder: 'inbox', trust_message_id: 'a2', ...over }])
+  const labels = (id: string) => gmailThreads[id].map((m) => m.labelIds)
+
+  it('Gmail: out of the inbox into Spam, and back as it was', async () => {
+    index()
+    const [outcome] = await changeEmailThreads('u-1', 'ws-1', ['amazon'], { spam: true }, { skipStarred: true })
+    expect(outcome).toMatchObject({ status: 'changed', applied: { spam: true }, undo: { spam: false } })
+    for (const l of labels('amazon')) expect([l.includes('SPAM'), l.includes('INBOX')]).toEqual([true, false])
+    expect(db.rows('email_thread_index')[0]).toMatchObject({ folder: 'spam' })
+    // Again: already there, and nothing is written at Gmail.
+    calls = []
+    expect((await changeEmailThreads('u-1', 'ws-1', ['amazon'], { spam: true }))[0].status).toBe('unchanged')
+    expect(calls.some((c) => c.method !== 'GET')).toBe(false)
+    expect((await changeEmailThreads('u-1', 'ws-1', ['amazon'], { spam: false }))[0].status).toBe('changed')
+    for (const l of labels('amazon')) expect([l.includes('SPAM'), l.includes('INBOX')]).toEqual([false, true])
+    expect(db.rows('email_thread_index')[0]).toMatchObject({ folder: 'inbox', local_archived_at: null })
+  })
+
+  it('leaves one with anything but the message asked for, one archived, and never touches Trash', async () => {
+    const newest = gmailThreads.amazon.at(-1)!.id
+    expect(gmailThreads.amazon.length).toBeGreaterThan(1)
+    expect((await changeEmailThreads('u-1', 'ws-1', ['amazon'], { spam: true }, { onlyMessage: newest }))[0]).toMatchObject({ status: 'unchanged', kept: 'more' })
+    gmailThreads.amazon = gmailThreads.amazon.slice(0, 1)
+    expect((await changeEmailThreads('u-1', 'ws-1', ['amazon'], { spam: true }, { onlyMessage: 'an-older-one' }))[0]).toMatchObject({ status: 'unchanged', kept: 'more' })
+    expect((await changeEmailThreads('u-1', 'ws-1', ['archived'], { spam: true }))[0].status).toBe('unchanged')
+    expect((await changeEmailThreads('u-1', 'ws-1', ['trashed'], { spam: false }))[0]).toMatchObject({ status: 'failed', reason: 'trash' })
+    expect(calls.some((c) => c.method !== 'GET')).toBe(false)
+  })
+
+  it('Outlook: to Junk Email and back, the mark following the message’s new id', async () => {
+    mailbox = MICROSOFT
+    graphMessages = [{ id: 'j1', conversationId: 'conv-j', isRead: true, parentFolderId: 'folder-inbox', receivedDateTime: '2026-10-27T08:00:00Z' }]
+    db.seed('email_thread_index', [{ id: 'r', user_id: 'u-1', provider_thread_id: 'conv-j', account_id: 'acct-m', provider_message_id: 'j1', folder: 'inbox', trust_message_id: 'j1' }])
+    await changeEmailThreads('u-1', 'ws-1', ['conv-j'], { spam: true }, { onlyMessage: 'j1' })
+    expect(graphMessages[0].parentFolderId).toBe('folder-junkemail')
+    expect(db.rows('email_thread_index')[0]).toMatchObject({ folder: 'spam', provider_message_id: 'j1-moved', trust_message_id: 'j1-moved', needs_reply: false })
+    await changeEmailThreads('u-1', 'ws-1', ['conv-j'], { spam: false })
+    expect(graphMessages[0].parentFolderId).toBe('folder-inbox')
+    expect(db.rows('email_thread_index')[0]).toMatchObject({ folder: 'inbox' })
+  })
+
+  it('no other change reads the Junk folder', async () => {
+    mailbox = MICROSOFT
+    await changeEmailThreads('u-1', 'ws-1', ['conv-1'], { archive: true })
+    expect(calls.some((c) => c.url.includes('junkemail'))).toBe(false)
   })
 })

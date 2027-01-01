@@ -48,6 +48,7 @@ import { sendSms, type SendSmsResult } from '@/lib/twilio/client'
 import { agentSender } from '@/lib/sms/agent-number'
 import { maskPhone } from '@/lib/twilio/phone'
 import { sendEmail } from '@/lib/email'
+import { closedToFreeAccount } from '@/lib/billing/free-account.server'
 import { escapeHtml } from '@/lib/email/plain-text-to-html'
 import { createOneTimeLink, type CreateLinkResult, type OneTimeLink } from './one-time'
 
@@ -295,7 +296,7 @@ export async function confirmTextConnect(
     // a business-line phone only ever from a business number ('no_line': none to send from). Else their agent's own number, else Native Intelligence's.
     if (!phone || phone.optedOut || !(await phoneServesWorkspace(supabase, phone, args.workspaceId))) return { texted: false }
     const from = await sendingLine(supabase, phone, args.workspaceId)
-    if (from === 'no_line') return { texted: false }
+    if (from === 'no_line' || (await closedToFreeAccount(args.userId, 'a text'))) return { texted: false }
     const send = deps.send ?? sendSms
     const sender = from ? null : await agentSender(supabase, args.userId)
     const sent = from ? await send(phone.phone, text, { from }) : sender ? await send(phone.phone, text, { sender }) : await send(phone.phone, text)

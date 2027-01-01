@@ -2,6 +2,10 @@
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 @import './doc-extras.css';
+@import './todo-checkbox.css';
+@import './app-layout-wide.css';
+@import './mail-lanes.css';
+@import './mail-open.css';
 /*
   ---break---
 */
@@ -547,6 +551,9 @@ a:hover .lucide,
     --border: 0 0% 96%;
     --input: 0 0% 90%;
     --ring: 0 0% 3.9%;
+    /* The edge of a control that must be found at a glance (todo-checkbox.css), and its focus ring. */
+    --control-border: 0 0% 54%;
+    --control-focus: 221 83% 53%;
     --radius: 0.5rem;
     --sidebar-background: 0 0% 96%;
     --sidebar-foreground: 0 0% 40%;
@@ -578,6 +585,8 @@ a:hover .lucide,
     --border: 0 0% 9%;
     --input: 0 0% 15%;
     --ring: 0 0% 83.9%;
+    --control-border: 0 0% 43%;
+    --control-focus: 217 91% 60%;
     --sidebar-background: 0 0% 3%;
     --sidebar-foreground: 0 0% 62%;
     --sidebar-primary: 0 0% 93%;
@@ -820,20 +829,235 @@ mark[data-comment-id].active {
   pointer-events: auto !important;
 }
 
-/* Toast styling — match global border-radius and move close button to top-right */
-[data-sonner-toast] {
-  border-radius: var(--radius) !important;
+/* Pop-up messages (lib/toast.tsx, components/toast). Sonner stacks the rows;
+   the look and the movement are here. Design: "Pop-up messages" in the master
+   design file. */
+.ni-toaster {
+  font-family: inherit !important;
 }
-[data-sonner-toast] [data-button] {
-  border-radius: calc(var(--radius) - 4px) !important;
-  cursor: pointer !important;
+.ni-toaster [data-sonner-toast] {
+  display: block;
+  width: 100% !important;
+  /* A message is as wide as its words: beside it, clicks reach the page. */
+  pointer-events: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: transform 200ms cubic-bezier(0.3, 0, 0.1, 1), opacity 160ms cubic-bezier(0.3, 0, 1, 1), visibility 160ms !important;
 }
-[data-sonner-toast] [data-close-button] {
-  left: unset !important;
-  right: 0 !important;
-  top: 0 !important;
-  border-radius: 9999px !important;
-  cursor: pointer !important;
+.ni-toaster [data-sonner-toast][data-swiping='true'] {
+  transition: none !important;
+}
+/* The card itself arrives (ni-toast-in); its row is in place from the start. */
+.ni-toaster [data-sonner-toast][data-mounted='false'] {
+  --y: translateY(0) !important;
+  opacity: 1 !important;
+}
+/* Leaves by fading where it stands. */
+.ni-toaster [data-sonner-toast][data-removed='true'][data-swipe-out='false'] {
+  --y: translateY(var(--offset)) !important;
+  opacity: 0 !important;
+}
+/* Behind three newer ones: out of sight, and out of the keyboard's way. */
+.ni-toaster [data-sonner-toast][data-visible='false'] {
+  visibility: hidden;
+}
+
+.ni-toast {
+  --ni-toast-tint: 255 255 255;
+  --ni-toast-tint-strength: 0.16;
+  --ni-toast-done: oklch(0.78 0.16 152);
+  --ni-toast-error: oklch(0.74 0.15 22);
+  --ni-toast-warning: oklch(0.81 0.14 82);
+  --ni-toast-note: oklch(0.74 0.13 250);
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto;
+  min-height: 48px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 24px;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 500;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 2px 6px rgb(0 0 0 / 0.16), 0 16px 40px -8px rgb(0 0 0 / 0.42);
+  animation: ni-toast-in 260ms cubic-bezier(0.05, 0.7, 0.1, 1) backwards;
+}
+.dark .ni-toast {
+  --ni-toast-tint: 0 0 0;
+  --ni-toast-tint-strength: 0.1;
+  --ni-toast-done: oklch(0.52 0.14 150);
+  --ni-toast-error: oklch(0.55 0.2 25);
+  --ni-toast-warning: oklch(0.54 0.12 75);
+  --ni-toast-note: oklch(0.54 0.18 255);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2), 0 2px 6px rgb(0 0 0 / 0.4), 0 16px 40px -8px rgb(0 0 0 / 0.8);
+}
+@keyframes ni-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+.ni-toast[data-long] {
+  width: 100%;
+  align-items: flex-start;
+  padding: 14px 10px 16px 18px;
+}
+.ni-toast-icon {
+  flex: none;
+}
+.ni-toast[data-kind='done'] .ni-toast-icon { color: var(--ni-toast-done); }
+.ni-toast[data-kind='error'] .ni-toast-icon { color: var(--ni-toast-error); }
+.ni-toast[data-kind='warning'] .ni-toast-icon { color: var(--ni-toast-warning); }
+.ni-toast[data-kind='note'] .ni-toast-icon { color: var(--ni-toast-note); }
+.ni-toast[data-long] .ni-toast-icon {
+  margin-top: 1px;
+}
+.ni-toast-words {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ni-toast-more {
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  opacity: 0.8;
+  text-wrap: pretty;
+}
+.ni-toast-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ni-toast button {
+  cursor: pointer;
+}
+.ni-toast button:focus-visible,
+.ni-toaster [data-sonner-toast]:focus-visible .ni-toast {
+  outline: 2px solid hsl(var(--primary-foreground)) !important;
+  outline-offset: 2px;
+}
+.ni-toaster [data-sonner-toast]:focus-visible .ni-toast {
+  outline-color: hsl(var(--ring)) !important;
+}
+.ni-toast-button {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  background: rgb(var(--ni-toast-tint) / var(--ni-toast-tint-strength));
+  color: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ni-toast-button:hover {
+  background: rgb(var(--ni-toast-tint) / calc(var(--ni-toast-tint-strength) + 0.08));
+}
+.ni-toast-buttons .ni-toast-button {
+  height: 36px;
+  padding: 0 16px;
+}
+.ni-toast[data-long] > .ni-toast-button {
+  margin-top: -5px;
+}
+.ni-toast-button.ni-toast-fix {
+  background: hsl(var(--primary-foreground));
+  color: hsl(var(--primary));
+}
+.ni-toast-button.ni-toast-fix:hover {
+  background: hsl(var(--primary-foreground) / 0.88);
+}
+.ni-toast-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+}
+.ni-toast-close svg {
+  opacity: 0.72;
+  pointer-events: none;
+}
+.ni-toast-close:hover {
+  background: rgb(var(--ni-toast-tint) / var(--ni-toast-tint-strength));
+}
+.ni-toast-close:hover svg {
+  opacity: 1;
+}
+.ni-toast[data-long] .ni-toast-close {
+  margin-top: -4px;
+}
+/* News: all of the message opens it, but for its close button. */
+.ni-toast[data-kind='news'] {
+  position: relative;
+}
+.ni-toast-open {
+  text-align: inherit;
+}
+.ni-toast-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 24px;
+}
+.ni-toast[data-kind='news'] .ni-toast-close {
+  position: relative;
+  z-index: 1;
+}
+
+@media (min-width: 601px) {
+  /* The middle of what a call at the side leaves (lib/team-calls/call-place.ts). */
+  .ni-toaster[data-x-position='center'] {
+    left: calc(50% - var(--call-dock-w, 0px) / 2) !important;
+  }
+}
+@media (max-width: 600px) {
+  .ni-toaster[data-sonner-toaster] {
+    width: calc(100% - var(--mobile-offset-left) - var(--mobile-offset-right));
+  }
+  .ni-toast {
+    width: 100%;
+    min-height: 52px;
+    padding: 4px 4px 4px 16px;
+  }
+  .ni-toast[data-long] {
+    padding: 14px 4px 16px 16px;
+  }
+  .ni-toast-button,
+  .ni-toast-buttons .ni-toast-button {
+    height: 44px;
+    padding: 0 16px;
+  }
+  .ni-toast-buttons .ni-toast-button {
+    flex: 1 1 auto;
+  }
+  .ni-toast[data-long] > .ni-toast-button,
+  .ni-toast[data-long] .ni-toast-close {
+    margin-top: -11px;
+  }
+  .ni-toast-close {
+    width: 44px;
+    height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ni-toast {
+    animation: none;
+  }
+  .ni-toaster [data-sonner-toast] {
+    transition: none !important;
+  }
 }
 
 /* Email content is now rendered inside Shadow DOM — see email-content.tsx */
@@ -927,30 +1151,45 @@ mark[data-comment-id].active {
      it too. The percentage is of the box the token is used in. */
   --chat-reading-width: min(90%, var(--chat-reading-max));
 }
-/* Ink for what sits right on the app's sky (the chat's day lines, a
-   message's time, a reply's hook and its Copy / Read aloud / thumbs: Liam,
-   10-18). The theme alone can't say what's behind them (the sky is the
-   weather: in the light theme light by day and deep blue at night; in the
-   dark theme exposed for the dark), so the ink follows the sky's own tone,
-   which its controller marks on <html> (src/lib/sky/sky-tone.ts); with no
-   sky, the theme's muted foreground. An HSL triplet, used as
-   hsl(var(--sky-ink) / alpha). */
+/* Ink for what sits right on the app's background (the chat's day lines, a
+   message's time, a reply's hook and its Copy / Read aloud / thumbs): the
+   theme's own foreground, softened where it's used, so small words hold 4.5:1
+   on the plain background in both themes. An HSL triplet, used as
+   hsl(var(--chat-ink) / alpha). */
 :root {
-  --sky-ink: var(--muted-foreground);
+  --chat-ink: var(--foreground);
 }
-html[data-sky-tone='light'] {
-  --sky-ink: 222 28% 24%;
-}
-html[data-sky-tone='dark'] {
-  --sky-ink: 220 40% 96%;
-}
-/* What a reply leaves straight on the sky with no bubble behind it (its
-   Copy / Read aloud / thumbs, "via", "Stopped": data-on-sky, marked only in
-   the main chat, components/sky/on-sky.ts) takes the same plain ink as the
+/* What a reply leaves straight on the background with no bubble behind it (its
+   Copy / Read aloud / thumbs, "via", "Stopped": data-on-backdrop, marked only
+   in the main chat, lib/chat/on-backdrop.ts) takes the same plain ink as the
    day line's times. Unlayered, so it wins over their text-muted-foreground;
    a ghost button's hover still sets its own colour on its chip. */
-html[data-sky-tone] [data-on-sky] {
-  color: hsl(var(--sky-ink) / 0.7);
+[data-on-backdrop] {
+  color: hsl(var(--chat-ink) / 0.7);
+}
+/* Over the person's own photo or a see-through window nobody knows what's
+   behind the words: full ink, with a halo of the theme's background. */
+html:is([data-app-bg='custom'], [data-app-bg='glass']) :is([data-on-backdrop], [data-chat-day-line] > span, [data-message-time]) {
+  color: hsl(var(--chat-ink));
+}
+html:is([data-app-bg='custom'], [data-app-bg='glass']) :is([data-on-backdrop], [data-chat-day-line], [data-message-time], [data-chat-greeting], [data-reply-document]) {
+  text-shadow:
+    0 0 1px hsl(var(--background)),
+    0 0 2px hsl(var(--background)),
+    0 0 4px hsl(var(--background)),
+    0 0 8px hsl(var(--background)),
+    0 0 8px hsl(var(--background)),
+    0 0 16px hsl(var(--background));
+}
+/* The person's own bubble and a quoted message's capsule are thin glass: solid
+   enough there to carry their words over a photo as dark as the ink. (The wide
+   layout's own bubble has a solid colour of its own.) */
+html:is([data-app-bg='custom'], [data-app-bg='glass']):not([data-app-layout='wide']) .chat-user-bubble,
+html:is([data-app-bg='custom'], [data-app-bg='glass']) [data-reply-capsule] {
+  background-color: hsl(var(--background) / 0.85);
+}
+html:is([data-app-bg='custom'], [data-app-bg='glass']) :is([data-on-backdrop] svg, [data-thread-hook]) {
+  filter: drop-shadow(0 0 2px hsl(var(--background))) drop-shadow(0 0 2px hsl(var(--background)));
 }
 .chat-reading-col {
   /* The reading column is `min(90% of the chat strip, 634px)`. The strip is
@@ -1004,6 +1243,26 @@ html[data-sky-tone] [data-on-sky] {
 [data-chat-panel='deliverable'][data-joined] + .chat-panel-attachment {
   margin-left: calc(2.25rem + var(--chat-panel-inset));
   max-width: calc(100% - 2.25rem - var(--chat-panel-inset));
+}
+
+/* A folded reply's preview (reply-document.tsx): four lines of 28px set close
+   together, headings the size of the text, so its foot never cuts a line in
+   half. The full spacing is in the reader. */
+[data-reply-preview] .prose {
+  font-size: 16px;
+  line-height: 28px;
+}
+[data-reply-preview] .prose :is(p, ul, ol, li, blockquote, table, h1, h2, h3, h4, h5, h6) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+[data-reply-preview] .prose :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 16px;
+  line-height: 28px;
+  font-weight: 600;
+}
+[data-reply-preview] .prose hr {
+  display: none;
 }
 
 /* A kept page waits out of sight (show-tool-card.tsx, data-card-parked): its
@@ -1090,9 +1349,8 @@ html[data-sky-tone] [data-on-sky] {
      this line that shows randomly as you hover over different documents or
      projects"): hovering redraws part of the page, and Chromium redrew the
      blurred backdrop for that part only, so a band of it came out lighter
-     than the rest, edged with a straight line across the page. The sky
-     behind a page in front is held still (sky-activity's `full` hold) and
-     soft, so the blur showed almost nothing anyway. */
+     than the rest, edged with a straight line across the page. What's
+     behind a page in front is soft, so the blur showed almost nothing anyway. */
   html[data-app-rail] .card-page-layer [data-card-glass] {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -1162,6 +1420,23 @@ html[data-desktop] {
   -webkit-user-select: none;
   user-select: none;
   cursor: default;
+}
+
+/* The app opens on `/` and goes straight on to sign in: the homepage is never
+   seen (components/desktop/straight-to-sign-in-script.tsx), and sign in comes
+   up softly out of the empty window. */
+html[data-desktop] [data-home-page] {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-desktop] [data-sign-in-page] {
+    animation: sign-in-page 0.28s ease-out;
+  }
+  @keyframes sign-in-page {
+    from {
+      opacity: 0;
+    }
+  }
 }
 
 /* Content surfaces keep native text behavior: selection + I-beam. `.email-body`
@@ -1250,44 +1525,6 @@ html[data-desktop] :is(.overflow-y-auto, .overflow-auto, .overflow-x-auto) {
   .shimmer-text {
     animation: none;
   }
-}
-
-/* ── Sky pages ────────────────────────────────────────────────────────────
-   Every public page has the live sky behind it (components/sky/public-sky.tsx,
-   mounted once from the root providers; the signed-in app has its own). It
-   is a fixed layer at z -10 in the root stacking context, so <body>'s own
-   fill (bg-background, and fumadocs' base rule on the blog and docs) would
-   paint over it: transparent while it's mounted, with <html>'s background
-   still under the sky.
-
-   Text sits right on the sky, which is washed toward the page background
-   (lib/sky/marketing-sky.ts MARKETING_SKY_WASH) so it holds 4.5:1. The
-   muted grey can't on its own (it is tuned for a flat white or near-black
-   page), so on these pages it is a stronger grey and the wash does the rest:
-   22% in the light theme (the light sky's night is a deep navy, its stormy
-   corners darkest: lib/sky/__tests__/marketing-sky.test.ts measures it), 80%
-   in the dark one, for the site's own colours and fumadocs' alike.
-   Tailwind's `--color-*` are computed on :root, so the override is on them. */
-body:has([data-marketing-sky]) {
-  background-color: transparent;
-  --color-muted-foreground: hsl(0 0% 22%);
-  --color-fd-muted-foreground: hsl(0 0% 22%);
-}
-.dark body:has([data-marketing-sky]) {
-  --color-muted-foreground: hsl(0 0% 80%);
-  --color-fd-muted-foreground: hsl(0 0% 80%);
-}
-/* fumadocs sets the dark sidebar's own muted grey on its id (neutral.css). */
-.dark body:has([data-marketing-sky]) #nd-sidebar {
-  --color-fd-muted-foreground: hsl(0 0% 80%);
-}
-/* Docs: the open sidebar is a column of the page, so the sky shows through
-   it like the rest (no vertical band); its text holds 4.5:1 on the washed
-   sky with the greys above. A collapsed sidebar that slides out over the
-   page on hover, the mobile drawer, and the sticky header the page scrolls
-   under keep their own fills: they cover content, so they stay chrome. */
-body:has([data-marketing-sky]) #nd-sidebar[data-collapsed='false'] {
-  background-color: transparent;
 }
 
 /* The chat box sizes itself to its text (PromptInputTextarea, data-autosize):

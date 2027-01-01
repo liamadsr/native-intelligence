@@ -7,7 +7,9 @@ import { join, relative } from 'node:path'
  * the top bar's right header, beside the side panel's toggle (Liam, 11-09:
  * "move the capture button and make a component like the one we have on the
  * left"); below `md` (a phone, where that header doesn't show) in the main
- * chat's composer, left of the mic and Send (Liam, 2026-10-19). The old top
+ * chat's composer, left of the mic and Send (Liam, 2026-10-19). In the wide
+ * layout it is in the composer's "+" instead, in Code too, and at the end of
+ * the header only while the chat is hidden (12-27). The old top
  * bar Capture pill (top-bar/capture-bar-button, with its calendar) is no
  * longer rendered anywhere.
  *
@@ -18,6 +20,7 @@ import { join, relative } from 'node:path'
 
 const ROOT = process.cwd()
 const CHAT_INPUT = 'src/app/account/(dashboard)/chat/chat-input.tsx'
+const SIZE_CONTROLS = 'src/app/account/(dashboard)/chat-size-controls.tsx'
 const TOP_BAR = 'src/app/account/(dashboard)/top-bar/top-bar.tsx'
 
 /** Block comments (JSX `{/* … *\/}` included) and whole-line `//` comments. */
@@ -45,7 +48,7 @@ describe('Capture: the top bar’s right header from md up, the main chat’s co
   const input = strip(readFileSync(join(ROOT, CHAT_INPUT), 'utf8'))
 
   it('is rendered in the top bar’s right header and, for a phone only, in the main chat’s composer', () => {
-    expect(renderedIn('<ComposerCaptureButton').sort()).toEqual([CHAT_INPUT, TOP_BAR].sort())
+    expect(renderedIn('<ComposerCaptureButton').sort()).toEqual([CHAT_INPUT, SIZE_CONTROLS, TOP_BAR].sort())
     // The composer's: the main chat's, below md only.
     const phoneOnly = input.indexOf('data-composer-capture-phone-only="" className="contents md:hidden"')
     expect(phoneOnly).toBeGreaterThan(-1)
@@ -64,12 +67,24 @@ describe('Capture: the top bar’s right header from md up, the main chat’s co
 
   it('sits right of the row’s spacer, left of the mic and the send slot', () => {
     const spacer = input.indexOf('<div className="min-w-0 flex-1" />')
-    const capture = input.indexOf('<ComposerCaptureButton')
-    const mic = input.indexOf('<DictationButton', capture)
-    const send = input.indexOf('<PromptInputActions className="shrink-0">', capture)
+    const capture = input.indexOf('<ComposerCaptureButton recording={recording} />')
+    const mic = input.indexOf('withMicPicker(micSpot, false)', capture)
+    const send = input.indexOf('<PromptInputActions className={pickerByMic', capture)
     expect(spacer).toBeGreaterThan(-1)
     expect(spacer).toBeLessThan(capture)
     expect(capture).toBeLessThan(mic)
     expect(mic).toBeLessThan(send)
+  })
+
+  it('is in the "+" in the wide layout, after a recording’s timer, whatever the chat is', () => {
+    const wide = input.indexOf('{widePlus && recording && (')
+    const timer = input.indexOf('{recording.isRecording && <ComposerRecordingPill recording={recording} />}', wide)
+    const plus = input.indexOf('<ComposerPlusMenu', timer)
+    expect(wide).toBeGreaterThan(-1)
+    expect(timer).toBeGreaterThan(wide)
+    expect(plus).toBeGreaterThan(timer)
+    // The other layouts' own "+" follows, and never beside it.
+    expect(input.indexOf('{!widePlus && (')).toBeGreaterThan(plus)
+    expect(renderedIn('<ComposerPlusMenu')).toEqual([CHAT_INPUT])
   })
 })

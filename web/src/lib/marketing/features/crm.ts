@@ -2,15 +2,14 @@ import type { FeaturePage } from './types'
 
 export const crm: FeaturePage = {
   slug: 'crm',
-  name: 'CRM',
-  title: 'A CRM without data entry.',
-  lead: 'Companies, contacts and deals build up from your mail, meetings and calendar. Notes, history and deal stages stay current without anyone logging them.',
+  name: 'Customers',
+  title: 'A customer list that fills itself in.',
+  lead: 'After an email or a recorded call, it updates that customer’s notes and where the sale stands. If it gets one wrong, you can undo it.',
   worksWith: 'Bring your list over from HubSpot or a spreadsheet',
   metaTitle: 'CRM: companies, contacts and deals',
   metaDescription:
     'A built-in CRM whose contacts, companies and deals fill in from your mail, meetings and calendar. Bring your list over from HubSpot or a spreadsheet.',
   intro: [
-    'A CRM is only as good as what people type into it, and after a busy week nobody types much. The history of an account ends up spread across inboxes, call notes and people’s heads.',
     'Native Intelligence keeps the record from the work itself. Mail links to the people in it, meetings land on the contacts who were there, and when a call or an email says a deal moved, the deal moves, with an Undo.',
   ],
   demo: 'crm-autolog',
@@ -37,6 +36,7 @@ export const crm: FeaturePage = {
       nav: 'Deals',
       title: 'Deals in pipelines you shape.',
       body: 'A pipeline holds your deals in stages you name, shown as a board you drag cards across. Add the fields your team tracks, from amounts and dates to owners and links to contacts.',
+      demo: 'deals',
     },
     {
       id: 'kept-current',

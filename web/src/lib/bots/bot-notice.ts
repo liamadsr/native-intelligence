@@ -181,7 +181,7 @@ export function noticeWorkItemId(notice: Pick<BotNoticeRow, 'metadata' | 'target
  * the desktop overlay's bubble lists these), newest first as held, leaving out
  * any about a work item the bubble already lists (`listed`: its card says it).
  * `ownerOf` says who stands for the teammate a notice names (one face: an
- * area face's notices are its workspace's Assistant's; agent-face.ts
+ * area face's notices are its workspace's Assistant's; agent-teammate.ts
  * teammateOwnerOf), each itself by default.
  */
 export function unreadNoticesOf<T extends BotNoticeRow>(

@@ -6,12 +6,12 @@
  *
  *   change: { archive?, read?, star?, add_labels?, remove_labels?, mute? },
  *     as update_email_thread takes them.
- *   → 200 { changed, threads: [{ thread_id, status, out_of_inbox?, reason?, error? }] }:
+ *   → 200 { changed, threads: [{ thread_id, status, out_of_inbox?, reason?, error?, account? }] }:
  *     what changed (an already-undone thread is 'unchanged', so a retry is
  *     safe). out_of_inbox ('gone' | 'trash' | 'spam'): an archive or mute of a
  *     thread that isn't in the inbox at all (deleted at the mailbox, or in
  *     Trash or Spam); the index now says so. reason: a failure's code, its
- *     error the same in plain words.
+ *     error the same in plain words; account: the mailbox, for 'permission'.
  *   → 400 a bad body, an empty change, or a flag's own name as a label.
  *
  * The person's own click is their yes: no ten-thread confirmation here. Each
@@ -73,6 +73,8 @@ export async function POST(request: NextRequest) {
       ...(o.outOfInbox ? { out_of_inbox: o.outOfInbox } : {}),
       ...(o.reason ? { reason: o.reason } : {}),
       ...(o.error ? { error: o.error } : {}),
+      // The mailbox that refused, so the person knows which one to fix.
+      ...(o.reason === 'permission' && o.account ? { account: o.account } : {}),
     })),
   })
 }

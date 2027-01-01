@@ -19,7 +19,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/app/account/workspace-switcher', () => ({ useWorkspaceId: () => 'ws-1', useCurrentMemberId: () => 'm-1' }))
 const copied: string[] = []
 vi.mock('@/lib/clipboard', () => ({ copyTextToClipboard: vi.fn(async (t: string) => (copied.push(t), true)) }))
@@ -141,7 +141,12 @@ async function openPanel(columns: unknown[] = COLUMNS, pipeline = false) {
 }
 
 describe('the Form entry on the table’s page', () => {
-  const formButton = () => [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Form')
+  // In the header's More menu.
+  const formButton = async () => {
+    await act(async () => document.querySelector('[data-table-menu]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+    await flush()
+    return [...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.trim() === 'Forms')
+  }
   async function openTable() {
     await act(async () => root.render(<TableDetail tableId={T} onBack={() => {}} />))
     await flush()
@@ -149,7 +154,7 @@ describe('the Form entry on the table’s page', () => {
 
   it('shows to someone who can change the table, and opens the panel', async () => {
     await openTable()
-    await click(formButton())
+    await click(await formButton())
     expect(panel()).toBeTruthy()
     expect(calls.some((c) => c.url === `/api/account/tables/${T}/forms` && c.method === 'GET')).toBe(true)
   })
@@ -157,7 +162,7 @@ describe('the Form entry on the table’s page', () => {
   it('shows on a pipeline too: each submission is a new deal', async () => {
     tableExtra = { kind: 'pipeline' }
     await openTable()
-    await click(formButton())
+    await click(await formButton())
     expect(text()).toContain('it adds a deal to Fernhill leads')
   })
 
@@ -168,7 +173,7 @@ describe('the Form entry on the table’s page', () => {
     tableExtra = extra
     await openTable()
     expect(container.textContent).toContain('Fernhill leads')
-    expect(formButton()).toBeUndefined()
+    expect(await formButton()).toBeUndefined()
   })
 })
 

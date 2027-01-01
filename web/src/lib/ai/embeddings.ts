@@ -1,6 +1,7 @@
 import { embed as aiEmbed, embedMany } from 'ai'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { logUsage, extractGatewayCost } from '@/lib/ai/auth'
+import { isFreeAccountError, onFreeAccount, refuseOurModels } from '@/lib/billing/free-account.server'
 import { gatewayTelemetry } from '@/lib/ai/gateway-telemetry'
 import { parseOutline, splitLines } from '@/lib/documents/markdown-structure'
 
@@ -46,9 +47,12 @@ function chunkText(
  * Generate embedding for a single text.
  *
  * Routes through the Vercel AI Gateway. When `userId` is supplied, usage is
- * logged to `ai_usage_logs` with the Gateway-reported marketCost.
+ * logged to `ai_usage_logs` with the Gateway-reported marketCost. A free
+ * account is refused (FreeAccountError): searches then match words only
+ * (embed-query.ts), and what is saved is found by its words.
  */
 export async function embed(text: string, userId?: string, feature = 'embed_single'): Promise<number[]> {
+  await refuseOurModels(userId, feature)
   const startTime = Date.now()
 
   const result = await aiEmbed({
@@ -80,6 +84,7 @@ export async function embed(text: string, userId?: string, feature = 'embed_sing
  * Respects OpenAI's batch size limits.
  */
 export async function batchEmbed(texts: string[], userId?: string, feature = 'embed_batch'): Promise<number[][]> {
+  if (texts.length > 0) await refuseOurModels(userId, feature)
   const allEmbeddings: number[][] = []
   const startTime = Date.now()
   let totalTokens = 0
@@ -178,8 +183,16 @@ export async function indexCapture(
     )
   }
 
-  // 2. Generate embeddings (none for an emptied capture: its chunks are cleared)
-  const embeddings = taggedChunks.length ? await batchEmbed(taggedChunks.map((c) => c.text), userId) : []
+  // 2. Generate embeddings (none for an emptied capture: its chunks are cleared).
+  //    A free account gets none: the capture is saved, and found by its words.
+  let embeddings: number[][] = []
+  try {
+    if (taggedChunks.length) embeddings = await batchEmbed(taggedChunks.map((c) => c.text), userId)
+  } catch (err) {
+    if (!isFreeAccountError(err)) throw err
+    // What was indexed while they paid is cleared: its words may be gone from the capture.
+    taggedChunks = []
+  }
 
   // 3. Replace the old chunks with the new ones, tagged by source
   const rows = taggedChunks.map((chunk, index) => ({
@@ -300,7 +313,7 @@ export async function indexDocument(
   workspaceId: string | null = null,
 ) {
   const text = (content ?? '').trim()
-  const chunks = text.length < MIN_DOCUMENT_INDEX_CHARS ? [] : chunkDocument(text)
+  let chunks = text.length < MIN_DOCUMENT_INDEX_CHARS ? [] : chunkDocument(text)
 
   // What the document has now (text and heading only: no vectors read), in
   // its own workspace: chunks never cross workspaces (migration 365).
@@ -311,6 +324,13 @@ export async function indexDocument(
     ((existing ?? []) as Array<{ chunk_text: string; heading: string | null }>).map((r) => chunkKey({ text: r.chunk_text, heading: r.heading ?? null })),
   )
   if (chunks.length === 0 && have.size === 0) return { chunksCreated: 0, chunksEmbedded: 0 }
+
+  // A free account: the document is found by its words (document.fts), and what
+  // was indexed while they paid is cleared, since those words may have been edited out.
+  if (chunks.length > 0 && (await onFreeAccount(userId))) {
+    if (have.size === 0) return { chunksCreated: 0, chunksEmbedded: 0 }
+    chunks = []
+  }
 
   const embedRows = async (all: boolean) => {
     const toEmbed = chunks.filter((c) => all || !have.has(chunkKey(c)))

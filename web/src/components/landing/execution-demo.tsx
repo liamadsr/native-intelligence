@@ -2,9 +2,9 @@
 
 /**
  * Landing demo of an action an agent takes on: the action's record as it
- * opens in the chat (DemoCard), drawn the way the action's panel draws it
+ * opens as a page of the full-width window (DemoWindow), drawn the way the action's panel draws it
  * (app/account/(dashboard)/views/action-detail-panel.tsx): the Details /
- * Agents tabs, and the Properties rail (status, priority, assignee, due date,
+ * Agents tabs, and the properties in the right column (status, priority, assignee, due date,
  * project, pull request). On the Agents tab the coding agent works through
  * its plan, the product's PlanChecklist (components/work/plan-checklist.tsx),
  * and reports back in a chat reply (ChatMessageList, as a run's chat draws
@@ -13,13 +13,13 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import type { UIMessage } from '@ai-sdk/react'
-import { Bot, Calendar, Circle, Flag, FolderOpen, GitPullRequest, User } from 'lucide-react'
+import { Bot, Calendar, Circle, Flag, FolderOpen, GitPullRequest, SquareCheck, User } from 'lucide-react'
 import { ChatMessageList } from '@/app/account/(dashboard)/chat/chat-message-list'
 import { MessageInteractionsContext, type MessageInteractions } from '@/app/account/(dashboard)/chat/message-interactions'
 import { PlanChecklist } from '@/components/work/plan-checklist'
 import type { PlanStep } from '@/lib/work/plan'
 import { cn } from '@/lib/utils'
-import { DemoCard, DemoSky, DemoTabs } from './demo-card'
+import { DemoWindow } from './demo-window'
 
 const PLAN = [
   'Read the action, its meeting and the API Redesign project',
@@ -63,48 +63,48 @@ export function ExecutionDemo() {
   )
 
   return (
-    <DemoSky className="p-3 sm:p-4">
-      <div className="[zoom:0.8]">
-        <DemoCard title="Draft the v2 API schema and share it for review" className="h-[600px]">
-          <DemoTabs active="Agents" tabs={[{ label: 'Details' }, { label: 'Agents' }]} />
-          <div className="flex min-h-0 flex-1">
-            <div className="min-w-0 flex-1 space-y-4 px-6 pb-6 pt-3">
-              <div className="flex items-center gap-2 text-sm">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted">
-                  <Bot className="h-3.5 w-3.5 text-muted-foreground" />
-                </span>
-                <span className="font-medium">Coding agent</span>
-                <span className="text-muted-foreground">
-                  {step === 0 ? 'starting…' : done ? 'finished' : 'working'}
-                </span>
-              </div>
-              <div className="rounded-xl border border-border/60 bg-background/50 p-3">
-                <p className="mb-2 text-[11px] font-medium text-muted-foreground">Plan</p>
-                <PlanChecklist steps={steps} live={!done} />
-              </div>
-              <div className={cn('transition-opacity duration-500', done ? 'opacity-100' : 'opacity-0')}>
-                <MessageInteractionsContext.Provider value={INTERACTIONS}>
-                  <ChatMessageList messages={messages} latestUserMessageId={null} userAvatarUrl={null} userInitials="AR" />
-                </MessageInteractionsContext.Provider>
-              </div>
-            </div>
-
-            <aside className="hidden w-56 shrink-0 border-l border-border/60 p-3 pt-4 sm:block">
-              <Row icon={<Circle className="h-4 w-4 shrink-0 transition-colors duration-500" style={{ color: status.color }} fill={status.color} />}>
-                {status.name}
-              </Row>
-              <Row icon={<Flag className="h-4 w-4 shrink-0 text-orange-500" />}>High</Row>
-              <Row icon={<User className="h-4 w-4 shrink-0 text-muted-foreground" />}>Alex Rivera</Row>
-              <Row icon={<Calendar className="h-4 w-4 shrink-0 text-muted-foreground" />}>Oct 28, 2026</Row>
-              <Row icon={<FolderOpen className="h-4 w-4 shrink-0 text-muted-foreground" />}>API Redesign</Row>
-              <Row icon={<GitPullRequest className="h-4 w-4 shrink-0 text-muted-foreground" />} muted={!done}>
-                {done ? '#482 · acme/api-v2' : 'Link pull request'}
-              </Row>
-            </aside>
-          </div>
-        </DemoCard>
+    <DemoWindow
+      title="Draft the v2 API schema and share it for review"
+      icon={SquareCheck}
+      className="h-[540px]"
+      tabs={[{ label: 'Details' }, { label: 'Agents' }]}
+      activeTab="Agents"
+      properties={
+        <>
+          <Row icon={<Circle className="h-4 w-4 shrink-0 transition-colors duration-500" style={{ color: status.color }} fill={status.color} />}>
+            {status.name}
+          </Row>
+          <Row icon={<Flag className="h-4 w-4 shrink-0 text-orange-500" />}>High</Row>
+          <Row icon={<User className="h-4 w-4 shrink-0 text-muted-foreground" />}>Alex Rivera</Row>
+          <Row icon={<Calendar className="h-4 w-4 shrink-0 text-muted-foreground" />}>Oct 28, 2026</Row>
+          <Row icon={<FolderOpen className="h-4 w-4 shrink-0 text-muted-foreground" />}>API Redesign</Row>
+          <Row icon={<GitPullRequest className="h-4 w-4 shrink-0 text-muted-foreground" />} muted={!done}>
+            {done ? '#482 · acme/api-v2' : 'Link pull request'}
+          </Row>
+        </>
+      }
+    >
+      <div className="space-y-4 px-6 pb-6 pt-3">
+        <div className="flex items-center gap-2 text-sm">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted">
+            <Bot className="h-3.5 w-3.5 text-muted-foreground" />
+          </span>
+          <span className="font-medium">Coding agent</span>
+          <span className="text-muted-foreground">
+            {step === 0 ? 'starting…' : done ? 'finished' : 'working'}
+          </span>
+        </div>
+        <div className="rounded-xl border border-border/60 bg-background/50 p-3">
+          <p className="mb-2 text-[11px] font-medium text-muted-foreground">Plan</p>
+          <PlanChecklist steps={steps} live={!done} />
+        </div>
+        <div className={cn('transition-opacity duration-500', done ? 'opacity-100' : 'opacity-0')}>
+          <MessageInteractionsContext.Provider value={INTERACTIONS}>
+            <ChatMessageList messages={messages} latestUserMessageId={null} userAvatarUrl={null} userInitials="AR" />
+          </MessageInteractionsContext.Provider>
+        </div>
       </div>
-    </DemoSky>
+    </DemoWindow>
   )
 }
 

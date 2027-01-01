@@ -62,6 +62,7 @@ import type { Tool } from 'ai'
 import type { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { apiError, conflict, forbidden } from '@/lib/api-errors'
+import type { OwnAgentWork } from '@/lib/billing/free-account.server'
 import { checkUsageLimits } from '@/lib/ai/auth'
 import { chatModelPolicy, type ChatModelPolicy } from '@/lib/ai/models'
 import { SURFACE_MODELS } from '@/lib/ai/model-defaults'
@@ -92,6 +93,7 @@ import { macNativeToolEntries } from './agent-seams'
 import { codeRequestIdOf } from './code-thread'
 import { readSessionWorker } from './session-worker'
 import { chatTurnOfKey, type ChatTurnJob } from './chat-turn-key'
+import { ownAgentTaskOfKey } from './own-agent-task-key'
 import { workerLabel } from '@/lib/environments/types'
 import { workerCeiling } from './worker-tools'
 import { LOCAL_AGENT_MODEL_SLUG, checkSessionToken, type TokenSessionRow } from './relay'
@@ -121,7 +123,7 @@ export function localModelFromClaimBody(body: Record<string, unknown>): boolean 
  */
 const MAC_SESSION_COLUMNS =
   'conversation_id, started_by, mode, request, created_at, idempotency_key, local_model, start_words, ' +
-  'folder:device_folder!folder_id(label), device:user_device!local_agent_session_device_fk(name)'
+  'folder:device_folder!folder_id(label), device:user_device!local_agent_session_device_fk(name, app_version)'
 
 interface MacSessionRow extends TokenSessionRow {
   conversation_id: string | null
@@ -133,7 +135,7 @@ interface MacSessionRow extends TokenSessionRow {
   local_model: boolean | null
   start_words: string[] | null
   folder?: { label?: string | null } | null
-  device?: { name?: string | null } | null
+  device?: { name?: string | null; app_version?: string | null } | null
 }
 
 /** The job, as the checks proved it. */
@@ -210,7 +212,7 @@ export interface BackgroundBody {
   /** What the job works on: a work run (734), the only subject before the main agent's turns. */
   subject?: 'work_run'
   claims: ModelTokenClaims
-  session: { id: string; userId: string; workspaceId: string; agentRunId: string; worker: string }
+  session: { id: string; userId: string; workspaceId: string; agentRunId: string; worker: string; /** Its computer's desktop app. */ appVersion?: string | null }
 }
 
 /**
@@ -239,6 +241,29 @@ export interface ChatTurnBackgroundBody {
     createdAt: string
     startWords: string[]
     deviceName: string
+    /** Its computer's desktop app. */
+    appVersion?: string | null
+  }
+}
+
+/**
+ * A background job that does one short task (store.ts createOwnAgentTaskSession,
+ * migration 742): no run, its task in its key. Served by background-tools.ts
+ * taskToolsAnswer and taskToolCall alone.
+ */
+export interface TaskBackgroundBody {
+  background: true
+  subject: 'task'
+  claims: ModelTokenClaims
+  session: {
+    id: string
+    userId: string
+    workspaceId: string
+    worker: string
+    /** The own_agent_task row. */
+    taskId: string
+    deviceName: string
+    appVersion?: string | null
   }
 }
 
@@ -285,8 +310,8 @@ export const BACKGROUND_JOB_CODE = 'BACKGROUND_JOB'
  * its run and coding agent read from its row.
  */
 export async function authorizeMacBody(request: Request, svc: SupabaseClient): Promise<MacBody | Response>
-export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background: 'allow' }): Promise<MacBody | BackgroundBody | ChatTurnBackgroundBody | Response>
-export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background?: 'allow' } = {}): Promise<MacBody | BackgroundBody | ChatTurnBackgroundBody | Response> {
+export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background: 'allow' }): Promise<MacBody | BackgroundBody | ChatTurnBackgroundBody | TaskBackgroundBody | Response>
+export async function authorizeMacBody(request: Request, svc: SupabaseClient, opts: { background?: 'allow' } = {}): Promise<MacBody | BackgroundBody | ChatTurnBackgroundBody | TaskBackgroundBody | Response> {
   const checked = await checkSessionToken<MacSessionRow>(request, svc, MAC_SESSION_COLUMNS)
   if (!checked.ok) return checked.response
   const { claims, session } = checked
@@ -333,6 +358,25 @@ export async function authorizeMacBody(request: Request, svc: SupabaseClient, op
           createdAt: session.created_at,
           startWords: wordsOf(session.start_words),
           deviceName: session.device?.name?.trim() || 'your computer',
+          appVersion: session.device?.app_version ?? null,
+        },
+      }
+    }
+    // One short task (742): its row in its key.
+    const taskId = row && !row.agent_run_id ? ownAgentTaskOfKey(session.idempotency_key) : null
+    if (taskId && row?.worker) {
+      return {
+        background: true,
+        subject: 'task',
+        claims,
+        session: {
+          id: session.id,
+          userId: session.user_id,
+          workspaceId: session.workspace_id,
+          worker: row.worker,
+          taskId,
+          deviceName: session.device?.name?.trim() || 'your computer',
+          appVersion: session.device?.app_version ?? null,
         },
       }
     }
@@ -340,7 +384,7 @@ export async function authorizeMacBody(request: Request, svc: SupabaseClient, op
     return {
       background: true,
       claims,
-      session: { id: session.id, userId: session.user_id, workspaceId: session.workspace_id, agentRunId: row.agent_run_id, worker: row.worker },
+      session: { id: session.id, userId: session.user_id, workspaceId: session.workspace_id, agentRunId: row.agent_run_id, worker: row.worker, appVersion: session.device?.app_version ?? null },
     }
   }
   if (!session.conversation_id) {
@@ -388,11 +432,13 @@ export function workerJobRefusal(): Response {
  * ChatGPT free tier: a person on their own plan goes on, since the Mac body's
  * model runs on their plan (the relay's plan path) and web-tools.ts runs its
  * search on the plan too, never Exa; everyone else is checked as before.
+ * `ownAgent`: a free account (migration 746) goes on only where the caller is
+ * its own coding agent at work.
  */
-export async function usageRefusal(userId: string, workspaceId: string): Promise<Response | null> {
+export async function usageRefusal(userId: string, workspaceId: string, opts: { ownAgent?: OwnAgentWork } = {}): Promise<Response | null> {
   try {
     // With the session's own workspace: the Mac body's token names none.
-    await checkUsageLimits(userId, undefined, { chatgptPlan: true, workspaceId })
+    await checkUsageLimits(userId, undefined, { chatgptPlan: true, workspaceId, ...(opts.ownAgent ? { ownAgent: opts.ownAgent } : {}) })
     return null
   } catch (err) {
     if (err instanceof Response) return err

@@ -30,7 +30,7 @@
  *    background jobs are off → asks the computer (`backgroundAgent`); the row
  *    list then shows "Confirm on <computer>…" and the answer, and a yes reads
  *    the providers and the jobs again. An agent that can't (Codex on an app
- *    older than 0.2.123, GitHub Copilot older than 0.2.126), or a
+ *    older than 0.2.123, GitHub Copilot older than 0.2.127), or a
  *    computer that is offline, is listed but can't be picked, with why;
  *    so is a coding agent the computer doesn't offer (not installed or
  *    allowed there, or an older app on a local model), with how to set it up;
@@ -42,6 +42,8 @@
  *  - no computer at all: "A computer of yours", the desktop app's download.
  * With nothing left to add, the menu says so in one line.
  */
+import { usePlans } from '@/hooks/use-plans'
+import { fromPrice } from '@/lib/billing/plans'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, Cpu, Download, MessageCircle, Monitor, Network, Plus, Sparkles, Terminal, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -67,6 +69,7 @@ import {
   ServerDetail,
   serverModels,
   serverOfferedToJobs,
+  useLocalModelAsk,
 } from './provider-details'
 import { useComputerAsk, type AskBody } from './use-computer-ask'
 
@@ -85,6 +88,22 @@ export function configuredServers(computer: EngineComputer): LocalModelServerVie
   const lm = computer.localModels
   if (!lm) return []
   return lm.servers.filter((s) => s.allowed || lm.chosen?.server === s.id || s.addedByYou)
+}
+
+/**
+ * What a computer's agent is set to when no server row here can say it: the
+ * model's app is gone from it, or the choice can't be read. Its agent can't
+ * start until that changes, so it gets a row with "Use our models". Null: a
+ * listed server shows it, it uses our models, or the computer says nothing.
+ */
+export function strandedModel(computer: EngineComputer): string | null {
+  const lm = computer.localModels
+  if (!lm?.canRunLocal) return null
+  if (!lm.chosen) return 'The model its agent uses can’t be read any more'
+  const { server, model } = lm.chosen
+  if (!server || !model || lm.servers.some((s) => s.id === server)) return null
+  const app = server === 'ollama' ? 'Ollama' : server === 'lmstudio' ? 'LM Studio' : null
+  return `Its agent uses ${model}, and ${app ? `${app} isn’t on` : `the server at ${server} isn’t set up on`} this Mac any more`
 }
 
 function modelsWords(n: number): string {
@@ -332,6 +351,7 @@ function ProviderRows({ data, onChanged }: { data: EnginesResponse; onChanged: (
   const connected = chatgptConnected(data)
   const free = data.plan === 'chatgpt'
   const conn = data.chatgpt.connection
+  const from = fromPrice(usePlans())
   return (
     <>
       <ProviderRow
@@ -341,6 +361,8 @@ function ProviderRows({ data, onChanged }: { data: EnginesResponse; onChanged: (
         line={
           ours.costUsd !== null && ours.costUsd > 0 ? (
             <span data-engine-cost="">{formatUsd(ours.costUsd)} in the last 30 days</span>
+          ) : data.plan === 'free_account' ? (
+            `${from ? `With a paid plan, ${from}` : 'With a paid plan'}. Your jobs run in your own Claude Code.`
           ) : (
             'Every job runs here unless you choose another place for it.'
           )
@@ -372,8 +394,10 @@ function ProviderRows({ data, onChanged }: { data: EnginesResponse; onChanged: (
 function ComputerRows({ computer, onChanged }: { computer: EngineComputer; onChanged: () => void }) {
   const seen = seenLine(computer)
   const agents = (computer.backgroundAgents ?? []).filter((a) => a.state === 'on')
+  const stranded = strandedModel(computer)
   return (
     <>
+      {stranded && <StrandedModelRow computer={computer} line={stranded} onChanged={onChanged} />}
       {configuredServers(computer).map((s) => {
         const n = serverModels(s).length
         const what = s.refused ?? (n > 0 ? modelsWords(n) : s.running ? 'No models' : 'Not running')
@@ -403,6 +427,29 @@ function ComputerRows({ computer, onChanged }: { computer: EngineComputer; onCha
         />
       ))}
     </>
+  )
+}
+
+/** A computer whose agent's model is gone or unreadable ({@link strandedModel}), and the way back: our models, asked of it as any change. */
+function StrandedModelRow({ computer, line, onChanged }: { computer: EngineComputer; line: string; onChanged: () => void }) {
+  const { ask, send } = useLocalModelAsk(computer.deviceId, onChanged)
+  const busy = ask?.kind === 'asking' || ask?.kind === 'waiting'
+  return (
+    <li data-provider="stranded" data-provider-device={computer.deviceId} className="flex items-center gap-3 px-4 py-3">
+      <ProviderIcon icon={Monitor} />
+      <div className="min-w-0 flex-1">
+        <p data-provider-name="" className="truncate text-sm font-medium">
+          {computer.name}
+        </p>
+        <p data-provider-line="" className="text-xs text-muted-foreground">
+          {line}
+        </p>
+        <AskLine ask={ask} name={computer.name} />
+      </div>
+      <button type="button" data-engine-use-ours="" disabled={busy || !canAskComputer(computer)} onClick={() => void send('relay', null)} className={HEADER_BUTTON}>
+        Use our models
+      </button>
+    </li>
   )
 }
 

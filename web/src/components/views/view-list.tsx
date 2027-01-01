@@ -65,6 +65,9 @@ interface ViewListProps {
    */
   onLoadGroup?: (groupKey: string) => void
   groupLoadState?: Record<string, GroupLoadState>
+  /** Which groups are folded, for a page that keeps it itself (its keys walk only the rows on screen); with `onGroupToggle`. */
+  foldedGroups?: ReadonlySet<string>
+  onGroupToggle?: (groupKey: string, collapsed: boolean) => void
 }
 
 
@@ -75,7 +78,7 @@ export function ViewList({
   onPatch, pickerContext, canEdit,
   flowStatusIds,
   treeEnabled, getChildren,
-  onLoadGroup, groupLoadState,
+  onLoadGroup, groupLoadState, foldedGroups, onGroupToggle,
 }: ViewListProps) {
   // Only show ⚡ when the list is grouped by workflow_state status; for any
   // other grouping field a status flow has no relationship to the group.
@@ -127,6 +130,8 @@ export function ViewList({
             flows={showFlowIndicators ? flowsForGroup(group, flowStatusIds) : undefined}
             onLoadGroup={onLoadGroup}
             loadState={groupLoadState?.[group.key]}
+            folded={foldedGroups?.has(group.key)}
+            onToggle={onGroupToggle}
             groupField={config.grouping?.field ?? null}
             subGroupField={config.sub_grouping?.field ?? null}
           />
@@ -460,7 +465,7 @@ function GroupSection({
   group, entityType, displayProperties, selectedItemId, onItemSelect,
   selectionActive, checkedIds, onToggleCheck,
   onPatch, pickerContext, canEdit, onComposeChange, flows,
-  onLoadGroup, loadState,
+  onLoadGroup, loadState, folded, onToggle,
   groupField = null, subGroupField = null, parentPreset,
 }: {
   group: GroupedResults
@@ -484,6 +489,9 @@ function GroupSection({
   flows?: FlowRef[]
   onLoadGroup?: (groupKey: string) => void
   loadState?: GroupLoadState
+  /** Folded or not, said by the page; absent: the group keeps it itself. */
+  folded?: boolean
+  onToggle?: (groupKey: string, collapsed: boolean) => void
   /** The field this level is grouped by, and the one under it: the + presets the composer to the group (group-create.ts). */
   groupField?: string | null
   subGroupField?: string | null
@@ -493,8 +501,14 @@ function GroupSection({
   // A finished group whose rows are not loaded starts collapsed, with its
   // count: opening it is what loads it (lib/views/lazy-done-groups.ts).
   const lazy = isLazyGroup(group) && !!onLoadGroup
-  const [collapsed, setCollapsed] = React.useState(lazy)
-  const toggle = () => setCollapsed(!collapsed)
+  const [ownCollapsed, setOwnCollapsed] = React.useState(lazy)
+  const collapsed = folded ?? ownCollapsed
+  const toggle = () => {
+    setOwnCollapsed(!collapsed)
+    onToggle?.(group.key, !collapsed)
+  }
+  // What a page says under a group with nothing in it.
+  const note = typeof group.metadata?.note === 'string' && !(group.items?.length) ? group.metadata.note : null
   // Open and not loaded: load it. On expand, and again when the list's query
   // changes under an open group (a new filter starts its pages over).
   const needsLoad = lazy && !collapsed && !loadState?.loaded && !loadState?.loading
@@ -511,7 +525,7 @@ function GroupSection({
   return (
     <div>
       {/* Its chevron in the rows' checkbox gutter, its label on the rows' line (entity-row.tsx ROW_GUTTER_PX). */}
-      <div className="flex items-center w-full pl-[18px] pr-4 py-2 hover:bg-muted/30 transition-colors group">
+      <div data-list-group={group.key} className="flex items-center w-full pl-[18px] pr-4 py-2 hover:bg-muted/30 transition-colors group">
         <button
           onClick={toggle}
           className="flex items-center gap-2 text-left"
@@ -580,13 +594,15 @@ function GroupSection({
               onComposeChange={onComposeChange}
             />
           )}
-          {lazy && (
+          {note && <p data-group-note="" className="pb-2.5 pl-7 pr-4 pt-1.5 text-sm text-muted-foreground">{note}</p>}
+          {lazy && !note && (
             <LazyGroupTail
               groupKey={group.key}
               count={groupCount(group)}
               shown={group.items?.length ?? 0}
               loadState={loadState}
               onLoadGroup={onLoadGroup!}
+              manual={group.metadata?.manual === true}
             />
           )}
         </div>
@@ -599,17 +615,19 @@ function GroupSection({
  * The end of an opened finished group: loading, or the next page as the tail
  * scrolls in (with a button for when it does not scroll).
  */
-function LazyGroupTail({ groupKey, count, shown, loadState, onLoadGroup }: {
+function LazyGroupTail({ groupKey, count, shown, loadState, onLoadGroup, manual = false }: {
   groupKey: string
   count: number
   shown: number
   loadState?: GroupLoadState
   onLoadGroup: (groupKey: string) => void
+  /** Only its button loads more: under a filter the page applies itself, the tail would read every page in turn. */
+  manual?: boolean
 }) {
   const sentinelRef = React.useRef<HTMLDivElement>(null)
   const more = !!loadState?.loaded && loadState.hasMore && !loadState.loading
   React.useEffect(() => {
-    if (!more) return
+    if (!more || manual) return
     const el = sentinelRef.current
     if (!el || typeof IntersectionObserver === 'undefined') return
     const io = new IntersectionObserver(
@@ -618,7 +636,7 @@ function LazyGroupTail({ groupKey, count, shown, loadState, onLoadGroup }: {
     )
     io.observe(el)
     return () => io.disconnect()
-  }, [more, groupKey, onLoadGroup])
+  }, [more, manual, groupKey, onLoadGroup])
 
   if (loadState?.loading || !loadState?.loaded) {
     return <div className="py-2 pl-[30px] text-xs text-muted-foreground" data-lazy-group-loading="">Loading…</div>
@@ -627,7 +645,7 @@ function LazyGroupTail({ groupKey, count, shown, loadState, onLoadGroup }: {
     return (
       <div ref={sentinelRef} className="py-1.5 pl-[30px]">
         <button type="button" onClick={() => onLoadGroup(groupKey)} className="text-xs text-muted-foreground hover:text-foreground">
-          Show more ({Math.max(0, count - shown)})
+          Show more{count > shown ? ` (${count - shown})` : ''}
         </button>
       </div>
     )

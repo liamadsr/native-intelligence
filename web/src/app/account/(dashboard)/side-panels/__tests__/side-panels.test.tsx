@@ -74,17 +74,15 @@ vi.mock('../connections-section', () => ({
   connectionsSummary: () => connectors.summary,
 }))
 vi.mock('@/hooks/recording-context', () => ({ useOptionalRecordingStable: () => null }))
-// The computer card's bot: watched exactly while its surface is (the panel open); jsdom has no canvas.
+// The computer card's orb: watched exactly while its surface is (the panel open).
 vi.mock('@/hooks/use-watched', () => ({ useWatched: (active = true) => active }))
-vi.mock('bot-avatars', async () => {
-  const { createElement } = await import('react')
-  return {
-    // The motion engine a click's hop runs on (agent-bot.test.tsx has the real one).
-    BotAvatarSim: class {},
-    BotAvatar: (p: Record<string, unknown>) =>
-      createElement('canvas', { 'data-stub-bot': p.type, 'data-state': p.state, 'data-paused': String(!!p.paused) }),
-  }
-})
+const orbs = vi.hoisted(() => ({ watched: [] as Array<boolean | undefined> }))
+vi.mock('@/components/agent-orb/agent-orb', () => ({
+  AgentOrb: (p: { state: string; watched?: boolean }) => {
+    orbs.watched.push(p.watched)
+    return h('span', { 'data-agent-orb': p.state })
+  },
+}))
 const environment = vi.hoisted(() => ({
   card: null as null | { summary: string },
   calls: [] as Array<{ open: boolean; conversationId: string | null }>,
@@ -569,8 +567,6 @@ describe('the right side panel', () => {
       store.setRightPanelOpen(true)
       renderPanel()
       await act(() => client.refreshComputer())
-      // The bot's renderer, fetched on its first mount.
-      for (let i = 0; i < 200 && !q('[data-side-panel-row="computer"] canvas[data-stub-bot]'); i++) await act(async () => void (await Promise.resolve()))
       const sections = () => [...container.querySelectorAll('[data-side-panel-section]')].map((el) => el.getAttribute('data-side-panel-section'))
       const movable = () => [...container.querySelectorAll('[data-side-panel-card]')].map((el) => el.getAttribute('data-side-panel-section'))
       expect(sections()).toEqual(['computer', 'plan', 'connections'])
@@ -582,22 +578,20 @@ describe('the right side panel', () => {
       const toggle = q('[data-side-panel-section-toggle="computer"]')!
       const name = (await import('@/lib/voice/assistant-name-store')).getAssistantName()
       expect(toggle.querySelector('[data-side-panel-section-title]')!.textContent).toBe(name)
-      // The bot stands beside the toggle, a button of its own (it opens its look's editor).
+      // The orb stands beside the toggle, a button of its own (it opens the agent's window).
       const row = q('[data-side-panel-row="computer"]')!
-      expect(toggle.querySelector('[data-agent-bot]')).toBeNull()
-      const lookButton = row.querySelector<HTMLButtonElement>('button[data-agent-look-open]')!
-      expect(lookButton.getAttribute('aria-label')).toBe(`Change how ${name} looks`)
+      expect(toggle.querySelector('[data-agent-orb]')).toBeNull()
+      const orbButton = row.querySelector<HTMLButtonElement>('button[data-agent-open]')!
+      expect(orbButton.getAttribute('aria-label')).toBe(`Change ${name}’s look or name`)
       // And the settings icon at the row's far right, where a handle would be.
       expect(row.querySelector('[data-agent-edit]')!.getAttribute('aria-label')).toBe(`Edit ${name}`)
-      expect(lookButton.querySelector('[data-agent-bot]')!.getAttribute('data-agent-bot')).toBe('working')
-      // A click on the bot is the editor's, not the card's toggle (the editor is closed again here: its bot rests behind it).
+      expect(orbButton.querySelector('[data-agent-orb]')!.getAttribute('data-agent-orb')).toBe('working')
+      // A click on the orb is the window's, not the card's toggle (the window is closed again here).
       const expanded = toggle.getAttribute('aria-expanded')
-      act(() => lookButton.click())
+      act(() => orbButton.click())
       expect(toggle.getAttribute('aria-expanded')).toBe(expanded)
       act(() => editor.closeAgentEditor())
-      const bot = () => row.querySelector('canvas[data-stub-bot]')!
-      expect(bot().getAttribute('data-stub-bot')).toBe('flower')
-      expect(bot().getAttribute('data-paused')).toBe('false')
+      expect(orbs.watched.at(-1)).toBe(true)
       // The agent's status under the name, not on the far right: the title's column holds it.
       const summary = toggle.querySelector('[data-side-panel-section-summary]')!
       expect(summary.textContent).toBe('Working')
@@ -618,13 +612,13 @@ describe('the right side panel', () => {
       live = { ...live, status: 'stopped', busy: false }
       await act(() => client.refreshComputer())
       expect(summary.textContent).toBe('Active')
-      expect(row.querySelector('[data-agent-bot]')!.getAttribute('data-agent-bot')).toBe('default')
+      expect(row.querySelector('[data-agent-orb]')!.getAttribute('data-agent-orb')).toBe('resting')
       expect(q('[data-computer-state]')!.textContent).toBe('Asleep')
 
-      // Closed, the panel stays mounted off screen: its bot stops.
+      // Closed, the panel stays mounted off screen: its orb stops.
       act(() => store.setRightPanelOpen(false))
       rerender()
-      expect(q('[data-side-panel-row="computer"] canvas[data-stub-bot]')!.getAttribute('data-paused')).toBe('true')
+      expect(orbs.watched.at(-1)).toBe(false)
     } finally {
       vi.unstubAllGlobals()
       client.__resetComputerForTests()

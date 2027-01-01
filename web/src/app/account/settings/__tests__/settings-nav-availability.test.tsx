@@ -46,10 +46,10 @@ it('lists Models in Features, before Autonomy (docs/plans/models-and-jobs.md §5
   expect(links[models + 1]).toBe('/account/settings/autonomy')
 })
 
-import { withMeetingsItem } from '../settings-shell'
+import { withMeetingsItem, type NavSection } from '../settings-shell'
 
 it("shows Meetings in Features, after Autonomy, only when the meeting assistant is on (roadmap #12)", () => {
-  const sections = [
+  const sections: NavSection[] = [
     { title: 'Account', items: [{ href: '/account/settings/profile', label: 'Profile', icon: null as never }] },
     { title: 'Features', items: [{ href: '/account/settings/autonomy', label: 'Autonomy', icon: null as never }, { href: '/account/settings/memory', label: 'Memory', icon: null as never }] },
   ]

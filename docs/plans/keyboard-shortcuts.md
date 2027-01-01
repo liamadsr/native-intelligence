@@ -104,8 +104,7 @@ them, and phase 2's `[` / `]` would too.
 | ⌘\ | Show or hide the side panel | `side-panels/side-panels.tsx` |
 | ⌘, | Settings | `top-bar/top-bar.tsx` |
 | ⌘N | Start recording | `top-bar/top-bar.tsx` |
-| Esc | Put away the page in front | `chat-cards/show-tool-card.tsx` |
-| ⌘[ / ⌘] | Back and forward in the page in front | `chat-cards/show-tool-card.tsx` |
+| ⌘[ / ⌘] | Back and forward across the whole app (an inline card with the focus in it walks its own steps) | `lib/navigation/app-trail.ts`, `chat-cards/history-keys.ts` |
 | ⇧H | Remind me (task, project and initiative panels) | the three detail panels |
 | Mail: C, `/`, J, K, Esc | Write an email, search mail, next and previous thread, close the thread | `email/email-layout.tsx` |
 
@@ -128,7 +127,7 @@ row last opened.
 | J / K (and ↓ / ↑) | Next and previous row (the flat list scrolls its virtualizer to it) |
 | Enter or O | Open the row, as a click does |
 | X | Select or unselect the row (the bulk selection, as its checkbox) |
-| Esc | Clear the selection (with nothing selected, Esc puts the page away as before) |
+| Esc | Clear the selection (with nothing selected, Esc does nothing: it never leaves a page) |
 
 **A task** (the row the keyboard is on in a task list, or the task open in its panel)
 | Keys | What |

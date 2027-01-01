@@ -7,7 +7,8 @@
  *
  *   - handOverAppMessage: writes the message into the home thread exactly as
  *     the browser's own write would (persistEveTurn, the same row; deduped on
- *     the message id), marked handed over (APP_MESSAGE_HANDED_KEY), and asks
+ *     the message id), marked handed over (APP_MESSAGE_HANDED_KEY) with what
+ *     came with it (HANDED_CONTEXT_KEY), and asks
  *     for the turn (src/lib/inngest/app-message-turn.ts). Idempotent: the
  *     same message id is one row and one event (Inngest dedupes the id), and
  *     the turn's plan carries a message once.
@@ -28,10 +29,13 @@
  * a guest's, a focused or a server's), with the job on Claude Code, and text
  * only (an attachment's turn stays in the browser).
  */
+import { ownAgentUnavailableText, type OwnAgentUnavailable, type OwnAgentWhy } from './own-agent-turn'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ChatRunTokenClaims } from './chat-run-token'
 import type { EveMessagePart } from './eve-message-writer'
-import { APP_MESSAGE_HANDED_KEY, APP_MESSAGE_TURN_REQUESTED_EVENT, type HomeTurnRequestedData } from './home-turn'
+import { APP_MESSAGE_CTX_MAX_CHARS, APP_MESSAGE_MAX_BYTES, APP_MESSAGE_MAX_CHARS } from './hand-over-limits'
+import { APP_MESSAGE_HANDED_KEY, APP_MESSAGE_TURN_REQUESTED_EVENT, HANDED_CONTEXT_KEY, type HomeTurnRequestedData } from './home-turn'
+import { handedContextOf } from './handed-context'
 import { homeTurnDedupeKey } from './home-turn-server'
 import { persistEveTurn } from './persist-eve-turn'
 import { appMessageTurnsReady } from './app-message-ready'
@@ -57,8 +61,7 @@ export type HandOverRefusal =
 
 export type HandOverResult = { ok: true; written: boolean } | { ok: false; refusal: HandOverRefusal }
 
-/** The most text one handed-over message carries (the store's request bound is 16,000 bytes). */
-export const APP_MESSAGE_MAX_CHARS = 12_000
+export { APP_MESSAGE_MAX_CHARS }
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,128}$/
 
 /** True for a message id the chat makes (useChat's ids). Pure. */
@@ -87,7 +90,7 @@ export function handOverParts(parts: unknown): { ok: true; parts: EveMessagePart
   }
   const chars = texts.reduce((n, t) => n + t.length, 0)
   if (chars === 0 || texts.every((t) => !t.trim())) return { ok: false, refusal: 'empty' }
-  if (chars > APP_MESSAGE_MAX_CHARS) return { ok: false, refusal: 'not_text' }
+  if (chars > APP_MESSAGE_MAX_CHARS || new TextEncoder().encode(texts.join('')).length > APP_MESSAGE_MAX_BYTES) return { ok: false, refusal: 'not_text' }
   return { ok: true, parts: out }
 }
 
@@ -122,7 +125,7 @@ async function sendWithInngest(event: ReturnType<typeof appMessageTurnEvent>): P
  * have written it first (the same id, no mark): the mark is added then, so the
  * turn's plan finds it. Another kind of message under the id is a conflict.
  */
-async function markHandedOver(svc: Svc, claims: ChatRunTokenClaims, messageId: string): Promise<'ok' | 'conflict'> {
+async function markHandedOver(svc: Svc, claims: ChatRunTokenClaims, messageId: string, mark: Record<string, unknown>): Promise<'ok' | 'conflict'> {
   const { data, error } = await svc
     .from('chat_messages')
     .select('id, role, ui_message')
@@ -137,7 +140,7 @@ async function markHandedOver(svc: Svc, claims: ChatRunTokenClaims, messageId: s
   if (metadata[APP_MESSAGE_HANDED_KEY] === true) return 'ok'
   const { error: updateError } = await svc
     .from('chat_messages')
-    .update({ ui_message: { ...data.ui_message, metadata: { ...metadata, [APP_MESSAGE_HANDED_KEY]: true } } })
+    .update({ ui_message: { ...data.ui_message, metadata: { ...metadata, ...mark } } })
     .eq('id', data.id)
     .eq('user_id', claims.userId)
   if (updateError) throw new Error(`hand-over: mark failed: ${updateError.message}`)
@@ -152,12 +155,15 @@ async function markHandedOver(svc: Svc, claims: ChatRunTokenClaims, messageId: s
 export async function handOverAppMessage(
   svc: Svc,
   claims: ChatRunTokenClaims,
-  input: { messageId: string; parts: unknown },
+  input: { messageId: string; parts: unknown; /** What came with it, as the spec route takes it (handed-context.ts). */ ctx?: unknown },
   deps: { send?: SendEvent; persist?: typeof persistEveTurn; jobSetting?: typeof readConversationJobSetting; ready?: (svc: Svc) => Promise<boolean> } = {},
 ): Promise<HandOverResult> {
   if (!handOverClaimsOk(claims) || !isAppMessageId(input.messageId)) return { ok: false, refusal: 'not_main_agent' }
   const parts = handOverParts(input.parts)
   if (!parts.ok) return { ok: false, refusal: parts.refusal }
+  if (typeof input.ctx === 'string' && input.ctx.length > APP_MESSAGE_CTX_MAX_CHARS) return { ok: false, refusal: 'not_text' }
+  const context = handedContextOf(input.ctx)
+  const mark = { [APP_MESSAGE_HANDED_KEY]: true, ...(context ? { [HANDED_CONTEXT_KEY]: context } : {}) }
   if (!(await isOwnHomeThread(svc, claims))) return { ok: false, refusal: 'not_main_agent' }
   const setting = await (deps.jobSetting ?? readConversationJobSetting)(svc, claims.userId, 'main_messages')
   if (!setting || !isOwnAgentEngine(setting.engine)) return { ok: false, refusal: 'not_own_agent' }
@@ -169,13 +175,13 @@ export async function handOverAppMessage(
     messageId: input.messageId,
     role: 'user',
     parts: parts.parts,
-    metadata: { [APP_MESSAGE_HANDED_KEY]: true },
+    metadata: mark,
     onSend: true,
     panelTitles: true,
   })
   // A duplicate (written before, by this call or the chat's own save) is no reason: the mark below covers it.
   if (!written.written && written.reason) throw new Error(`hand-over: message not written (${written.reason})`)
-  if ((await markHandedOver(svc, claims, input.messageId)) === 'conflict') return { ok: false, refusal: 'conflict' }
+  if ((await markHandedOver(svc, claims, input.messageId, mark)) === 'conflict') return { ok: false, refusal: 'conflict' }
   await (deps.send ?? sendWithInngest)(appMessageTurnEvent(claims, input.messageId))
   return { ok: true, written: written.written }
 }
@@ -190,6 +196,34 @@ export type AppMessageTurnState =
   /** Done with nothing to say. */
   | { state: 'quiet' }
   | { state: 'failed'; error: string | null }
+  /**
+   * A free account whose computer can't take it now: the message is kept, and
+   * a turn takes it when the computer can (app-message-turn.ts). `not_ready`:
+   * something has to be done first, `text` says what.
+   */
+  | { state: 'held'; why: OwnAgentWhy; computer: string; problem?: string; text: string }
+
+const HELD = /^own_agent_held:(asleep|busy|not_ready):([^\n]*)$/
+
+/** What a held turn's row says (its `error`), read back by appMessageRowState. Pure. */
+export function heldTurnError(un: OwnAgentUnavailable): string {
+  return `own_agent_held:${un.why}:${JSON.stringify([un.computer.slice(0, 60), ...(un.problem ? [un.problem.slice(0, 110)] : [])])}`
+}
+
+function heldState(error: string | null): Extract<AppMessageTurnState, { state: 'held' }> | null {
+  const m = HELD.exec(error ?? '')
+  if (!m) return null
+  const why = m[1] as OwnAgentWhy
+  let said: unknown = null
+  try {
+    said = JSON.parse(m[2])
+  } catch {
+    // Cut short in the row: the words below still say what happened.
+  }
+  const [computer, problem] = Array.isArray(said) ? (said as string[]) : []
+  const at = { why, computer: computer || 'Your Mac', ...(problem ? { problem } : {}) }
+  return { state: 'held', why, computer: at.computer, ...(problem ? { problem } : {}), text: ownAgentUnavailableText(at) }
+}
 
 interface CarryingRow {
   id: string
@@ -221,7 +255,7 @@ export function appMessageRowState(row: CarryingRow | null): AppMessageTurnState
     if (row.message_written) return { state: 'answered' }
     return row.error ? { state: 'failed', error: row.error } : { state: 'quiet' }
   }
-  return { state: 'failed', error: row.error }
+  return heldState(row.error) ?? { state: 'failed', error: row.error }
 }
 
 export async function appMessageTurnStatus(svc: Svc, claims: ChatRunTokenClaims, messageId: string): Promise<AppMessageTurnState> {
@@ -260,6 +294,12 @@ export async function stopAppMessageTurn(
     // A second Stop (a double click, a retried request) that raced this one
     // past the read meets the first one's row on its dedupe key: already stopped.
     if (error && (error as { code?: string }).code !== '23505') throw new Error(`hand-over: stop failed: ${error.message}`)
+    return { stopped: 'queued' }
+  }
+  if (heldState(row.error) && row.status === 'failed') {
+    // It waits for the computer: taken off the wait, so no later turn answers it.
+    const { error } = await svc.from('home_turn').update({ status: 'skipped', error: 'stopped', updated_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'failed')
+    if (error) throw new Error(`hand-over: stop failed: ${error.message}`)
     return { stopped: 'queued' }
   }
   if (row.status !== 'claimed' && row.status !== 'sent') return { stopped: 'none' }

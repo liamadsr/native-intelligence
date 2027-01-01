@@ -12,7 +12,7 @@
  *       2. the agent's skills   PUT   /api/account/agents/[id]/skills (every bot on it)
  *       3. this bot's fields    PATCH /api/account/teams/[team]/ai-members/[id], or
  *                               PATCH /api/account/work-bots/[id] for a work bot
- *                               (its name, face, voice and team)
+ *                               (its name, voice and team)
  *       4. its bounds           PATCH /api/account/workspace/agent-autonomy/teammates/[id]
  *     A step that fails stops the rest, and the editor says what saved and
  *     what didn't.
@@ -32,6 +32,7 @@ import {
   type FieldRule,
   type PersonaKind,
 } from './editable-fields'
+import type { WorkspaceVoice } from '@/lib/bots/workspace-voices'
 
 /** The persona, as the editor reads it (the recipe row, plus what kind it is). */
 export interface EditorAgent {
@@ -54,7 +55,6 @@ export interface EditorBot {
   name: string
   team_id: string | null
   team_name: string | null
-  bot_character: string | null
   /** The voice it chose (`ai_team_member.voice`, migration 308): a desktop voice id; null or absent, Automatic. */
   voice?: string | null
   is_system: boolean
@@ -70,15 +70,6 @@ export interface EditorBot {
   about: string | null
 }
 
-/** A face worn in the workspace (for the face picker's warning), and the voice it chose (for the voice picker's). */
-export interface EditorFace {
-  id: string
-  name: string | null
-  bot_character: string
-  /** Set only when it chose one (workspace-faces.ts). */
-  voice?: string
-}
-
 /** What GET /api/account/agent-editor answers. */
 export interface AgentEditorData {
   /** The agent; null for a bot built on no agent of its own (a system teammate, a loop's work bot). */
@@ -92,7 +83,8 @@ export interface AgentEditorData {
   caller: { user_id: string; role: string | null; lead_team_ids: string[] }
   /** The teams the caller may put a full teammate on. */
   teams: Array<{ id: string; name: string; is_private: boolean }>
-  workspace_faces: EditorFace[]
+  /** The voices the workspace's agents chose. */
+  workspace_voices: WorkspaceVoice[]
 }
 
 /** Every field's rule for one bot of the editor (or for the agent alone, with no bot). */
@@ -133,7 +125,6 @@ export interface AgentFields {
 /** This bot's own fields, as the editor holds them. */
 export interface BotFields {
   name: string
-  bot_character: string | null
   /** A desktop voice id; null or absent, Automatic. */
   voice?: string | null
   team_id: string | null
@@ -143,7 +134,6 @@ export interface BotFields {
 export function botFieldsOf(bot: EditorBot): BotFields {
   return {
     name: bot.name,
-    bot_character: bot.bot_character,
     voice: bot.voice ?? null,
     team_id: bot.team_id,
     bounds: boundsChoiceOf(bot.allowed_side_effects),
@@ -173,9 +163,8 @@ const AGENT_KEY_FIELD: Record<keyof AgentFields, EditorField> = {
 /**
  * The requests a save makes, agent first, then this bot. Only what changed is
  * sent, and only what the rules let this caller change (a locked field the
- * editor drew read-only never reaches a route). With `newBot` (or
- * `newBotFace`, a face to start it on), a persona with no teammate is given
- * one (after its own fields, so a personal persona just shared gets it),
+ * editor drew read-only never reaches a route). With `newBot`,
+ * a persona with no teammate is given one (after its own fields, so a personal persona just shared gets it),
  * before its skills, which live on its teammates; `newBotVoice` is the voice
  * it starts with (none: Automatic).
  *
@@ -194,7 +183,6 @@ export function planEditorSave(args: {
   botBefore: BotFields | null
   botAfter: BotFields | null
   newBot?: boolean
-  newBotFace?: string | null
   newBotVoice?: string | null
 }): SaveStep[] {
   const { agentId, bot, rules } = args
@@ -213,13 +201,13 @@ export function planEditorSave(args: {
     }
   }
 
-  if (agentId && !bot && (args.newBot || args.newBotFace)) {
+  if (agentId && !bot && args.newBot) {
     steps.push({
       key: 'new_bot',
       label: 'its agent',
       method: 'POST',
       url: `/api/account/agents/${agentId}/bot`,
-      body: { ...(args.newBotFace ? { bot_character: args.newBotFace } : {}), ...(args.newBotVoice ? { voice: args.newBotVoice } : {}) },
+      body: args.newBotVoice ? { voice: args.newBotVoice } : {},
     })
   }
 
@@ -241,7 +229,6 @@ export function planEditorSave(args: {
     const body: Record<string, unknown> = {}
     const name = after.name.trim()
     if (rules.name.editable && name && name !== before.name) body.name = name
-    if (rules.face.editable && after.bot_character && after.bot_character !== before.bot_character) body.bot_character = after.bot_character
     if (rules.voice.editable && (after.voice ?? null) !== (before.voice ?? null)) body.voice = after.voice ?? null
     const workBot = bot.kind === 'agent_work_bot' || bot.kind === 'loop_work_bot'
     if (!workBot && rules.team.editable && after.team_id && after.team_id !== before.team_id) body.team_id = after.team_id

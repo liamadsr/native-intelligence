@@ -10,7 +10,7 @@ import { noticeEventKind } from '@/lib/agent-events/types'
 /**
  * Runtime list backing the NotificationType union — single source of truth
  * for code that needs the types at runtime. Must stay in sync with the DB
- * CHECK constraint (migration 695 is the latest DROP+ADD; 401 dropped the
+ * CHECK constraint (migration 743 is the latest DROP+ADD; 401 dropped the
  * types nothing writes any more, with their rows, when the notifications page
  * went: docs/plans/retire-notifications-page.md). Which of these reach the
  * agent, and as what: agent-events/types.ts NOTICE_EVENT_KIND.
@@ -101,6 +101,11 @@ export const NOTIFICATION_TYPES = [
   'github_review_requested',
   'github_pr_comment',
   'github_checks_failed',
+  // Leads (migration 743, src/lib/leads/notify.ts): someone new got in touch,
+  // and someone nobody has answered for the workspace's time (2 hours unless
+  // changed). Both target the contact, whose page has the reply to approve.
+  'lead_new',
+  'lead_waiting',
 ] as const
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
@@ -134,6 +139,8 @@ export interface CreateNotificationParams {
     | 'github_pr'
     // A comment on an uploaded file opens the file (migration 711).
     | 'attachment'
+    // A comment on a deal or a table's row opens that row (migration 754).
+    | 'data_row'
   targetId?: string
   contextType?: string
   contextId?: string
@@ -156,13 +163,16 @@ export interface CreateNotificationParams {
  * - Self-notification filtering (actor === recipient)
  * - Deduplication (same type + target within 5 minutes)
  *
+ * Never throws. False when it could not be written (a caller that claims a
+ * notice before telling it can give the claim back).
+ *
  * Uses service role client — call this server-side only.
  */
-export async function createNotification(params: CreateNotificationParams): Promise<void> {
+export async function createNotification(params: CreateNotificationParams): Promise<boolean> {
   try {
     // 1. Don't notify the actor about their own actions
     if (params.actorId && params.actorId === params.recipientId) {
-      return
+      return true
     }
 
     const supabaseAdmin = getServiceClient()
@@ -180,7 +190,7 @@ export async function createNotification(params: CreateNotificationParams): Prom
         .limit(1)
 
       if (existing && existing.length > 0) {
-        return
+        return true
       }
     }
 
@@ -209,6 +219,7 @@ export async function createNotification(params: CreateNotificationParams): Prom
 
     if (error) {
       console.error('Failed to create notification:', error)
+      return false
     } else if (noticeId) {
       // One event for the recipient, off the caller's path.
       deferLogWrite(
@@ -228,9 +239,11 @@ export async function createNotification(params: CreateNotificationParams): Prom
         ),
       )
     }
+    return true
   } catch (err) {
     // Non-blocking — log and move on
     console.error('Notification creation error:', err)
+    return false
   }
 }
 

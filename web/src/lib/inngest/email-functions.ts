@@ -9,11 +9,15 @@ import { setupOutlookSubscription } from '@/lib/email/outlook-webhook'
 import { finishEmailImport, openEmailImport } from '@/lib/work/import-mirror'
 import { MAX_ARRIVAL_THREADS, triageArrivals, understandableThreads } from '@/lib/email/triage'
 import { understandArrivals } from '@/lib/email/understand-arrivals'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
+import { SORT_PASS_MAX, sortMail } from '@/lib/email/sort-mail'
+import { writeFollowUp } from '@/lib/email/follow-ups'
 import { emailArrivals, emitEmailReceived } from '@/lib/flows/emit-email-received'
 import { arrivalGate, dailyCapCheck, draftRepliesToNewMail, recordArrivalDrafts, skipReasons } from '@/lib/email/arrival-drafts'
 import { refreshHeldThreads } from '@/lib/email/held-refresh'
 import { recordDraftPassEvents } from '@/lib/agent-events/email'
 import { expireHolds } from '@/lib/email/hold'
+import { LEAD_MAIL_EVENT } from './lead-functions'
 import { expireAutomaticDrafts } from '@/lib/email/draft-expiry'
 
 /**
@@ -366,6 +370,20 @@ export const emailIncrementalSync = inngest.createFunction(
       })
     }
 
+    // The same threads for Leads (src/lib/inngest/lead-functions.ts): someone new
+    // asking for work, a call's alert, a lead writing again, or the person's own answer.
+    if (triaged.arrived.length) {
+      await step.sendEvent('leads', {
+        name: LEAD_MAIL_EVENT,
+        data: { userId, workspaceId, provider, accountId: accountId ?? null, threadIds: triaged.arrived, mailboxEmail: triaged.mailboxEmail },
+      })
+    }
+
+    // Mail's lanes: what each new email wants, and which of the person's own lanes it fits.
+    if (mailLanesOn() && triaged.arrived.length) {
+      await step.sendEvent('sort-mail', { name: 'email/sort-mail', data: { userId, workspaceId, threadIds: triaged.arrived } })
+    }
+
     if (triaged.draftable.length || triaged.held.length) {
       await step.sendEvent('draft-replies', {
         name: 'email/draft-replies',
@@ -437,6 +455,47 @@ export const emailUnderstandArrivals = inngest.createFunction(
         mailboxEmail: mailboxEmail ?? null,
       }),
     )
+  },
+)
+
+// =====================================================================
+// Function 2c: Sort arriving mail into lanes
+// =====================================================================
+
+/** One line for each new email and the person's own lane it fits (src/lib/email/sort-mail.ts). One pass at a time per person. */
+export const emailSortMail = inngest.createFunction(
+  {
+    id: 'email-sort-mail',
+    retries: 1,
+    concurrency: [{ key: 'event.data.userId', limit: 1 }],
+    triggers: [{ event: 'email/sort-mail' }],
+  },
+  async ({ event, step }) => {
+    const { userId, workspaceId, threadIds } = event.data as { userId: string; workspaceId: string; threadIds: string[] }
+    if (!mailLanesOn()) return { sorted: 0 }
+    // A few at a time: a night's mail is more than one pass reads.
+    let sorted = 0
+    for (let i = 0; i < (threadIds?.length ?? 0); i += SORT_PASS_MAX) {
+      const pass = await step.run(`sort-${i}`, () => sortMail(getServiceClient(), { userId, workspaceId, threadIds: threadIds.slice(i, i + SORT_PASS_MAX) }))
+      if (pass.skipped) return { sorted, skipped: pass.skipped }
+      sorted += pass.sorted
+    }
+    return { sorted }
+  },
+)
+
+/** An email the person sent and nobody answered: its follow-up, written and left as a draft (lib/email/follow-ups.ts). */
+export const emailWriteFollowUp = inngest.createFunction(
+  {
+    id: 'email-write-follow-up',
+    retries: 1,
+    concurrency: [{ key: 'event.data.userId', limit: 1 }],
+    triggers: [{ event: 'email/follow-up.due' }],
+  },
+  async ({ event, step }) => {
+    const { userId, accountId, threadId } = event.data as { userId: string; accountId: string; threadId: string }
+    if (!mailLanesOn()) return { result: 'off' }
+    return { result: await step.run('write', () => writeFollowUp(getServiceClient(), { userId, accountId, threadId })) }
   },
 )
 

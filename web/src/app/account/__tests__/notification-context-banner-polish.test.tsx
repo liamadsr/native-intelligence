@@ -21,7 +21,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act, createElement as h } from 'react'
-import { BOT_CHARACTERS } from '@/lib/bots/bot-faces'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -51,7 +50,7 @@ vi.mock('../workspace-switcher', () => ({
   useCurrentMemberId: () => 'member-1',
   useWorkspaces: () => ({ workspaces: hoisted.workspaces }),
 }))
-vi.mock('sonner', () => ({ toast: Object.assign(hoisted.toast, { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/lib/toast', () => ({ toast: Object.assign(hoisted.toast, { error: vi.fn(), success: vi.fn() }) }))
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => hoisted.desktop }))
 vi.mock('@/lib/tauri-bridge', () => ({
   tauriBridge: {
@@ -70,10 +69,9 @@ import {
   areNativeNotificationsDisabled,
   setNativeNotificationsDisabled,
 } from '@/lib/native-notification-path'
-import { __resetNoticeFacesForTests, publishNoticeFaces } from '@/lib/bots/notice-faces'
+import { __resetNoticeSpeakersForTests } from '@/lib/bots/notice-speakers'
 import { HOME_MESSAGE_EVENT } from '@/lib/chat/home-message'
 
-const TRIAGE = BOT_CHARACTERS[0].type
 const SENTENCE = "I triaged 'Call with Acme': three proposals need you."
 
 function row(id: string, over: Partial<Notification> = {}): Notification {
@@ -140,8 +138,7 @@ beforeEach(() => {
   hoisted.removeDelivered.mockImplementation(async () => true)
   setNativeNotificationsDisabled(false)
   __resetBannerRemovalForTests()
-  __resetNoticeFacesForTests()
-  publishNoticeFaces([{ id: 'tm-triage', bot_character: TRIAGE }])
+  __resetNoticeSpeakersForTests()
   vi.stubGlobal('fetch', fetchMock)
   vi.spyOn(document, 'hasFocus').mockReturnValue(false)
   container = document.createElement('div')
@@ -165,8 +162,7 @@ describe('the banner is stacked with its bot’s', () => {
     expect(Object.keys(args).sort()).toEqual(['body', 'id', 'payload', 'subtitle', 'threadId', 'title'])
   })
 
-  it('a face this window doesn’t know still stacks; an unknown workspace goes without a subtitle', () => {
-    __resetNoticeFacesForTests()
+  it('an unknown workspace goes without a subtitle, and still stacks', () => {
     const args = nativeNotificationArgs(row('n1'))
     expect(args.threadId).toBe('tm-triage')
     expect(args.subtitle).toBeUndefined()

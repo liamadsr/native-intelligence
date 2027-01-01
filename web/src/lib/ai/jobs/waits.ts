@@ -21,6 +21,7 @@
  * still waits as its rule says, by its session's own expiry), the list is
  * empty, and Run now / Cancel find nothing waiting.
  */
+import type { NEEDS_SEAT_CODE } from '@/lib/billing/free-account'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { endQueuedSession, isOnline, RULE_WAIT_MARGIN_MS, SESSION_SELECT, type DbSession } from '@/lib/local-agent/store'
 import type { SendEvent } from '@/lib/local-agent/presence'
@@ -335,7 +336,7 @@ export async function finishWait(svc: Svc, waitId: string, cameOnline: boolean):
 
 export type WaitActionResult =
   | { ok: true; wait: AiJobWaitRow }
-  | { ok: false; status: 404 | 409; code: 'NOT_FOUND' | 'NOT_WAITING' | 'COMPUTER_TOOK_IT' | 'NO_FALLBACK'; message: string }
+  | { ok: false; status: 403 | 404 | 409; code: typeof NEEDS_SEAT_CODE | 'NOT_FOUND' | 'NOT_WAITING' | 'COMPUTER_TOOK_IT' | 'NO_FALLBACK'; message: string }
 
 /**
  * Cancel a wait: the wait ends ('cancelled') and its queued job with it. A

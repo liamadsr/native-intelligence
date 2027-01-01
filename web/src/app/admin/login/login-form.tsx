@@ -49,7 +49,7 @@ export function LoginForm({
       provider: 'google',
       options: {
         redirectTo: `${window.location.origin}/admin/auth/callback`,
-        ...(adminDomain ? { queryParams: { hd: adminDomain } } : {}),
+        queryParams: { prompt: 'select_account', ...(adminDomain ? { hd: adminDomain } : {}) },
       },
     })
 

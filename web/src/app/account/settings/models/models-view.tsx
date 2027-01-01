@@ -24,6 +24,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DetailTabs } from '@/components/views/page-tabs'
 import type { AiJobView, AiJobsResponse } from '@/lib/ai/jobs/api-types'
+import { AgentSetupSection } from '@/components/agent-setup/settings-section'
 import { ActivityTab } from './activity-tab'
 import { JobsTab } from './jobs-tab'
 import { AI_JOBS_URL, isModelsTab, shownTab, type ModelsTab } from './format'
@@ -129,6 +130,7 @@ export function ModelsView({ initialTab }: { initialTab?: ModelsTab }) {
             <ActivityTab />
           ) : (
             <div className="space-y-10">
+              <AgentSetupSection onDone={reloadAll} />
               <ProvidersSection load={engines} onChanged={reloadAll} />
               <section data-jobs="" aria-labelledby="jobs-heading">
                 <h2 id="jobs-heading" className="text-sm font-medium">

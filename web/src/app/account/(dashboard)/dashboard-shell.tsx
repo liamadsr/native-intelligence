@@ -8,14 +8,11 @@ import { MainChatProvider } from './main-chat/main-chat-context'
 import { MainChatHost, RecordingNavigateBridge } from './main-chat/main-chat-host'
 import { TopBar } from './top-bar/top-bar'
 import { PixelCanvas } from './backdrop/pixel-canvas'
-import { useBackdropMotionKind } from '@/components/sky/sky-gate'
+import { useBackdropDots } from './backdrop/use-backdrop-dots'
 import { WindowBackdropSync } from '@/components/window-backdrop-sync'
-import { GreetingNameProvider } from '@/components/sky/conditions-line'
-import { startSkyFeed } from '@/lib/sky/sky-state'
-import { SkyDevPanelMount } from '@/components/sky/sky-dev-panel-mount'
-import { lazyComponent } from '@/lib/lazy-component'
+import { GreetingNameProvider } from './chat/chat-greeting'
 import { CardReplyBackdrop } from './chat/card-reply-chip'
-import { INSET_LEFT_VAR, INSET_RIGHT_VAR, RightSidePanel, rightPanelWidth, useSidePanelPlan, useSidePanelState } from './side-panels/side-panels'
+import { INSET_LEFT_VAR, INSET_RIGHT_VAR, RightSidePanel, rightPanelWidthCss, useSidePanelPlan, useSidePanelState } from './side-panels/side-panels'
 import { PagePanelHost } from './page-panel/page-panel'
 import { PANEL_GUTTER_PX, TOP_BAR_FADE_PX } from './side-panels/space-plan'
 import { WorkspaceCacheProvider, useWorkspaceId } from '../workspace-switcher'
@@ -39,6 +36,7 @@ import { RecordingNotices } from './recording-notices'
 import { GlobalFileViewer } from '@/components/files/global-file-viewer'
 import { InAppMessageDialog } from '../in-app-message-dialog'
 import { DesktopNudgeToast } from './desktop-nudge-toast'
+import { TrayAgentHandler } from '@/components/desktop/tray-agent-handler'
 import { TrayStartCaptureHandler } from '@/components/desktop/tray-start-capture-handler'
 import { VoiceIdHudPublisher } from '@/components/capture/voice-id-hud-publisher'
 import { LiveHudMount } from '@/components/live-hud/web-hud'
@@ -55,6 +53,7 @@ import { ShortcutsSheet } from './shortcuts/shortcuts-sheet'
 import { UsageLimitDialog } from '@/components/usage-limit-dialog'
 import { CaptureRecoveryPrompt } from '@/components/capture/capture-recovery-prompt'
 import { SettingsOverlayProvider } from './settings-overlay'
+import { AppTrailMount } from './navigation/app-trail-mount'
 import { CelebrationOverlay } from '@/components/celebration/celebration-overlay'
 import { AgentWorkProvider } from '@/components/work/agent-work-provider'
 import { AgentInfraHost } from '@/components/work/agent-infra-host'
@@ -65,7 +64,8 @@ import { OpenTeammateDevBridge } from '@/hooks/use-open-teammate'
 import { TeammateChatTabBridge } from '@/components/bots/teammate-chat-tab-bridge'
 import { VoiceNudgeCard } from '@/components/voice-enrollment/voice-nudge-card'
 import { useUiSoundsRuntime } from '@/lib/sounds/runtime'
-import { Toaster, toast } from 'sonner'
+import { AppToaster } from '@/components/toast/app-toaster'
+import { toast } from '@/lib/toast'
 import { createPortal } from 'react-dom'
 import { setClientWorkspaceId, patchFetch } from '@/lib/workspace-fetch'
 import { AuthSessionPinger } from '@/components/analytics/auth-session-pinger'
@@ -74,6 +74,7 @@ import { TalkAnywhereHost } from '@/components/read-aloud/talk-anywhere-host'
 import { SilentMicNotice } from '@/components/desktop/silent-mic-notice'
 import { FadingBlur } from '@/components/ui/fading-blur'
 import { APP_RAIL_ATTR, AppRail } from './rail/app-rail'
+import { ChatSizeControls } from './chat-size-controls'
 import { EmptyPressMinimizes, MinimizedCardTile } from './minimized-card-tile'
 import { isWithinAppDomain } from '@/lib/app-url'
 import { checkPreviousOpen } from '@/lib/spreadsheets/open-marker'
@@ -88,9 +89,6 @@ const TOP_BAR_STYLE = { left: 'var(--app-rail-w, 0px)' }
 const CHAT_ROW_STYLE = { marginLeft: 'var(--app-rail-w, 0px)' }
 /** What a call keeps of the window (call-place.ts, on <html>): nothing without one. */
 const SHELL_STYLE = { paddingRight: 'var(--call-dock-w, 0px)', paddingBottom: 'var(--call-dock-b, 0px)' }
-/** Toasts stand clear of the call too: above its bar or its controls (sonner's own 24px, and 16px on a phone, from the window's edges). */
-const TOAST_OFFSET = { bottom: 'calc(24px + var(--call-toast-b, 0px))' }
-const TOAST_MOBILE_OFFSET = { bottom: 'calc(16px + var(--call-toast-b, 0px))' }
 /** The top bar's height, px, on <html>. */
 const TOP_BAR_H_VAR = '--top-bar-h'
 
@@ -159,23 +157,9 @@ function DashboardTopBar() {
   )
 }
 
-/** The live sky's WebGL module, fetched only when the sky is the background. */
-const SkyCanvas = lazyComponent(() => import('@/components/sky/sky-canvas').then((m) => m.SkyCanvas))
-
-/**
- * What moves in the shell backdrop: the live sky when it's the background
- * (Preferences → Background → Sky, the default), the dotted twinkle
- * otherwise. Nothing until the client knows which (the server and hydration
- * can't), so neither starts only to be swapped out; the plain backdrop
- * colour shows meanwhile. Also starts the one sky-state fetch the whole app
- * reads (useSkyState), whichever background is on.
- */
+/** What moves in the shell backdrop: the dotted twinkle, where the background has it (use-backdrop-dots.ts). */
 function BackdropMotion() {
-  const kind = useBackdropMotionKind()
-  useEffect(() => startSkyFeed(), [])
-  if (kind === 'sky') return <SkyCanvas />
-  if (kind === 'dots') return <PixelCanvas opacity={0.4} />
-  return null
+  return useBackdropDots() ? <PixelCanvas opacity={0.4} /> : null
 }
 
 /**
@@ -194,7 +178,7 @@ function ChatRow({ avatarUrl, initials }: { avatarUrl: string | null; initials: 
   const rowRef = useRef<HTMLDivElement>(null)
   const plan = useSidePanelPlan(rowRef)
   // The right panel's reserve, wider while it shows a coding chat's Changes: the voice nudge stays left of it.
-  const rightReserve = rightPanelWidth(useSidePanelState()) + PANEL_GUTTER_PX
+  const rightReserve = `calc(${rightPanelWidthCss(useSidePanelState())} + ${PANEL_GUTTER_PX}px)`
   return (
     // `relative z-10` so the whole row sits above the shell-level photo.
     // While one of the chat composer's rising cards (Capture, Transcripts,
@@ -478,7 +462,7 @@ export function WorkspaceAutoSwitch() {
       // pick up the new workspace context server-side.
       // A meeting link opened in another workspace (src/app/m/[token]) keeps its `meeting` for after the reload.
       const meeting = params.get('meeting')
-      window.history.replaceState({}, '', meeting ? `${window.location.pathname}?meeting=${encodeURIComponent(meeting)}` : window.location.pathname)
+      window.history.replaceState(window.history.state, '', meeting ? `${window.location.pathname}?meeting=${encodeURIComponent(meeting)}` : window.location.pathname)
       window.location.reload()
     })
   }, [])
@@ -534,17 +518,7 @@ export function DashboardShell({
   }, [posthog, userId, email])
 
   const [mounted, setMounted] = useState(false)
-  const [isDark, setIsDark] = useState(false)
-  useEffect(() => {
-    setMounted(true)
-    setIsDark(document.documentElement.classList.contains('dark'))
-    // Watch for dark mode changes
-    const observer = new MutationObserver(() => {
-      setIsDark(document.documentElement.classList.contains('dark'))
-    })
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
-    return () => observer.disconnect()
-  }, [])
+  useEffect(() => setMounted(true), [])
 
   const initials = name
     ? name
@@ -595,6 +569,8 @@ export function DashboardShell({
         <RealtimeWatchdogMount />
         <UiSoundsMount />
         <MinimizedCardMount />
+        {/* Back and Forward across the whole app (lib/navigation/app-trail.ts). */}
+        <AppTrailMount />
         <PostHogWorkspaceGroup />
         <AuthSessionPinger />
         <DraftGarbageCollector />
@@ -645,8 +621,7 @@ export function DashboardShell({
               aria-hidden
               className="app-bg-custom app-bg-custom-dark pointer-events-none absolute inset-0 z-0 hidden bg-cover bg-center bg-no-repeat dark:block"
             />
-            {/* The sky (or the dots) spans the main chat and top bar, behind
-                the chat. */}
+            {/* The dots span the main chat and top bar, behind the chat. */}
             <BackdropMotion />
           </div>
 
@@ -654,8 +629,10 @@ export function DashboardShell({
           <AppRail />
           {/* Top bar (from the rail to the right edge) — always visible (see TopBar). */}
           <DashboardTopBar />
+          {/* The wide layout's chat header and its edge to drag (Preferences → Layout): nothing in the floating one. */}
+          <ChatSizeControls />
           {/* Below the top bar: the full-bleed main chat. */}
-          {/* The name the empty chat greets the person by (conditions-line.tsx). */}
+          {/* The name the empty chat greets the person by (chat/chat-greeting.tsx). */}
           <GreetingNameProvider value={name}>
             <ChatRow avatarUrl={avatarUrl} initials={initials} />
           </GreetingNameProvider>
@@ -667,20 +644,17 @@ export function DashboardShell({
               use-home-conversation-adoption), and the main agent walks them
               through getting started there (docs/plans/getting-started-skill.md). */}
 
-          {/* Dismissible "Get the Mac app" nudge — a persistent lower-right
-              toast in the same banner style as admin in-app messages.
+          {/* Dismissible "Get the Mac app" nudge: news, as admin in-app messages
+              are (lib/toast.tsx).
               Auto-hides inside the desktop app. */}
           <DesktopNudgeToast />
-
-          {/* Dev only: the floating sky preview (Settings → Developer → Sky
-              preview). Renders nothing in production. */}
-          <SkyDevPanelMount />
         </div>
       {/* Every workspace, behind the app: "View all workspaces" sends the
           shell above into the background (see WorkspacesVeil). A sibling of
           the shell, not inside it, since the shell is what moves. */}
       <WorkspacesVeil />
       <TrayStartCaptureHandler />
+      <TrayAgentHandler />
       {/* Desktop, during a live capture: Voice ID in the live agent's HUD. */}
       <VoiceIdHudPublisher />
       {/* Web, during a live capture: the live agent's HUD, a floating panel
@@ -715,30 +689,7 @@ export function DashboardShell({
       <GlobalFileViewer />
       <InAppMessageDialog />
       <CelebrationOverlay />
-      {mounted && createPortal(
-        <Toaster
-          position="bottom-right"
-          offset={TOAST_OFFSET}
-          mobileOffset={TOAST_MOBILE_OFFSET}
-          closeButton
-          duration={5000}
-          theme={isDark ? 'dark' : 'light'}
-          style={{ zIndex: 2147483647 }}
-          toastOptions={{
-            className: 'rounded-lg',
-            style: {
-              background: 'hsl(var(--card))',
-              color: 'hsl(var(--card-foreground))',
-              borderColor: 'hsl(var(--border))',
-            },
-            classNames: {
-              closeButton: 'right-2 left-auto top-2',
-              actionButton: 'rounded-lg',
-            },
-          }}
-        />,
-        document.body,
-      )}
+      {mounted && createPortal(<AppToaster />, document.body)}
       </TeamCallsProvider>
       </DashboardSuggestionsProvider>
       </AgentWorkProvider>

@@ -122,7 +122,7 @@ import {
   type ProspectingRunCancelEvent,
   type ProspectingRunRequestedEvent,
 } from './client'
-import { guardBackgroundUsage, guardBackgroundUsageOnPlan } from './usage-guard'
+import { guardBackgroundUsageOnPlan, guardPaidDataRun } from './usage-guard'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { planDeepSearch } from '@/lib/web-research/plan-deep-search'
 import { getServiceClient } from '@/lib/supabase/service'
@@ -339,7 +339,7 @@ export const prospectingRunExecute = inngest.createFunction(
             supabase,
             deepSearch: planSearcher ? (args) => planDeepSearch(args, planSearcher) : deepSearch,
             now: () => new Date(),
-            guardUsage: planSearcher ? async (id, ws) => { await guardBackgroundUsageOnPlan(id, ws) } : guardBackgroundUsage,
+            guardUsage: planSearcher ? async (id, ws) => { await guardBackgroundUsageOnPlan(id, ws) } : guardPaidDataRun,
             // Discovery's parked-domain gate — one GET per candidate domain,
             // so a for-sale page never becomes a row (see ./parked).
             probeDomain: probeParkedDomain,
@@ -412,6 +412,9 @@ export const prospectingRunExecute = inngest.createFunction(
   },
 )
 
+/** What a run says when the person's plan stopped it. */
+export const NO_AI_FOR_RUN = 'This search was stopped: your plan has no AI left for it.'
+
 /**
  * The failure write, shared by the NonRetriable path and {@link
  * prospectingRunOnFailure}.
@@ -435,7 +438,8 @@ export async function writeRunFailure(
     .from('prospecting_run')
     .update({
       status: 'failed',
-      error: args.message.slice(0, 500),
+      // A usage guard's message names the account, for our logs only.
+      error: /for user \S+/.test(args.message) ? NO_AI_FOR_RUN : args.message.slice(0, 500),
       finished_at: new Date().toISOString(),
     })
     .eq('id', args.runId)

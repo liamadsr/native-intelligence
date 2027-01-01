@@ -6,6 +6,7 @@ import { isDesktopApp } from '@/lib/platform'
 import { createClient } from '@/lib/supabase/client'
 import { tauriBridge, getThisWebviewLabel } from '@/lib/tauri-bridge'
 import { listenScoped } from '@/lib/tauri-unlisten'
+import { meetingLinkTarget, openTarget } from '@/lib/chat-cards/open-card'
 import { emitMcpOAuthCallback, emitOAuthCallback, emitSlackInstallCallback, emitSoftNavigate } from '@/lib/navigation-events'
 import { claimDesktopMcp, claimDesktopOAuth, claimDesktopSlackInstall } from '@/lib/integrations/desktop-oauth-claims'
 import { parseSlackInstallResult } from '@/lib/slack/install-result'
@@ -147,7 +148,14 @@ export function DeepLinkHandler() {
             console.log('[deep-link-handler] tray navigate:', path)
             // Use soft navigation to avoid destroying React state
             emitSoftNavigate({ path })
-            router.push(path)
+            // A meeting from the menu bar, with the chat already up: its card
+            // opens there. Elsewhere the chat opens it as it starts (deepLinkCard).
+            const url = new URL(path, window.location.origin)
+            const meeting = url.pathname === '/account' && window.location.pathname === '/account' ? meetingLinkTarget(url.searchParams) : null
+            if (meeting) openTarget(meeting, { from: 'desktop', origin: null })
+            else router.push(path)
+            // Asked from the call window, this one may be behind it or hidden.
+            void import('@tauri-apps/api/core').then(({ invoke }) => invoke('focus_own_window')).catch(() => undefined)
           }
         }))),
       ),

@@ -42,6 +42,7 @@
  *   - at most MEMORY_LEARNED_PER_NOTE lines it learned sit in a note at once,
  *     within MEMORY_NOTE_MAX_LINES active lines.
  */
+import { freeAccountMayRun } from '@/lib/billing/free-account.server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { demoVisitorOutside } from '@/lib/demo/demo-mode'
 import { z } from 'zod'
@@ -146,7 +147,8 @@ const defaultWithinUsage: NonNullable<LearningDeps['withinUsage']> = async (supa
   const row = Array.isArray(data) ? data[0] : data
   // A demo workspace's visitor (migration 669) is covered in that workspace only.
   if (await demoVisitorOutside(row as { reason?: string | null } | null, workspaceId)) return false
-  return !(row && (row as { allowed?: boolean }).allowed === false)
+  if (!row || (row as { allowed?: boolean }).allowed !== false) return true
+  return freeAccountMayRun(userId, row as { reason?: string | null }, 'memory')
 }
 
 const defaultMailEnabled: NonNullable<LearningDeps['mailEnabled']> = async (supabase, workspaceId) =>

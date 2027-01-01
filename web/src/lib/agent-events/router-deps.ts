@@ -39,7 +39,7 @@ import type { EventNeedsPersonInput } from '@/lib/ai/decisions/tasks/event-needs
  */
 export async function isOverBackgroundUsage(userId: string, workspaceId?: string): Promise<boolean> {
   try {
-    await guardBackgroundUsageOnPlan(userId, workspaceId)
+    await guardBackgroundUsageOnPlan(userId, workspaceId, { ownAgent: 'main_scheduled' })
     return false
   } catch (err) {
     return err instanceof NonRetriableError

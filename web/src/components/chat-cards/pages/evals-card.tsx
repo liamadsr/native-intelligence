@@ -27,7 +27,7 @@ export default function EvalsCard(props: PageCardProps) {
     const keptAt = kept.at === undefined ? at : kept.at
     return keptAt?.type === 'eval_suite' ? keptAt : keptAt ? (kept.trail?.[0] ?? null) : null
   }
-  const suiteNav = useCardNav<PagePlace | null>('eval_suite', storedSuite, (next) => store.update(toolCallId, { trail: next ? [next] : [] }))
+  const suiteNav = useCardNav<PagePlace | null>('eval_suite', storedSuite, (next) => store.update(toolCallId, { trail: next ? [next] : [] }), () => null)
   // A case seeded from outside the card (a reused card) brings its suite, in
   // the place's step.
   useCardNavStoreSync(store, suiteNav, storedSuite)

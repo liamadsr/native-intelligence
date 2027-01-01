@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 /**
- * "A coding chat needs you", after the Code tab's dot (docs/plans/one-home.md,
- * decision 1; Liam, 11-20: an orange dot on the Code tab while a coding
+ * "A coding chat needs you" (docs/plans/one-home.md, decision 1; Liam,
+ * 11-20: an orange dot while a coding
  * chat's work waits on your review). Pressing Code starts a new chat now, so
  * the dot is on the chat's own row in Recent (page-panel.test.tsx), and,
  * while Recent is not what the person is looking at, on the way back to it:
  * the switch's Recent side, and the panel's button while the panel is closed.
- * Never on the Code tab.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -31,8 +30,6 @@ import { __resetCodingAttentionForTests, setCodingRowsWaiting, useCodingNeedsYou
 import { HomeSideSwitch } from '../home-recents'
 import { PagePanelToggle } from '../page-panel-toggle'
 import { __resetHomeSideForTests, setHomeSide } from '../home-side'
-import { ComposerTabs } from '../../chat/composer-code-controls'
-import { CODE_TAB_DOT } from '../../chat/one-home-decisions'
 import * as store from '../../side-panels/side-panel-store'
 import { __resetSelectedPlaceForTests } from '../../rail/selected-place'
 
@@ -107,17 +104,5 @@ describe('the way back to Recent carries the orange dot', () => {
     expect(dot()!.textContent).toBe(', a coding chat needs you')
     act(() => setCodingRowsWaiting(0))
     expect(dot()).toBeNull()
-  })
-})
-
-describe('the Code tab', () => {
-  it('wears no dot, whatever waits on a review: it starts a new chat, so a dot there would point at the wrong thing (decision 1)', () => {
-    expect(CODE_TAB_DOT).toBe(false)
-    reviews.count = 2
-    act(() => root.render(<ComposerTabs tab="chat" onTab={() => {}} />))
-    const code = container.querySelector<HTMLElement>('[data-composer-tab="code"]')!
-    expect(code.querySelector('[data-composer-tab-attention]')).toBeNull()
-    expect(code.textContent).toBe('Code')
-    expect(code.getAttribute('title')).toBe('Work with a coding agent directly, in a folder on your Mac')
   })
 })

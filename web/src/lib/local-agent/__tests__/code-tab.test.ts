@@ -90,6 +90,10 @@ describe('the choice, per conversation', () => {
     expect(openingCodeChoice({ tab: 'chat', agent: null, folderId: null }, jobs, defaults)).toEqual({ tab: 'chat', agent: null, folderId: null })
     expect(openingCodeChoice(null, jobs, defaults)).toEqual({ tab: 'code', agent: 'claude-code', folderId: 'f-3' })
     expect(openingCodeChoice(null, [], defaults)).toEqual({ tab: 'chat', agent: 'codex', folderId: 'f-1' })
+    // The setup last used on this device comes before both, never before the conversation's own.
+    const last = { agent: null, folderId: 'f-9' }
+    expect(openingCodeChoice(null, jobs, defaults, last)).toEqual({ tab: 'chat', agent: null, folderId: 'f-9' })
+    expect(openingCodeChoice({ tab: 'code', agent: 'codex', folderId: 'f-1' }, jobs, defaults, last)).toEqual({ tab: 'code', agent: 'codex', folderId: 'f-1' })
   })
 })
 
@@ -105,9 +109,9 @@ describe('the agent picker', () => {
   })
 
   it('on that Mac, what it offers right now; anywhere else, what it last told the server', () => {
-    const live = { deviceId: 'dev-studio', workers: [{ id: 'codex', label: 'Codex' }] }
+    const live = { deviceId: 'dev-studio', workers: [{ id: 'codex', label: 'Codex' }], off: false }
     expect(codeAgentSections(STUDIO, live).yours.map((o) => o.id)).toEqual(['codex'])
-    expect(codeAgentSections(STUDIO, { deviceId: 'dev-other', workers: [] }).yours.map((o) => o.id)).toEqual(['claude-code'])
+    expect(codeAgentSections(STUDIO, { deviceId: 'dev-other', workers: [], off: false }).yours.map((o) => o.id)).toEqual(['claude-code'])
   })
 
   it('nothing known about the Mac: every known agent needs connection', () => {

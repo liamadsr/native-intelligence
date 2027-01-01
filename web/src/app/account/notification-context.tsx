@@ -18,7 +18,7 @@ import {
 import { emitReminderChanged } from '@/lib/reminders/client'
 import { REMINDER_ENTITY_TYPES, type ReminderEntityType } from '@/lib/reminders/types'
 import { useCurrentMemberId, useWorkspaces } from './workspace-switcher'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { isDesktopApp } from '@/lib/platform'
 import { useShowAllWorkspaces } from '@/lib/workspace-span'
 import { tauriBridge } from '@/lib/tauri-bridge'
@@ -30,7 +30,7 @@ import {
 } from '@/lib/native-notification-path'
 import { announceNotification } from '@/lib/sounds/triggers'
 import { botNoticeCopy, noticeTeammateId, readBotNotice } from '@/lib/bots/bot-notice'
-import { noticeFaceOf, noticeSpeakerOf } from '@/lib/bots/notice-faces'
+import { noticeSpeakerOf } from '@/lib/bots/notice-speakers'
 import { announceHomeMessage, homeMessageOfNotice } from '@/lib/chat/home-message'
 import { isTeamChatNoticeOnScreen } from '@/lib/team-chat/on-screen'
 
@@ -217,8 +217,7 @@ export const UNKNOWN_TEAMMATE_REREAD_MS = 1_000
  * as its title, the bot's sentence as its body (the server wrote both onto the
  * row; read off the metadata again for a row written before), and
  * `payload.bot` says whose item a click opens (NativeNotificationClickHandler):
- * the teammate, its face when this window knows it (notice-faces.ts), and the
- * run. The banner stays the transient kind: nothing here asks for a sticky
+ * the teammate and the run. The banner stays the transient kind: nothing here asks for a sticky
  * alert style or a raised interruption level.
  *
  * `threadId` is the teammate's id, so Notification Center stacks each bot's
@@ -239,7 +238,6 @@ export function nativeNotificationArgs(
 } {
   const bot = readBotNotice(notification.metadata)
   const copy = speakerCopy(notification)
-  const face = bot ? noticeFaceOf(bot.teammate_id) : null
   // An area face's notice speaks as the agent (one face): its stack.
   const speaker = bot ? (noticeSpeakerOf(bot.teammate_id)?.teammateId ?? bot.teammate_id) : null
   const subtitle = bot ? opts.workspaceName?.trim() : undefined
@@ -269,7 +267,6 @@ export function nativeNotificationArgs(
         ? {
             bot: {
               teammate_id: speaker ?? bot.teammate_id,
-              face,
               work_item_id: bot.work_item_id ?? null,
             },
           }
@@ -301,7 +298,7 @@ export function toastCopy(notification: Pick<Notification, 'title' | 'body' | 'm
 /**
  * A bot's notice's copy (botNoticeCopy), titled with who it speaks as: an area
  * face's notice speaks as the agent, under the agent's name (one face:
- * notice-faces.ts noticeSpeakerOf; the server wrote the area face's name).
+ * notice-speakers.ts noticeSpeakerOf; the server wrote the area face's name).
  */
 export function speakerCopy(notification: Pick<Notification, 'title' | 'body' | 'metadata'>): { title: string; body: string | undefined } {
   const copy = botNoticeCopy(notification.metadata ?? {}, { title: notification.title, body: notification.body })

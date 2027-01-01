@@ -200,13 +200,15 @@ describe("the eve spec builders pass webAccess:'always' (skill-run: 'auto')", ()
   })
 
   it.each([
-    ['run-work-spec-rebuild', 'src/lib/agent-run/run-work-spec-rebuild.ts'],
-    ['chat-run-rebuild', 'src/lib/chat/chat-run-rebuild.ts'],
-  ])('%s sets the flag', async (_name, relPath) => {
+    ['run-work-spec-rebuild', 'src/lib/agent-run/run-work-spec-rebuild.ts', /webAccess:\s*'always'/],
+    // A turn the person's own coding agent answers is the one exception: it has no web tools
+    // (chat-run-rebuild-own-agent.test.ts). Every eve turn keeps 'always'.
+    ['chat-run-rebuild', 'src/lib/chat/chat-run-rebuild.ts', /webAccess:\s*opts\.ownAgent \? 'never' : 'always'/],
+  ])('%s sets the flag', async (_name, relPath, flag) => {
     const { readFileSync } = await import('node:fs')
     const { fileURLToPath } = await import('node:url')
     const abs = fileURLToPath(new URL(`../../../../${relPath}`, import.meta.url))
-    expect(readFileSync(abs, 'utf8')).toMatch(/webAccess:\s*'always'/)
+    expect(readFileSync(abs, 'utf8')).toMatch(flag)
   })
 
   // WS-3a: the skill-run spec is the exception. With the in-process gateway

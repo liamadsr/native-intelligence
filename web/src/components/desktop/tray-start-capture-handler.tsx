@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { tauriBridge, getThisWebviewLabel, type TrayCalendarEvent } from '@/lib/tauri-bridge'
 import { listenScoped } from '@/lib/tauri-unlisten'
 import { isDesktopApp } from '@/lib/platform'

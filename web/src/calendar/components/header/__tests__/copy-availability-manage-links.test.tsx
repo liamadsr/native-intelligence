@@ -11,7 +11,7 @@ import { act, createElement as h, type ReactNode } from 'react'
 
 const hoisted = vi.hoisted(() => ({ canOpen: true, push: vi.fn(), openTarget: vi.fn(() => true) }))
 vi.mock('@/components/account-filter-dropdown', () => ({ useHasConnectedAccount: () => true }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: hoisted.push }) }))
 vi.mock('@/app/account/(dashboard)/main-chat/main-chat-context', () => ({ useCanOpenCards: () => hoisted.canOpen }))
 vi.mock('@/lib/chat-cards/open-card', () => ({

@@ -1,5 +1,6 @@
 'use client'
 
+import { useAgentSetup } from '@/components/agent-setup/use-agent-setup'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isDesktopApp } from '@/lib/platform'
 import { isLowerEnvironment } from '@/lib/app-env'
@@ -24,7 +25,8 @@ import {
 import { LOCAL_STT_MODULE_ID } from '@/lib/local-modules'
 import { useLocalModule } from '@/hooks/use-local-module'
 import { LocalModuleLink, LocalModuleRow } from '@/components/desktop/local-module-row'
-import { toast } from 'sonner'
+import { QUIET_HEADERS } from '@/lib/no-ai'
+import { toast } from '@/lib/toast'
 import { VoiceIdService, type SpeakerIdentification, type AutoAcceptDelay, type TrustTier, getTrustTier, getTrustTierLabel, getNextTierThreshold } from '@/lib/voice-id-service'
 import { SpeakerContactSearch } from '@/components/desktop/speaker-contact-search'
 import { Switch } from '@/components/ui/switch'
@@ -70,6 +72,7 @@ export function RecordingSettingsView() {
   // On-device transcription module. `supported` only inside a desktop build
   // that ships it (modules_list includes local-stt) — otherwise no row at all.
   const localStt = useLocalModule(LOCAL_STT_MODULE_ID)
+  const freeAccount = useAgentSetup().setup?.free === true
 
 
   // Defer platform check to client to avoid hydration mismatch
@@ -313,7 +316,8 @@ export function RecordingSettingsView() {
       // Tauri events). `timeOffsets` places a local engine's fallback after
       // the local segments (see shiftSegmentTime).
       const startDeepgram = async (timeOffsets?: Record<'mic' | 'system', number>) => {
-        const tokenRes = await fetch('/api/deepgram-token', { method: 'POST' })
+        // A test, not a call: the refusal's own words show under the button.
+        const tokenRes = await fetch('/api/deepgram-token', { method: 'POST', headers: QUIET_HEADERS })
         if (!tokenRes.ok) {
           const err = await tokenRes.json().catch(() => ({ error: 'Unknown error' }))
           throw new Error(err.error || `Token fetch failed (${tokenRes.status})`)
@@ -809,7 +813,11 @@ export function RecordingSettingsView() {
             title="Local transcription"
             badge="Beta"
             description="Transcribe and identify speakers on this Mac. Meeting audio never leaves your device. Free and unlimited."
-            pendingNote="Until it's ready, meetings are transcribed in the cloud. Dictation and voice mode appear once it's ready."
+            pendingNote={
+              freeAccount
+                ? "Until it's ready, meetings are recorded without a transcript. Dictation and voice mode appear once it's ready."
+                : "Until it's ready, meetings are transcribed in the cloud. Dictation and voice mode appear once it's ready."
+            }
             attribution={
               <>
                 Speech models by NVIDIA — Nemotron Speech Streaming (<LocalModuleLink href={NVIDIA_OPEN_MODEL_LICENSE_URL}>NVIDIA Open Model License</LocalModuleLink>)

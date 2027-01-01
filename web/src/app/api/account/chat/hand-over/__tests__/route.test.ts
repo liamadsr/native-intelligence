@@ -155,6 +155,18 @@ describe('POST /api/account/chat/hand-over: auth and refusals', () => {
     expect((await empty.json()).code).toBe('EMPTY')
   })
 
+  it('keeps what came with the message on its row, also when the chat’s own save wrote it first', async () => {
+    const ctx = Buffer.from(JSON.stringify({ systemContext: { attachedNoteIds: ['n1'] } })).toString('base64url')
+    const kept = () => tables.chat_messages.at(-1)?.ui_message as { metadata: Row }
+    expect((await POST(post(own(), { messageId: 'm1', parts: text('hi'), ctx }))).status).toBe(200)
+    expect(kept().metadata).toEqual({ handed_over: true, handed_context: { attachedNoteIds: ['n1'] } })
+    tables.chat_messages.push({ id: 'row-m2', conversation_id: 'home-1', user_id: 'user-1', workspace_id: 'ws-1', ui_message_id: 'm2', role: 'user', ui_message: { id: 'm2', parts: text('hi'), metadata: { created: 1 } } })
+    expect((await POST(post(own(), { messageId: 'm2', parts: text('hi'), ctx }))).status).toBe(200)
+    expect(kept().metadata).toEqual({ created: 1, handed_over: true, handed_context: { attachedNoteIds: ['n1'] } })
+    // More than a hand-over takes: refused, never dropped without a word.
+    expect((await POST(post(own(), { messageId: 'm3', parts: text('hi'), ctx: 'x'.repeat(16_001) }))).status).toBe(400)
+  })
+
   it('refuses a bad message id', async () => {
     expect((await POST(post(own(), { messageId: 'has space', parts: text('hi') }))).status).toBe(400)
   })

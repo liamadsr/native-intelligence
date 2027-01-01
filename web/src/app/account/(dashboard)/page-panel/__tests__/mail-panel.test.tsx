@@ -24,6 +24,11 @@ const hoisted = vi.hoisted(() => ({
   openSettings: vi.fn(),
 }))
 
+// The column's own read of the counts listens for the person's mail (mail-counts.ts).
+vi.mock('@/lib/supabase/client', () => {
+  const channel = { on: () => channel, subscribe: () => channel }
+  return { createClient: () => ({ channel: () => channel, removeChannel: () => {} }) }
+})
 vi.mock('@/lib/workspace-fetch', () => ({ getClientWorkspaceId: () => 'ws-home' }))
 vi.mock('@/components/desktop-titlebar', () => ({ useHasTrafficLights: () => false, useIsDesktop: () => false }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/account' }))
@@ -48,6 +53,8 @@ vi.mock('../../side-panels/side-panels', async () => {
 
 import { PAGE_PANELS, PagePanelHost, pageKeyOf } from '../page-panel'
 import { MailPanel } from '../mail-panel'
+import { MailTitle } from '../mail-accounts-menu'
+import { setNavSlot } from '../nav-slots'
 import * as store from '../../side-panels/side-panel-store'
 import { holdFrontCard } from '@/components/chat-cards/front-card'
 import {
@@ -56,6 +63,7 @@ import {
   type MailCardControls,
 } from '@/components/chat-cards/mail-card-controls'
 import { CARD_PAGES } from '@/lib/chat-cards/page-menu'
+import { resetInflightGets } from '@/lib/email/inflight-get'
 import type { CardSpec } from '@/lib/chat-cards/kinds'
 import { KEEP_PLACE_ATTR, __resetSelectedPlaceForTests, selectedPlace } from '../../rail/selected-place'
 
@@ -320,5 +328,73 @@ describe('the Mail sub-nav', () => {
     act(() => store.setPagePanelOpen(false))
     await flush()
     expect(calls).toEqual([])
+  })
+})
+
+// Liam, 12-28, design B: unfolded in the wide layout's one labeled column.
+describe('the Mail sub-nav in the wide layout', () => {
+  let slot: HTMLDivElement
+  beforeEach(() => {
+    document.documentElement.setAttribute('data-app-layout', 'wide')
+    slot = document.createElement('div')
+    document.body.appendChild(slot)
+    setNavSlot('mail', slot)
+  })
+  afterEach(async () => {
+    await act(async () => {
+      setNavSlot('mail', null)
+      document.documentElement.removeAttribute('data-app-layout')
+    })
+    slot.remove()
+  })
+  // What is open: a row of a closed list is there, but inert.
+  const inSlot = () => [...slot.querySelectorAll('[data-mail-row]')].filter((r) => !r.closest('[data-mail-more-list]')?.closest('[data-nav-fold]')?.hasAttribute('inert')).map((r) => r.getAttribute('data-mail-row'))
+  const more = () => slot.querySelector<HTMLButtonElement>('[data-mail-more]')
+
+  it('stands in the column under Mail’s row: the everyday folders, the rest under More, no accounts', async () => {
+    hoisted.labels = [label('l1', 'Client', '#f59e0b')]
+    await showPanel()
+    expect(panel()).toBeNull()
+    expect(inSlot()).toEqual(['folder:inbox', 'folder:starred', 'folder:drafts', 'folder:sent'])
+    act(() => more()!.click())
+    expect(inSlot()).toEqual(['folder:inbox', 'folder:starred', 'folder:drafts', 'folder:sent', 'folder:review', 'folder:scheduled', 'folder:archive', 'folder:spam', 'folder:trash', 'label:l1'])
+    act(() => more()!.click())
+    expect(inSlot()).toHaveLength(4)
+  })
+
+  it('has no arrow on More, which says and controls what it opens', async () => {
+    await showPanel()
+    expect(more()!.querySelector('svg')).toBeNull()
+    expect([more()!.textContent, more()!.getAttribute('aria-expanded')]).toEqual(['More', 'false'])
+    act(() => more()!.click())
+    expect([more()!.textContent, more()!.getAttribute('aria-expanded')]).toEqual(['Less', 'true'])
+    expect(document.getElementById(more()!.getAttribute('aria-controls')!)!.closest('[data-nav-fold]')!.hasAttribute('data-open')).toBe(true)
+  })
+
+  it('counts while no Mail card is there, and takes the card’s own numbers once one is', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: true, json: async () => (String(url).includes('/email/counts') ? { inbox_unread: 7, drafts: 2 } : {}) }) as Response))
+    resetInflightGets()
+    act(() => root.render(<Row />))
+    await flush()
+    const count = (folder: string) => slot.querySelector(`[data-mail-row="folder:${folder}"] [data-mail-count] [aria-hidden]`)?.textContent
+    expect([count('inbox'), count('drafts')]).toEqual(['7', '2'])
+    // Another page is on screen: none of its rows is the current one.
+    expect(slot.querySelector('[aria-current]')).toBeNull()
+    act(() => publishMailCard(controls()))
+    await flush()
+    expect([count('inbox'), count('drafts')]).toEqual(['4', '1'])
+  })
+
+  it('keeps the rest open while the list is in one of them', async () => {
+    await showPanel({ folder: 'archive' })
+    expect(inSlot()).toContain('folder:archive')
+    expect(more()).toBeNull()
+  })
+
+  it('has the accounts in the page’s title, beside the folder’s name', () => {
+    act(() => root.render(<MailTitle folder="sent" accounts={null} onAccounts={() => {}} />))
+    expect(container.textContent).toBe('SentAll accounts')
+    act(() => root.render(<MailTitle folder="inbox" accounts={['acct-home']} onAccounts={() => {}} />))
+    expect(container.textContent).toBe('Inboxsam@home.example')
   })
 })

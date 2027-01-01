@@ -47,6 +47,7 @@ export const mcp: FeaturePage = {
       nav: 'Memory',
       title: 'It reads the shared memory.',
       body: 'The server teaches the app to look in the workspace’s memory first: facts, decisions and open questions, each with its source. What the app establishes while it works, it can save back with a quote from where it came from.',
+      demo: 'knowledge',
     },
     {
       id: 'workspaces',

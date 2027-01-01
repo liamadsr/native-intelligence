@@ -1007,3 +1007,50 @@ export async function dealsLinkedTo(
     .map((r) => rowToDeal(r, pipelines.find((p) => p.id === r.table_id)!, workspaceId))
   return { deals, pipelines }
 }
+
+/** How many ids one `in` filter carries (they ride in the URL). */
+const LINK_CHUNK = 100
+
+/**
+ * dealsLinkedTo for many contacts at once: each contact's deals, for a list
+ * that shows them all (Leads). The caller's client decides what it reads.
+ */
+export async function dealsLinkedToContacts(
+  db: SupabaseClient,
+  workspaceId: string,
+  contactIds: readonly string[],
+  opts: PipelineReadOptions = {},
+): Promise<{ byContact: Map<string, Deal[]>; pipelines: DealPipeline[] }> {
+  const byContact = new Map<string, Deal[]>()
+  const pipelines = await listPipelines(db, workspaceId, opts)
+  const wanted = [...new Set(contactIds.filter(isUuid))]
+  if (!wanted.length || !pipelines.length) return { byContact, pipelines }
+  const chunks = <T>(list: readonly T[]) => Array.from({ length: Math.ceil(list.length / LINK_CHUNK) }, (_, i) => list.slice(i * LINK_CHUNK, (i + 1) * LINK_CHUNK))
+  const edges = await Promise.all(
+    chunks(wanted).map((ids) =>
+      db.from('entity_link').select('source_id').eq('workspace_id', workspaceId).eq('relation', 'field_link').eq('source_type', 'data_row').eq('target_type', 'contact').in('target_id', ids).limit(1000),
+    ),
+  )
+  const rowIds = new Set<string>()
+  for (const { data, error } of edges) {
+    if (error) throw new Error(error.message)
+    for (const e of (data ?? []) as Array<{ source_id: string }>) rowIds.add(e.source_id)
+  }
+  const rows = await Promise.all(
+    chunks([...rowIds]).map((ids) =>
+      db.from('data_row').select(ROW_SELECT).eq('workspace_id', workspaceId).in('table_id', pipelines.map((p) => p.id)).in('id', ids).is('archived_at', null),
+    ),
+  )
+  const asked = new Set(wanted)
+  for (const { data, error } of rows) {
+    if (error) throw new Error(error.message)
+    for (const row of (data ?? []) as unknown as DataRow[]) {
+      const deal = rowToDeal(row, pipelines.find((p) => p.id === row.table_id)!, workspaceId)
+      // The link is the deal's own Contacts, not another column's.
+      for (const id of relationIds((row.custom_fields ?? {})[PIPELINE_KEYS.contacts])) {
+        if (asked.has(id)) byContact.set(id, [...(byContact.get(id) ?? []), deal])
+      }
+    }
+  }
+  return { byContact, pipelines }
+}

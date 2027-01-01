@@ -45,6 +45,7 @@ import {
   Clapperboard,
   FlaskConical,
   FolderKanban,
+  Globe,
   KeyRound,
   LayoutList,
   Library,
@@ -67,6 +68,7 @@ import {
   Workflow,
   type LucideIcon,
   GitPullRequest,
+  UserRoundPlus,
 } from 'lucide-react'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { LibraryItemIcon } from '@/components/library-item-icon'
@@ -172,6 +174,7 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
   availability: CalendarClock,
   actions: CircleCheck,
   reviews: GitPullRequest,
+  leads: UserRoundPlus,
   captures: AudioLines,
   docs: BookOpen,
   files: Paperclip,
@@ -189,6 +192,7 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
   prospecting: Telescope,
   sequences: Send,
   campaigns: Megaphone,
+  website: Globe,
   'seo-audit': ScanSearch,
   'seo-keywords': KeyRound,
   'seo-rankings': TrendingUp,

@@ -23,6 +23,18 @@ export type FeatureDemoKey =
   | 'speaker-id'
   | 'hud-tips'
   | 'context-package'
+  | 'mail'
+  | 'teamchat'
+  | 'doc'
+  | 'calendar'
+  | 'table'
+  | 'folders'
+  | 'deals'
+  | 'flows'
+  | 'skills'
+  | 'booking'
+  | 'rankings'
+  | 'knowledge'
 
 /**
  * The feature's recorded walkthrough. Leave it out until the video exists:
@@ -56,7 +68,7 @@ export interface FeatureSection {
 export interface FeaturePage {
   /** The URL segment: /features/<slug>. */
   slug: string
-  /** The name in the side panel (one or two words). */
+  /** The name in the side panel (one to four words). */
   name: string
   /** The headline: one short sentence that ends with a full stop. */
   title: string
@@ -68,7 +80,7 @@ export interface FeaturePage {
   metaTitle: string
   /** Under 160 characters. */
   metaDescription: string
-  /** Two short paragraphs after the opening: why this exists, what it joins up. */
+  /** One short paragraph on what the product does, two at most. */
   intro: string[]
   /** What the page opens on while there is no video. */
   demo?: FeatureDemoKey

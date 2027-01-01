@@ -12,10 +12,9 @@
  * panel of links under the bar) and both buttons; on a phone it carries a
  * menu button, and the panel opens as a sheet.
  *
- * No fills on the panel or the rail: the public sky
- * (components/sky/public-sky.tsx) shows through them like the rest of the
- * page. Flat cost: one IntersectionObserver for the outline, nothing tied to
- * the scroll position.
+ * No fills on the panel or the rail: one plain page, with a thin line between.
+ * Flat cost: one IntersectionObserver for the outline, nothing here tied
+ * to the scroll position.
  */
 import { clsx } from 'clsx'
 import Link from 'next/link'
@@ -26,7 +25,7 @@ import { ArrowRight, ChevronDown, Download, Menu, Search, X } from 'lucide-react
 import { Logo } from '@/components/logo'
 import { useSignupHref } from '@/components/signup-href'
 import { hasDownload } from '@/lib/app-download'
-import { MORE_FEATURES, SITE_NAV, TOP_FEATURES, type SiteNavGroup, type SiteNavItem } from '@/lib/marketing/site-nav'
+import { MORE_FEATURES, SITE_NAV, SOFTWARE_TEAM_FEATURES, TOP_FEATURES, type SiteNavGroup, type SiteNavItem } from '@/lib/marketing/site-nav'
 
 export interface OutlineItem {
   id: string
@@ -50,7 +49,7 @@ function NavLink({ item, active, onNavigate }: { item: SiteNavItem; active: bool
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
       className={clsx(
-        'group relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors',
+        'group relative flex items-center gap-2.5 rounded-lg py-1.5 pl-2.5 pr-0.5 text-sm transition-colors',
         active ? 'bg-foreground/[0.06] font-medium text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground'
       )}
     >
@@ -156,7 +155,7 @@ function SigninButton({ location, className }: { location: string; className?: s
       href="/login?mode=signin"
       onClick={() => posthog?.capture('cta_clicked', { location, type: 'sign_in' })}
       className={clsx(
-        'inline-flex items-center justify-center rounded-full border border-border bg-background/40 font-medium whitespace-nowrap text-foreground transition-colors hover:bg-accent',
+        'inline-flex items-center justify-center rounded-full border border-foreground/15 bg-background/40 font-medium whitespace-nowrap text-foreground transition-colors hover:bg-accent',
         className
       )}
     >
@@ -229,6 +228,7 @@ const BAR_MENUS: { label: string; groups: SiteNavGroup[] }[] = [
     groups: [
       { label: 'Top features', items: TOP_FEATURES },
       { label: 'More features', items: MORE_FEATURES },
+      { label: 'For software teams', items: SOFTWARE_TEAM_FEATURES },
     ],
   },
   { label: 'Switch', groups: SITE_NAV.filter((group) => group.label === 'Switch') },

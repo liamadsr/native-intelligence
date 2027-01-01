@@ -15,13 +15,17 @@
  */
 import * as React from 'react'
 import { InboxView } from '@/components/inbox/inbox-view'
-import { takeInboxRecord, useInbox } from '@/components/inbox/inbox-store'
-import { useForYouEntries } from '@/app/account/(dashboard)/chat/for-you-column'
+import { inboxState, restoreInboxItem, takeInboxRecord, useInbox } from '@/components/inbox/inbox-store'
+import { useForYouDoubles, useForYouEntries } from '@/app/account/(dashboard)/chat/for-you-column'
 import { useOwnSubnavShown } from '@/app/account/(dashboard)/page-panel/subnav-on-screen'
 import { useRailShown } from '@/app/account/(dashboard)/rail/rail-media'
 import { CardCovered } from '../card-covered'
+import { useCardNav } from '../card-history'
 import type { PageCardProps } from './page-card'
 import { RecordOverlay, usePageRecords } from './record-overlay'
+import { useNavColumn } from '@/app/account/(dashboard)/page-panel/nav-slots'
+import { shownView } from '@/app/account/(dashboard)/side-panels/side-panel-store'
+import { useSidePanelState } from '@/app/account/(dashboard)/side-panels/side-panels'
 
 export default function InboxCard(props: PageCardProps) {
   const { fullScreen, store, toolCallId } = props
@@ -32,12 +36,22 @@ export default function InboxCard(props: PageCardProps) {
   const railShown = useRailShown()
   // Home's (Liam, 11-24): the Inbox is Home's Inbox side, so Home's panel beside it covers the list.
   const panelShown = useOwnSubnavShown('home')
-  const covered = !!fullScreen && railShown && panelShown
+  // In the wide layout that is a view of the right panel; turned off, the card shows its own list.
+  const column = useNavColumn()
+  const recentShown = shownView(useSidePanelState()) === 'recent'
+  const covered = !!fullScreen && railShown && (column ? recentShown : panelShown)
+  // What the column's list leaves out for being in For you, while that list is the one on screen.
+  const doubles = useForYouDoubles(column && covered)
   const show = React.useCallback(() => {
     if (store.fullScreen() !== toolCallId) store.enterFullScreen(toolCallId)
   }, [store, toolCallId])
   // A record the panel opened: over this card, which comes in front for it.
   const { record, openKey } = useInbox(false)
+  // The item open beside the list is the inbox store's; each is a step of the card's history too.
+  const { get: openStep, set: setOpenStep } = useCardNav<string | null>('inbox_item', () => inboxState().openKey, restoreInboxItem, () => null)
+  React.useLayoutEffect(() => {
+    if (openStep() !== openKey) setOpenStep(openKey, { persist: false })
+  }, [openKey, openStep, setOpenStep])
   React.useEffect(() => {
     if (!record) return
     takeInboxRecord()
@@ -54,7 +68,7 @@ export default function InboxCard(props: PageCardProps) {
   return (
     <div className="relative h-full min-h-0">
       <CardCovered covered={recordShown}>
-        <InboxView forYouCount={forYou.length} onOpenRecord={openRecord} covered={covered} onBeside={show} />
+        <InboxView forYouCount={column ? 0 : forYou.length} doubles={doubles} onOpenRecord={openRecord} covered={covered} onBeside={show} />
       </CardCovered>
       <RecordOverlay records={records} page={props} />
     </div>

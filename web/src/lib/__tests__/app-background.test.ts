@@ -23,6 +23,7 @@ describe('background catalog', () => {
     expect(ids).toContain(CUSTOM_BACKGROUND_ID)
     expect(ids).toContain('none')
     expect(ids).not.toContain('photo')
+    expect(ids).not.toContain('sky')
   })
 
   it('marks the custom option with the "custom" image sentinel', () => {
@@ -46,17 +47,22 @@ describe('applyBackground + getStoredBackgroundId', () => {
     expect(getStoredBackgroundId()).toBe(DEFAULT_BACKGROUND_ID)
   })
 
+  it('gives anyone on the retired Sky the plain background', () => {
+    window.localStorage.setItem(BACKGROUND_STORAGE_KEY, 'sky')
+    expect(getStoredBackgroundId()).toBe('none')
+  })
+
   it('reflects the choice onto data-app-bg', () => {
     applyBackground(CUSTOM_BACKGROUND_ID)
     expect(document.documentElement.getAttribute('data-app-bg')).toBe(CUSTOM_BACKGROUND_ID)
     expect(getStoredBackgroundId()).toBe(CUSTOM_BACKGROUND_ID)
   })
 
-  it('does not persist the default (removes the key)', () => {
+  it('persists a pick of the default too: a pick is told from none', () => {
     applyBackground(CUSTOM_BACKGROUND_ID)
     expect(window.localStorage.getItem(BACKGROUND_STORAGE_KEY)).toBe(CUSTOM_BACKGROUND_ID)
     applyBackground(DEFAULT_BACKGROUND_ID)
-    expect(window.localStorage.getItem(BACKGROUND_STORAGE_KEY)).toBeNull()
+    expect(window.localStorage.getItem(BACKGROUND_STORAGE_KEY)).toBe(DEFAULT_BACKGROUND_ID)
   })
 
   it('ignores unknown ids and falls back to default', () => {
@@ -136,15 +142,10 @@ describe('Glass (desktop only)', () => {
     }
   })
 
-  it('sits next to the Sky', () => {
-    const ids = availableBackgrounds(true).map((b) => b.id)
-    expect(ids.indexOf(GLASS_BACKGROUND_ID)).toBe(ids.indexOf('sky') + 1)
-  })
-
-  it('is not the default, even in the desktop app: the Sky is', () => {
+  it('is not the default, even in the desktop app: the plain one is', () => {
     window.__TAURI_INTERNALS__ = {}
     expect(getStoredBackgroundId()).toBe(DEFAULT_BACKGROUND_ID)
-    expect(DEFAULT_BACKGROUND_ID).toBe('sky')
+    expect(DEFAULT_BACKGROUND_ID).toBe('none')
   })
 
   it('the retired Clear option falls back to the default', () => {

@@ -33,7 +33,7 @@ import { badRequest, notFound, serverError } from '@/lib/api-errors'
 import { getServiceClient } from '@/lib/supabase/service'
 import { LIBRARY_ITEM_FIELDS } from '@/lib/library/queries'
 import { callerCanReachTeammate } from '@/lib/chat/teammate-access'
-import { loadWorkspaceFaces } from '@/lib/bots/workspace-faces'
+import { loadWorkspaceVoices } from '@/lib/bots/workspace-voices'
 import { asVoiceId } from '@/lib/bots/voice-id'
 import { SYSTEM_TEAMMATE_BLURBS, type SystemTeammateKey } from '@/lib/work/system-teammates'
 import { botKindOf, personaKindOf, type BotKind, type PersonaRecipeFacts } from '@/lib/agents/editable-fields'
@@ -150,14 +150,14 @@ export async function GET(request: NextRequest) {
       else hidden += 1
     }
 
-    const [skills, teams, leads, faces, teamNames] = await Promise.all([
+    const [skills, teams, leads, voices, teamNames] = await Promise.all([
       skillIdsByBot(
         service,
         visible.map((b) => b.id),
       ),
       manageableTeams(service, { workspaceId, memberId: member.id, role }),
       leadTeamIds(service, member.id),
-      loadWorkspaceFaces({ session: supabase, service, workspaceId }),
+      loadWorkspaceVoices({ session: supabase, service, workspaceId }),
       (async () => {
         const ids = [...new Set(visible.map((b) => b.team_id).filter((id): id is string => !!id))]
         if (ids.length === 0) return new Map<string, string>()
@@ -174,7 +174,6 @@ export async function GET(request: NextRequest) {
           name: bot.name,
           team_id: bot.team_id,
           team_name: bot.team_id ? (teamNames.get(bot.team_id) ?? null) : null,
-          bot_character: bot.bot_character,
           voice: asVoiceId(bot.voice),
           is_system: bot.is_system === true,
           system_key: bot.system_key ?? null,
@@ -196,7 +195,7 @@ export async function GET(request: NextRequest) {
       focus: asked?.id ?? bots[0]?.id ?? null,
       caller: { user_id: user.id, role, lead_team_ids: leads },
       teams,
-      workspace_faces: faces,
+      workspace_voices: voices,
     }
     return NextResponse.json(body)
   } catch (err) {

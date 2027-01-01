@@ -7,9 +7,9 @@
  * Made-up people and addresses only (`.example`).
  */
 import { useEffect, useRef, useState } from 'react'
-import { Toaster } from 'sonner'
+import { AppToaster } from '@/components/toast/app-toaster'
 import { EmailThreadDetail, type ThreadKeyActions } from '@/components/email/email-thread-detail'
-import { MarketingSky } from '@/components/sky/marketing-sky'
+import type { UnsubscribeOffer } from '@/lib/email/unsubscribe-offer'
 
 const ME = 'jordan@northwind.example'
 
@@ -75,6 +75,57 @@ const THREAD = {
   ],
 }
 
+/**
+ * `?mail=list`: a mailing list's email, for its Unsubscribe. `&way=` one_click
+ * (the default), mailto or link; `&answer=` what the tap gets: ok (the
+ * default), no_answer, permission, changed or dropped; `&done=1`: already
+ * unsubscribed; `&trust=suspicious`: it looks like phishing.
+ */
+function listThread(params: URLSearchParams) {
+  const kind = (params.get('way') ?? 'one_click') as UnsubscribeOffer['kind']
+  const suspicious = params.get('trust') === 'suspicious'
+  const from = { name: 'Deskhouse', email: 'news@deskhouse.example' }
+  return {
+    ...THREAD,
+    subject: 'Your January member perks',
+    metadata: { needs_reply: false, auto_classified: suspicious ? null : 'newsletter', linked_capture_id: null },
+    trust: suspicious ? 'suspicious' : null,
+    unsubscribe: suspicious
+      ? null
+      : {
+          kind,
+          key: '0'.repeat(32),
+          host: 'deskhouse.example',
+          ...(kind === 'link' ? { url: 'https://deskhouse.example/preferences' } : {}),
+          sender: from,
+          done: params.get('done') ? { way: kind === 'mailto' ? 'mailto' : 'one_click', at: '2026-12-28T15:00:00Z' } : null,
+        },
+    messages: [
+      {
+        ...THREAD.messages[0],
+        from,
+        cc: [],
+        subject: 'Your January member perks',
+        date: '2026-12-28T14:40:00Z',
+        bodyText:
+          'Hi Jordan,\n\nHere’s what’s new at Deskhouse in January.\n\nFree coffee tastings on Thursdays, two new phone rooms on the fourth floor, and 20% off meeting rooms booked before the 15th.\n\nSee you around the building,\nThe Deskhouse team',
+      },
+    ],
+  }
+}
+
+function unsubscribeAnswer(params: URLSearchParams): Response {
+  const answer = params.get('answer') ?? 'ok'
+  if (answer === 'dropped') throw new TypeError('Failed to fetch')
+  if (answer === 'ok') return json({ ok: true, way: params.get('way') === 'mailto' ? 'mailto' : 'one_click', at: new Date().toISOString() })
+  return json({
+    ok: false,
+    reason: answer,
+    ...(answer === 'permission' ? { provider: 'microsoft', mailbox: ME } : {}),
+    ...(answer === 'changed' ? { offer: { kind: 'mailto', key: '1'.repeat(32), host: 'deskhouse.example' } } : {}),
+  })
+}
+
 const LIST = [
   { id: 'preview-thread', from: 'Sam Rivera', subject: 'Pilot scope for the Harborline rollout', snippet: 'Portside first makes sense. I’ve attached…', when: 'Sep 9', unread: false, selected: true },
   { id: 't2', from: 'Lee Park', subject: 'Invoice 2041', snippet: 'Attached is the invoice for September…', when: 'Sep 8', unread: true },
@@ -93,6 +144,7 @@ function useFixtureRoutes() {
   const [ready, setReady] = useState(false)
   useEffect(() => {
     const real = window.fetch
+    const params = new URLSearchParams(window.location.search)
     window.fetch = async (input, init) => {
       const url = String(input instanceof Request ? input.url : input)
       const path = new URL(url, window.location.origin).pathname
@@ -104,7 +156,11 @@ function useFixtureRoutes() {
       if (path === '/api/account/email/save-draft') return json({ draft_id: 'preview-draft', thread_id: 'preview-thread' })
       if (path.startsWith('/api/account/email/scheduled')) return json({ scheduled: [] })
       if (path.endsWith('/labels')) return json({ labels: [] })
-      if (path === '/api/account/email/threads/preview-thread') return json(THREAD)
+      if (path === '/api/account/email/threads/preview-thread') return json(params.get('mail') === 'list' ? listThread(params) : THREAD)
+      if (path.endsWith('/unsubscribe')) {
+        await new Promise((r) => setTimeout(r, 800))
+        return unsubscribeAnswer(params)
+      }
       if (path.startsWith('/api/account/email/shares')) return json({ shares: [], links: [] })
       // `;` in the composer (docs/plans/snippets.md): two made-up snippets.
       if (path === '/api/account/snippets') return json({ snippets: SNIPPETS, me: { name: 'Jordan Reyes' } })
@@ -141,8 +197,7 @@ export default function MailThreadPreview() {
   if (!ready) return null
   return (
     <>
-      <MarketingSky />
-      <Toaster position="bottom-center" />
+      <AppToaster topBar={false} />
       <main className="relative flex h-dvh gap-3 p-4">
         <section className="hidden w-[340px] shrink-0 flex-col overflow-hidden rounded-3xl bg-background/80 shadow-sm backdrop-blur-xl md:flex">
           <div className="px-4 pb-2 pt-4 text-sm font-semibold">Inbox</div>

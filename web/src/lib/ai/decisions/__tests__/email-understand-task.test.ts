@@ -5,18 +5,24 @@
  * no, and the labelled fixtures well-formed and within budget.
  */
 import { describe, expect, it } from 'vitest'
+import { IMPORTANT_REASONS } from '@/lib/email/important'
 import type { Evaluation } from '../contracts'
 import { decisionTasks } from '../registry'
 import { EMAIL_KINDS, KNOW_NO_MAX, KNOW_YES_MIN, clearAnswer, emailUnderstand } from '../tasks/email-understand'
 import { emailUnderstandFixtures } from './email-understand-fixtures'
 
-function result(answers: { kind?: [string, number, number]; know?: number; input?: number }): Evaluation {
+function result(answers: { kind?: [string, number, number]; know?: number; input?: number; reason?: [string, number, number] }): Evaluation {
   const out: Record<string, unknown> = {}
   const confidence: Record<string, number> = {}
   if (answers.kind) {
     const [choice, p, c] = answers.kind
     out.kind = { type: 'choice', choice, probabilities: { [choice]: p } }
     confidence.kind = c
+  }
+  if (answers.reason) {
+    const [choice, p, c] = answers.reason
+    out.reason = { type: 'choice', choice, probabilities: { [choice]: p } }
+    confidence.reason = c
   }
   if (answers.know !== undefined) out.know = { type: 'boolean', probability: answers.know }
   if (answers.input !== undefined) out.input = { type: 'boolean', probability: answers.input }
@@ -26,10 +32,11 @@ function result(answers: { kind?: [string, number, number]; know?: number; input
 const input = emailUnderstandFixtures[0].input
 
 describe('email.understand', () => {
-  it('is registered, and asks three questions in its own call: what it is (pick one), should the owner know, would a reply need them', () => {
+  it('is registered, and asks four questions in its own call: what it is (pick one), should the owner know, why, would a reply need them', () => {
     expect(decisionTasks['email.understand']).toBe(emailUnderstand)
     const prepared = emailUnderstand.prepare(input)!
-    expect(Object.keys(prepared.questions)).toEqual(['kind', 'know', 'input'])
+    expect(Object.keys(prepared.questions)).toEqual(['kind', 'know', 'input', 'reason'])
+    expect(Object.keys((prepared.questions.reason as { criteria: Record<string, string> }).criteria)).toEqual([...IMPORTANT_REASONS])
     const kind = prepared.questions.kind as { type: string; criteria: Record<string, string> }
     expect(kind.type).toBe('choice')
     expect(Object.keys(kind.criteria)).toEqual([...EMAIL_KINDS])
@@ -57,11 +64,18 @@ describe('email.understand', () => {
 
   it('keeps the kind only when Jev is sure of it, and a known kind only', () => {
     expect(emailUnderstand.accept(result({ kind: ['meeting', 0.97, 0.95], know: 0.9, input: 0.05 }), input)).toEqual({
-      kind: 'meeting', shouldKnow: true, needsInput: false, knowProbability: 0.9, inputProbability: 0.05,
+      kind: 'meeting', shouldKnow: true, reason: 'other', needsInput: false, knowProbability: 0.9, inputProbability: 0.05,
     })
     expect(emailUnderstand.accept(result({ kind: ['meeting', 0.6, 0.95], know: 0.9 }), input)?.kind).toBeNull()
     expect(emailUnderstand.accept(result({ kind: ['meeting', 0.97, 0.5], know: 0.9 }), input)?.kind).toBeNull()
     expect(emailUnderstand.accept(result({ kind: ['gossip', 0.99, 0.99], know: 0.9 }), input)?.kind).toBeNull()
+  })
+
+  it('says why only when Jev is sure of it, and a known reason only; else "other"', () => {
+    const reason = (r: [string, number, number]) => emailUnderstand.accept(result({ know: 0.97, reason: r }), input)?.reason
+    expect(reason(['security', 0.97, 0.95])).toBe('security')
+    expect(reason(['security', 0.4, 0.95])).toBe('other')
+    expect(reason(['gossip', 0.99, 0.99])).toBe('other')
   })
 
   it('"should know" and "needs input" are a clear yes, a clear no, or unsure', () => {

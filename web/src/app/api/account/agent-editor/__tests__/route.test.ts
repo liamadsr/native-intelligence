@@ -51,13 +51,13 @@ const SEED: Record<string, Row[]> = {
   ],
   team_member: [{ team_id: 'sales', member_id: 'm-user-lead', team_role: 'lead' }],
   ai_team_member: [
-    { id: 'riley', name: 'Riley', workspace_id: 'ws-1', team_id: 'sales', agent_recipe_id: 'coach', is_system: false, fronts_only: false, role: null, bot_character: 'scout', allowed_side_effects: ['read'], created_at: '1' },
-    { id: 'coach-bot', name: 'Coach', workspace_id: 'ws-1', team_id: 'ops', agent_recipe_id: 'coach', is_system: false, fronts_only: true, role: null, bot_character: 'ember', allowed_side_effects: ['read'], created_at: '2' },
-    { id: 'hidden', name: 'Hidden', workspace_id: 'ws-1', team_id: 'secret', agent_recipe_id: 'coach', is_system: false, fronts_only: false, role: null, bot_character: 'dew', allowed_side_effects: ['read'], created_at: '3' },
-    { id: 'ember', name: 'Ember', workspace_id: 'ws-1', team_id: 'ops', agent_recipe_id: 'anchor', is_system: false, fronts_only: true, role: null, bot_character: 'nova', allowed_side_effects: ['read'], created_at: '4' },
-    { id: 'triage', name: 'Triage', workspace_id: 'ws-1', team_id: 'sales', agent_recipe_id: 'loop-triage', is_system: true, system_key: 'captures', fronts_only: false, role: null, bot_character: 'triage', allowed_side_effects: ['read'], created_at: '5' },
-    { id: 'old-mate', name: 'Old mate', workspace_id: 'ws-1', team_id: 'sales', agent_recipe_id: 'private-coach', is_system: false, fronts_only: false, role: null, bot_character: 'sage', allowed_side_effects: ['read'], created_at: '6' },
-    { id: 'old-bot', name: 'Old bot', workspace_id: 'ws-1', team_id: 'sales', agent_recipe_id: 'private-coach', is_system: false, fronts_only: true, role: null, bot_character: 'pip', allowed_side_effects: ['read'], created_at: '7' },
+    { id: 'riley', name: 'Riley', workspace_id: 'ws-1', team_id: 'sales', agent_recipe_id: 'coach', is_system: false, fronts_only: false, role: null, allowed_side_effects: ['read'], created_at: '1' },
+    { id: 'coach-bot', name: 'Coach', workspace_id: 'ws-1', team_id: 'ops', agent_recipe_id: 'coach', is_system: false, fronts_only: true, role: null, allowed_side_effects: ['read'], created_at: '2' },
+    { id: 'hidden', name: 'Hidden', workspace_id: 'ws-1', team_id: 'secret', agent_recipe_id: 'coach', is_system: false, fronts_only: false, role: null, allowed_side_effects: ['read'], created_at: '3' },
+    { id: 'ember', name: 'Ember', workspace_id: 'ws-1', team_id: 'ops', agent_recipe_id: 'anchor', is_system: false, fronts_only: true, role: null, allowed_side_effects: ['read'], created_at: '4' },
+    { id: 'triage', name: 'Triage', workspace_id: 'ws-1', team_id: 'sales', agent_recipe_id: 'loop-triage', is_system: true, system_key: 'captures', fronts_only: false, role: null, allowed_side_effects: ['read'], created_at: '5' },
+    { id: 'old-mate', name: 'Old mate', workspace_id: 'ws-1', team_id: 'sales', agent_recipe_id: 'private-coach', is_system: false, fronts_only: false, role: null, allowed_side_effects: ['read'], created_at: '6' },
+    { id: 'old-bot', name: 'Old bot', workspace_id: 'ws-1', team_id: 'sales', agent_recipe_id: 'private-coach', is_system: false, fronts_only: true, role: null, allowed_side_effects: ['read'], created_at: '7' },
   ],
   ai_team_member_skill: [
     { ai_team_member_id: 'riley', skill_recipe_id: 's2', sort_order: 1 },
@@ -126,7 +126,7 @@ describe('GET /api/account/agent-editor', () => {
     ])
   })
 
-  it('each bot carries its own voice (bots-v4 B2), and the workspace’s faces the voices their bots chose', async () => {
+  it('each bot carries its own voice (bots-v4 B2), and the workspace’s voices the ones its bots chose', async () => {
     for (const db of [h.db, h.session]) {
       const rows = db.rows('ai_team_member')
       rows.find((r) => r.id === 'riley')!.voice = 'lori'
@@ -140,13 +140,12 @@ describe('GET /api/account/agent-editor', () => {
       ['riley', 'lori'],
       ['coach-bot', null],
     ])
-    // Every teammate wearing a face, the private team's too (counted for "Also used by", never named).
-    expect(body!.workspace_faces.filter((f) => f.voice).map((f) => [f.id, f.voice])).toEqual([
+    // Every teammate that chose one, the private team's too (counted for "Also used by", never named).
+    expect(body!.workspace_voices.map((f) => [f.id, f.voice])).toEqual([
       ['riley', 'lori'],
       ['hidden', 'lori'],
       ['ember', 'tana'],
     ])
-    expect(body!.workspace_faces.find((f) => f.id === 'coach-bot')).not.toHaveProperty('voice')
   })
 
   it('on an agent’s work bot: the agent’s bot, never a loop’s', async () => {

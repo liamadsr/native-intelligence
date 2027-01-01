@@ -10,9 +10,15 @@ import { mailboxesForThread, ownedMailbox } from '@/lib/email/thread-mailbox'
 import { materializeSearchHit } from '@/lib/email/materialize-thread'
 import { resolveWorkForDeliverable } from '@/lib/work/resolve'
 import { deleteProviderDraft } from '@/lib/email/provider-drafts'
-import { outlookDeletedItemsId } from './email-sync'
+import { outlookDeletedItemsId, outlookFolderId } from './email-sync'
+import { clearImportantOnReply, threadIncoming } from '@/lib/email/important-store'
+import type { ThreadIncoming } from '@/lib/email/important'
 import { isPre722Error, localArchivePatch, withoutLocalArchive } from '@/lib/email/local-archive'
 import { outlookAttachmentList, outlookAttachmentMeta, outlookEventInvite } from '@/lib/email/outlook-invite'
+import { openEmailList, unsubscribeOfferOf, type OpenEmailList } from '@/lib/email/list-unsubscribe'
+import { unsubscribedFrom } from '@/lib/email/unsubscribe-memory'
+import type { UnsubscribeOffer } from '@/lib/email/unsubscribe-offer'
+import { currentThreadTrust } from '@/lib/agent-events/email'
 import { htmlToPlainText } from '@/lib/email/plain-text-to-html'
 
 // ---------------------------------------------------------------------------
@@ -73,11 +79,23 @@ export interface FullEmailThread {
   messages: FullEmailMessage[]
   drafts: Array<Record<string, unknown>>
   contact: Record<string, unknown> | null
+  /** Why it is in Incoming, or only in Mail, and what can be changed; null when it can't be there. */
+  incoming: ThreadIncoming | null
   metadata: {
     needs_reply: boolean
     auto_classified: string | null
     linked_capture_id: string | null
   }
+  /** email.trust's mark, only while it is about the newest message. */
+  trust: 'suspicious' | 'injection' | null
+  /** The way its mailing list offers to unsubscribe; null for none, or for mail that looks like phishing. */
+  unsubscribe: UnsubscribeOffer | null
+}
+
+/** An open email's messages, and the list it came from (read from the same request). */
+interface ProviderThread {
+  messages: FullEmailMessage[]
+  list: OpenEmailList | null
 }
 
 interface SendEmailParams {
@@ -152,6 +170,12 @@ async function getEmailToken(userId: string) {
 // ---------------------------------------------------------------------------
 // Fetch full thread — prefers stored messages, falls back to on-demand fetch
 // ---------------------------------------------------------------------------
+
+/** Who wrote the newest message that isn't a draft or the mailbox's own: who a "Never show" is about. */
+function lastSender(messages: ReadonlyArray<{ from: { name: string | null; email: string }; isDraft?: boolean }>, mailbox: string | null | undefined): { email: string; name: string | null } | null {
+  const own = mailbox?.trim().toLowerCase()
+  return messages.filter((m) => !m.isDraft && !!m.from.email && m.from.email.trim().toLowerCase() !== own).at(-1)?.from ?? null
+}
 
 export async function fetchFullEmailThreadForClient(
   userId: string,
@@ -229,7 +253,7 @@ export async function fetchFullEmailThreadForClient(
   if (!token) throw new Error('No email integration connected')
 
   // Fetch messages from provider API
-  const messages = token.provider === 'google'
+  const { messages, list } = token.provider === 'google'
     ? await fetchGmailThreadFull(token.token, providerThreadId)
     : await fetchOutlookThreadFull(token.token, providerThreadId)
 
@@ -258,20 +282,29 @@ export async function fetchFullEmailThreadForClient(
       .eq('id', threadIndex.id)
   }
 
+  const accountId = (threadIndex?.account_id as string | undefined) ?? namedAccount
+  // Using a phishing email's link tells the sender the address works: no way is offered.
+  const unsubscribe: UnsubscribeOffer | null = list && threadIndex?.trust !== 'suspicious'
+    ? { ...unsubscribeOfferOf(list.method), sender: list.sender, done: await unsubscribedFrom({ userId, accountId, list: list.list, receivedAt: list.receivedAt }) }
+    : null
+
   return {
     threadId: providerThreadId,
-    accountId: (threadIndex?.account_id as string | undefined) ?? namedAccount,
+    accountId,
     mailboxEmail: token.email ?? null,
     indexId: (threadIndex?.id as string | undefined) ?? null,
     subject: messages[0]?.subject || '',
     messages,
     drafts: existingDrafts || [],
     contact: threadIndex?.linked_contact || null,
+    incoming: await threadIncoming(supabaseAdmin, threadIndex, lastSender(messages, token.email)),
     metadata: {
       needs_reply: threadIndex?.needs_reply || false,
       auto_classified: threadIndex?.auto_classified || null,
       linked_capture_id: threadIndex?.linked_capture_id || null,
     },
+    trust: threadIndex ? currentThreadTrust(threadIndex) : null,
+    unsubscribe,
   }
 }
 
@@ -282,7 +315,7 @@ export async function fetchFullEmailThreadForClient(
 async function fetchGmailThreadFull(
   accessToken: string,
   threadId: string,
-): Promise<FullEmailMessage[]> {
+): Promise<ProviderThread> {
   const res = await fetch(
     `https://gmail.googleapis.com/gmail/v1/users/me/threads/${threadId}?format=full`,
     { headers: { Authorization: `Bearer ${accessToken}` } },
@@ -290,9 +323,13 @@ async function fetchGmailThreadFull(
   if (!res.ok) throw new Error(`Gmail thread fetch error: ${res.status}`)
 
   const data = await res.json()
-  return (data.messages || []).map((msg: Record<string, unknown>) => {
+  const raw = (data.messages || []) as Array<Record<string, unknown>>
+  const headerOf = (msg: Record<string, unknown>) => {
     const headers = ((msg.payload as Record<string, unknown>)?.headers as Array<{ name: string; value: string }>) || []
-    const getH = (name: string) => headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value || ''
+    return (name: string) => headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value || ''
+  }
+  const messages = raw.map((msg): FullEmailMessage => {
+    const getH = headerOf(msg)
 
     const payload = msg.payload as Record<string, unknown>
 
@@ -319,6 +356,15 @@ async function fetchGmailThreadFull(
       ...gmailInvite(payload),
     }
   })
+  const list = openEmailList(
+    raw.map((msg, i) => ({
+      received: !((msg.labelIds as string[]) || []).some((l) => l === 'SENT' || l === 'DRAFT' || l === 'SPAM'),
+      date: messages[i].date,
+      from: messages[i].from,
+      header: headerOf(msg),
+    })),
+  )
+  return { messages, list }
 }
 
 /**
@@ -379,10 +425,10 @@ function extractGmailAttachmentMetadata(payload: Record<string, unknown>): Email
 async function fetchOutlookThreadFull(
   accessToken: string,
   conversationId: string,
-): Promise<FullEmailMessage[]> {
+): Promise<ProviderThread> {
   const [res, deletedItems] = await Promise.all([
     fetch(
-      `https://graph.microsoft.com/v1.0/me/messages?$filter=conversationId eq '${conversationId}'&$select=id,conversationId,from,replyTo,toRecipients,ccRecipients,bccRecipients,subject,receivedDateTime,body,isRead,isDraft,parentFolderId,flag,hasAttachments,attachments&$orderby=receivedDateTime asc&$top=50`,
+      `https://graph.microsoft.com/v1.0/me/messages?$filter=conversationId eq '${conversationId}'&$select=id,conversationId,from,replyTo,toRecipients,ccRecipients,bccRecipients,subject,receivedDateTime,body,isRead,isDraft,parentFolderId,flag,hasAttachments,attachments,internetMessageHeaders&$orderby=receivedDateTime asc&$top=50`,
       { headers: { Authorization: `Bearer ${accessToken}` } },
     ),
     outlookDeletedItemsId(accessToken),
@@ -408,7 +454,7 @@ async function fetchOutlookThreadFull(
       return { invite, attachments }
     }),
   )
-  return raw.map((msg, index) => {
+  const messages = raw.map((msg, index): FullEmailMessage => {
     const from = msg.from as Record<string, Record<string, string>> | undefined
     const toRecipients = (msg.toRecipients as Array<Record<string, Record<string, string>>>) || []
     const ccRecipients = (msg.ccRecipients as Array<Record<string, Record<string, string>>>) || []
@@ -456,6 +502,25 @@ async function fetchOutlookThreadFull(
       ...(invite ? { invite } : {}),
     }
   })
+  const list = openEmailList(
+    raw.map((msg, i) => {
+      const headers = (msg.internetMessageHeaders as Array<{ name?: string; value?: string }> | undefined) ?? []
+      return {
+        received: msg.isDraft !== true,
+        date: messages[i].date,
+        from: messages[i].from,
+        header: (name: string) => headers.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value ?? '',
+      }
+    }),
+  )
+  // Mail in Junk gets no way, as Gmail's Spam (left out above): using it tells
+  // a spammer the address works. Asked only for a list email; a folder that
+  // can't be told offers none.
+  if (list) {
+    const junk = await outlookFolderId(accessToken, 'junkemail')
+    if (!junk || raw.some((msg) => msg.parentFolderId === junk)) return { messages, list: null }
+  }
+  return { messages, list }
 }
 
 // ---------------------------------------------------------------------------
@@ -857,6 +922,7 @@ export async function sendEmail(
       })
       .eq('user_id', userId)
       .eq('provider_thread_id', params.thread_id)
+    await clearImportantOnReply(supabaseAdmin, { userId, threadId: params.thread_id })
   }
 
   return {
@@ -1154,7 +1220,7 @@ function threadRows(userId: string, providerThreadId: string, accountId: string 
  * writes the index row (and the route never reports success) for a change the
  * mailbox did not make.
  */
-async function gmailThreadCall(token: string, providerThreadId: string, action: 'modify' | 'trash', body?: unknown): Promise<void> {
+async function gmailThreadCall(token: string, providerThreadId: string, action: 'modify' | 'trash' | 'untrash', account: string | null, body?: unknown): Promise<void> {
   // Gmail ids are URL-safe, but an id is never put in a path raw.
   const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(providerThreadId)}/${action}`, {
     method: 'POST',
@@ -1166,7 +1232,7 @@ async function gmailThreadCall(token: string, providerThreadId: string, action: 
   })
   if (!res.ok) {
     // A connection without gmail.modify (lib/email/gmail-permission.ts): said so, in words the page shows.
-    if (res.status === 403 && isGmailPermissionRefusal(res.status, await providerErrorCode(res))) throw new GmailPermissionError()
+    if (res.status === 403 && isGmailPermissionRefusal(res.status, await providerErrorCode(res))) throw new GmailPermissionError(account)
     throw new Error(`Gmail thread ${action} error: ${res.status}`)
   }
 }
@@ -1184,24 +1250,27 @@ async function gmailThreadCall(token: string, providerThreadId: string, action: 
 async function outlookConversationEach(
   token: string,
   conversationId: string,
-  call: (messageId: string) => { path: string; method: 'POST' | 'PATCH'; body: unknown },
+  /** Null: this message is left as it is. */
+  call: (from: string | null, isDraft: boolean) => { path: string; method: 'POST' | 'PATCH'; body: unknown } | null,
   /** Only this folder's messages (archive touches the inbox only, as Gmail's does); default: every folder. */
-  folder?: 'inbox',
+  folder?: 'inbox' | 'deleteditems',
   moved: Map<string, string> = new Map(),
 ): Promise<Map<string, string>> {
   const filter = encodeURIComponent(`conversationId eq '${conversationId.replace(/'/g, "''")}'`)
   const list = folder ? `me/mailFolders/${folder}/messages` : 'me/messages'
-  const ids: string[] = []
-  let url: string | null = `https://graph.microsoft.com/v1.0/${list}?$filter=${filter}&$select=id&$top=100`
+  const ids = new Map<string, { from: string | null; draft: boolean }>()
+  let url: string | null = `https://graph.microsoft.com/v1.0/${list}?$filter=${filter}&$select=id,from,isDraft&$top=100`
   while (url) {
     const res: Response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
     if (!res.ok) throw new Error(`Outlook thread fetch error: ${res.status}`)
-    const data = (await res.json()) as { value?: Array<{ id?: string }>; '@odata.nextLink'?: string }
-    for (const msg of data.value || []) if (msg.id) ids.push(msg.id)
+    const data = (await res.json()) as { value?: Array<{ id?: string; isDraft?: boolean; from?: { emailAddress?: { address?: string } } }>; '@odata.nextLink'?: string }
+    for (const msg of data.value || []) if (msg.id) ids.set(msg.id, { from: msg.from?.emailAddress?.address?.toLowerCase() ?? null, draft: msg.isDraft === true })
     url = data['@odata.nextLink'] ?? null
   }
-  for (const id of ids) {
-    const { path, method, body } = call(id)
+  for (const [id, { from, draft }] of ids) {
+    const change = call(from, draft)
+    if (!change) continue
+    const { path, method, body } = change
     const r = await fetch(`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(id)}${path}`, {
       method,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -1268,6 +1337,7 @@ export async function toggleThreadStar(
       token.token,
       providerThreadId,
       'modify',
+      token.email,
       starred ? { addLabelIds: ['STARRED'] } : { removeLabelIds: ['STARRED'] },
     )
   }
@@ -1284,7 +1354,7 @@ export async function archiveThread(
   if (!token) throw new Error('No email integration connected')
 
   if (token.provider === 'google') {
-    await gmailThreadCall(token.token, providerThreadId, 'modify', { removeLabelIds: ['INBOX'] })
+    await gmailThreadCall(token.token, providerThreadId, 'modify', token.email, { removeLabelIds: ['INBOX'] })
   } else {
     // Outlook: move the conversation's INBOX messages (Gmail's archive only
     // drops the INBOX label, so sent replies stay in Sent); the DB row alone
@@ -1317,7 +1387,7 @@ export async function trashThread(
   if (!token) throw new Error('No email integration connected')
 
   if (token.provider === 'google') {
-    await gmailThreadCall(token.token, providerThreadId, 'trash')
+    await gmailThreadCall(token.token, providerThreadId, 'trash', token.email)
   } else {
     // Every message goes to Deleted Items, which the indexer leaves out, so
     // the next re-index finds the thread gone (no copy left to call new
@@ -1330,6 +1400,40 @@ export async function trashThread(
   }
 
   await threadRows(userId, providerThreadId, token.accountId)({ folder: 'trash' })
+}
+
+/** Out of Trash and back in the inbox; at Outlook the person's own replies go back to Sent, and drafts stay in Deleted Items. */
+export async function untrashThread(
+  userId: string,
+  providerThreadId: string,
+): Promise<void> {
+  const token = await threadMailboxToken(userId, providerThreadId)
+  if (!token) throw new Error('No email integration connected')
+  const back = { folder: 'inbox', ...localArchivePatch(false) }
+
+  if (token.provider === 'google') {
+    await gmailThreadCall(token.token, providerThreadId, 'untrash', token.email)
+    // Untrash alone leaves it out of the inbox.
+    await gmailThreadCall(token.token, providerThreadId, 'modify', token.email, { addLabelIds: ['INBOX'] })
+    await threadRows(userId, providerThreadId, token.accountId)(back)
+    return
+  }
+  const moved = new Map<string, string>()
+  const own = token.email?.toLowerCase()
+  try {
+    await outlookConversationEach(
+      token.token,
+      providerThreadId,
+      // A draft stays: there is no telling an unsent one from one that was discarded or replaced.
+      (from, isDraft) => (isDraft ? null : { path: '/move', method: 'POST', body: { destinationId: own && from === own ? 'sentitems' : 'inbox' } }),
+      'deleteditems',
+      moved,
+    )
+    if (!moved.size) throw new Error('This email is no longer in Trash')
+    await threadRows(userId, providerThreadId, token.accountId)(back)
+  } finally {
+    await followMovedNewest(userId, providerThreadId, token.accountId, moved)
+  }
 }
 
 export async function toggleThreadRead(
@@ -1345,6 +1449,7 @@ export async function toggleThreadRead(
       token.token,
       providerThreadId,
       'modify',
+      token.email,
       isRead ? { removeLabelIds: ['UNREAD'] } : { addLabelIds: ['UNREAD'] },
     )
   } else {

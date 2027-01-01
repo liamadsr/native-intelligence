@@ -33,6 +33,7 @@
  * No human approves a handoff: "approval" is eve's pause mechanic. The child's
  * OUTPUT is reviewed like any other work (needs_review, expects).
  */
+import { freeAccountMayRun } from '@/lib/billing/free-account.server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { demoVisitorOutside } from '@/lib/demo/demo-mode'
 import type { HandleMessageStreamEvent } from 'eve/client'
@@ -483,7 +484,7 @@ async function usageAllows(supabase: SupabaseClient, userId: string | null, work
     const row = Array.isArray(data) ? (data[0] as { allowed?: boolean; reason?: string | null } | undefined) : undefined
     // A demo workspace's visitor (migration 669) is covered in that workspace only.
     if (await demoVisitorOutside(row, workspaceId)) return false
-    return row?.allowed === true
+    return row?.allowed === true || (await freeAccountMayRun(userId, row, 'helpers'))
   } catch {
     return false
   }

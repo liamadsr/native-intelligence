@@ -20,8 +20,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act, createElement as h } from 'react'
 import type { BulkActionResponse } from '../types'
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
-import { toast } from 'sonner'
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+import { toast } from '@/lib/toast'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

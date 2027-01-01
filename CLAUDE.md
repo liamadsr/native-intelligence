@@ -4,6 +4,20 @@ Read this before reporting anything as live or touching production. The code gui
 [`web/CLAUDE.md`](web/CLAUDE.md) and [`ios/CLAUDE.md`](ios/CLAUDE.md); the server is
 [`deploy/README.md`](deploy/README.md).
 
+## One design file
+
+- **There is one master design file for every Native Intelligence app** (web, desktop, iPhone
+  and watch): https://claude.ai/artifact/SQaDkk3uasm19WXXYcYy72. Its design system is
+  https://claude.ai/artifact/4YPwQ3TksrbHyFF3YMU95d. Read the master file before any work on
+  a screen.
+- **Never start a separate design document, canvas or spec.** A new screen or feature gets
+  its own page in the master file.
+- **Design first, then code.** A new feature isn't built until the owner has approved its
+  page. Bug fixes don't need a design.
+- **After a build, update the page** so it matches what was built.
+- **If you can't open the file, say so and ask.** Both files are private to the owner. Don't
+  make a design of your own instead.
+
 ## How production works (since 2026-11-11)
 
 - **Production runs on our own server.** Merging to `main` builds and deploys nothing,

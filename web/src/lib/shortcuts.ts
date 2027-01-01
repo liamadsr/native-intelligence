@@ -22,6 +22,7 @@
  */
 import { CREATE_TYPES, type CreateTypeId } from './create/create-types'
 import { CREATE_LETTERS } from './create/create-keys'
+import { mailLanesOn } from './email/mail-lanes-flag'
 
 /** Where a shortcut can fire: anywhere in the app, or only on one page or panel. */
 export type ShortcutScope = 'global' | 'mail' | 'inbox' | 'recents' | 'list' | 'task' | 'page-card' | 'palette' | 'create-menu' | 'composer' | 'editor'
@@ -124,6 +125,8 @@ export const GO_TO: readonly GoToDef[] = [
  * is one `]` from Knowledge, the page before it in Drive.
  */
 export const NO_GO_TO_PAGES: Readonly<Record<string, string>> = {
+  leads: 'every letter is taken: G O (Contacts), then its sub-nav, where Leads comes first',
+  website: 'every letter is taken: it has a row of its own in the side column',
   library: 'every letter but G is taken: G K, then ] (the next page in Drive)',
   campaigns: 'its leftover J went to the Inbox (docs/plans/channels-inbox.md): G X opens Outreach, then its sub-nav',
 }
@@ -142,9 +145,8 @@ export const SHORTCUTS_BESIDES_GO_TO: readonly ShortcutDef[] = [
   { id: 'side-panel', keys: ['mod+\\'], label: 'Show or hide the side panel', section: 'General', scope: 'global' },
   { id: 'settings', keys: ['mod+,'], label: 'Settings', section: 'General', scope: 'global' },
   { id: 'record', keys: ['mod+n'], label: 'Start recording', section: 'General', scope: 'global' },
-  { id: 'close-page', keys: ['escape'], label: 'Put away the page in front', section: 'General', scope: 'page-card' },
-  { id: 'card-back', keys: ['mod+['], label: 'Back, in the page in front', section: 'General', scope: 'page-card' },
-  { id: 'card-forward', keys: ['mod+]'], label: 'Forward, in the page in front', section: 'General', scope: 'page-card' },
+  { id: 'card-back', keys: ['mod+['], label: 'Back', section: 'General', scope: 'global' },
+  { id: 'card-forward', keys: ['mod+]'], label: 'Forward', section: 'General', scope: 'global' },
   { id: 'group-previous', keys: ['['], label: 'Previous page in the group (Drive, Calendar, Contacts…)', section: 'General', scope: 'global' },
   { id: 'group-next', keys: [']'], label: 'Next page in the group', section: 'General', scope: 'global' },
   // Lists and boards (components/views/unified-view-layout.tsx)
@@ -152,7 +154,7 @@ export const SHORTCUTS_BESIDES_GO_TO: readonly ShortcutDef[] = [
   { id: 'list-previous', keys: ['k', 'arrowup'], label: 'Previous row', section: 'Lists', scope: 'list' },
   { id: 'list-open', keys: ['enter', 'o'], label: 'Open the row', section: 'Lists', scope: 'list' },
   { id: 'list-select', keys: ['x'], label: 'Select the row', section: 'Lists', scope: 'list' },
-  { id: 'list-clear', keys: ['escape'], label: 'Clear the selection', section: 'Lists', scope: 'list', overrides: 'close-page' },
+  { id: 'list-clear', keys: ['escape'], label: 'Clear the selection', section: 'Lists', scope: 'list' },
   // A task: the row the keyboard is on, or the task open in its panel
   { id: 'task-status', keys: ['s'], label: 'Set status', section: 'Tasks', scope: 'task' },
   { id: 'task-priority', keys: ['p'], label: 'Set priority', section: 'Tasks', scope: 'task' },
@@ -168,12 +170,23 @@ export const SHORTCUTS_BESIDES_GO_TO: readonly ShortcutDef[] = [
   { id: 'mail-search', keys: ['/'], label: 'Search mail', section: 'Mail', scope: 'mail', overrides: 'search' },
   { id: 'mail-next', keys: ['j'], label: 'Next thread', section: 'Mail', scope: 'mail' },
   { id: 'mail-previous', keys: ['k'], label: 'Previous thread', section: 'Mail', scope: 'mail' },
-  { id: 'mail-close', keys: ['escape'], label: 'Close the thread', section: 'Mail', scope: 'mail', overrides: 'close-page' },
+  { id: 'mail-close', keys: ['escape'], label: 'Close the thread', section: 'Mail', scope: 'mail' },
   { id: 'mail-archive', keys: ['e'], label: 'Archive', section: 'Mail', scope: 'mail' },
   { id: 'mail-reply', keys: ['r'], label: 'Reply', section: 'Mail', scope: 'mail' },
   { id: 'mail-reply-all', keys: ['a'], label: 'Reply all', section: 'Mail', scope: 'mail' },
   { id: 'mail-forward', keys: ['f'], label: 'Forward', section: 'Mail', scope: 'mail' },
   { id: 'mail-send', keys: ['mod+enter'], label: 'Send (in the composer)', section: 'Mail', scope: 'mail' },
+  ...(mailLanesOn()
+    ? ([
+        { id: 'mail-lane', keys: ['1', '2', '3', '4'], label: 'Go to a lane', section: 'Mail', scope: 'mail' },
+        { id: 'mail-open', keys: ['enter'], label: 'Open the email', section: 'Mail', scope: 'mail' },
+        { id: 'mail-undo', keys: ['z'], label: 'Undo the last thing', section: 'Mail', scope: 'mail' },
+        { id: 'mail-move', keys: ['l'], label: 'Move to another lane', section: 'Mail', scope: 'mail' },
+        { id: 'mail-task', keys: ['t'], label: 'Make a task', section: 'Mail', scope: 'mail' },
+        { id: 'mail-star', keys: ['s'], label: 'Star', section: 'Mail', scope: 'mail' },
+        { id: 'mail-keys', keys: ['?'], label: 'Mail’s keys', section: 'Mail', scope: 'mail', overrides: 'shortcuts' },
+      ] satisfies ShortcutDef[])
+    : []),
   { id: 'mail-unread', keys: ['u'], label: 'Mark unread', section: 'Mail', scope: 'mail' },
   // Inbox (components/inbox/inbox-view.tsx; docs/plans/channels-inbox.md)
   { id: 'inbox-next', keys: ['j'], label: 'Next item', section: 'Inbox', scope: 'inbox' },
@@ -181,7 +194,7 @@ export const SHORTCUTS_BESIDES_GO_TO: readonly ShortcutDef[] = [
   { id: 'inbox-open', keys: ['enter', 'o'], label: 'Open the item', section: 'Inbox', scope: 'inbox' },
   { id: 'inbox-done', keys: ['e'], label: 'Done', section: 'Inbox', scope: 'inbox' },
   { id: 'inbox-hold', keys: ['h'], label: 'Hold for later', section: 'Inbox', scope: 'inbox' },
-  { id: 'inbox-close', keys: ['escape'], label: 'Close the item', section: 'Inbox', scope: 'inbox', overrides: 'close-page' },
+  { id: 'inbox-close', keys: ['escape'], label: 'Close the item', section: 'Inbox', scope: 'inbox' },
   // Home's Recent | Inbox (page-panel/home-side.ts; docs/plans/hub-panels.md "One Home"): S for Switch, free in both lists.
   { id: 'inbox-switch', keys: ['s'], label: 'Switch to Recent', section: 'Inbox', scope: 'inbox' },
   // The same filter as Recent's (Liam, 11-24): F opens it, Status and Type.

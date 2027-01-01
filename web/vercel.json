@@ -21,6 +21,10 @@
       "schedule": "0 3 * * *"
     },
     {
+      "path": "/api/cron/billing-notices",
+      "schedule": "20 15 * * *"
+    },
+    {
       "path": "/api/cron/reset-ai-usage-plans",
       "schedule": "5 0 * * *"
     },
@@ -111,6 +115,14 @@
     {
       "path": "/api/cron/approval-expiry",
       "schedule": "25 * * * *"
+    },
+    {
+      "path": "/api/cron/lead-nudge",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/website-forms",
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/api/cron/notification-purge",

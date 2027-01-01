@@ -18,6 +18,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { requireUser } from '@/lib/api-auth'
 import { settleCustomerContact, upsertCustomerContact } from '@/lib/customers/contacts'
+import { arriveAtDoor } from '@/lib/leads/door'
 import { isContactVisibleTo } from '@/lib/crm/contact-visibility'
 import { emitRecordsCreated } from '@/lib/flows/emit-record-created'
 import { workspaceHasEventFlows } from '@/lib/flows/event-triggers'
@@ -122,6 +123,7 @@ export function formSubmitDeps(supabase: SupabaseClient): FormSubmitDeps {
       const owed = made.deferred ?? { patch: null, notify: false }
       return {
         id: made.id,
+        made: made.created,
         settle: async () => {
           // A contact the form's maker can't see (someone's private one) is linked if the table takes it, never changed.
           const patch = owed.patch && (await isContactVisibleTo(supabase, made.id, maker, { grants: false })) ? owed.patch : null
@@ -141,6 +143,19 @@ export function formSubmitDeps(supabase: SupabaseClient): FormSubmitDeps {
       )
       if (written.ok) return { ok: true }
       return written.reason === 'invalid' ? { ok: false, reason: 'invalid', error: written.error } : { ok: false, reason: 'unavailable', error: `${written.reason}: ${written.error}` }
+    },
+    takeLead: async (form, lead) => {
+      if (!form.createdBy) return
+      await arriveAtDoor(supabase, {
+        workspaceId: form.workspaceId,
+        userId: form.createdBy,
+        source: 'form',
+        at: new Date().toISOString(),
+        person: { contactId: lead.contactId, made: lead.made, ...lead.contact },
+        request: lead.request,
+        messageId: `form:${lead.rowId}`,
+        reach: { subject: form.name },
+      })
     },
     // The table's record_created loops (forms phase 2): how the workspace hears of a submission and acts on it.
     afterStored: async (form, rowId) => {

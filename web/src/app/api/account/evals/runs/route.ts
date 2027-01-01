@@ -32,6 +32,7 @@ import { apiError, badRequest, serverError } from '@/lib/api-errors'
 import { checkUsageLimits } from '@/lib/ai/auth'
 import { getServiceClient } from '@/lib/admin'
 import { getSuite, listRuns } from '@/lib/evals/queries'
+import { NEEDS_SEAT_CODE } from '@/lib/billing/free-account'
 import { EvalRunError, startEvalRun } from '@/lib/evals/start-run'
 import { notFound } from '@/lib/api-errors'
 import { StartRunSchema } from '../schemas'
@@ -130,6 +131,7 @@ export async function POST(request: NextRequest) {
       // A watched replay speed with no driver behind it yet. The message names
       // the speed that does work, so this is a 400 the caller can retry from.
       if (err.code === 'EVAL_SPEED_UNAVAILABLE') return badRequest(err.message)
+      if (err.code === 'EVAL_NEEDS_SEAT') return apiError(err.message, { status: 403, code: NEEDS_SEAT_CODE })
       if (err.code === 'EVAL_USAGE_UNAVAILABLE') return apiError(err.message, { status: 503, code: 'BILLING_UNAVAILABLE' })
     }
     console.error('[evals] start run failed:', err)

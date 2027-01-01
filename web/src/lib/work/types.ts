@@ -241,9 +241,6 @@ export interface WorkTeammate {
   system_key: string | null
   /** Its work role, when it holds one (the entity tab's row names it). */
   role?: string | null
-  /** The bot character it wears (migration 294), as stored: the marks draw it
-   *  only when it names one of the characters. */
-  bot_character?: string | null
 }
 
 /** How many step lines a row keeps (the detail panel's timeline). */

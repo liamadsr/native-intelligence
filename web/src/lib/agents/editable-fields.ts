@@ -12,9 +12,9 @@
  *     them (migration 191): its author, or a workspace owner or admin. A
  *     built-in agent (a Native Intelligence system recipe) is nobody's to change: "Make a
  *     copy for this bot" first.
- *   - THIS BOT, its own: name, face, voice (Phase B2: one of the desktop's
+ *   - THIS BOT, its own: name, voice (Phase B2: one of the desktop's
  *     voices, or Automatic), team, and what it may change on its own (its
- *     bounds, decision 12: owners and admins only). Face, name and voice stay
+ *     bounds, decision 12: owners and admins only). Name and voice stay
  *     each bot's own (decision 11): never copied across an agent's bots.
  *
  * The kind of bot decides what its editor offers at all (the plan's table):
@@ -24,10 +24,10 @@
  *     custom agent's full teammate, on its `role-<role>` persona;
  *   - a system teammate (Triage, Extraction, Email drafts, Reconciler, and
  *     since bots-v4 Phase 5 the Assistant, which brings you the AI work no
- *     other teammate takes on): it speaks from its job, so only its name, face,
+ *     other teammate takes on): it speaks from its job, so only its name,
  *     voice and skills change (it is its own agent: no other bot shares its
  *     skills, so they follow the teammate rule, as before);
- *   - a loop's work bot: it speaks from its loops, so only its name, face and
+ *   - a loop's work bot: it speaks from its loops, so only its name and
  *     voice.
  */
 import { isWorkRole } from '@/lib/work/roles'
@@ -83,7 +83,7 @@ export function botKindOf(bot: BotKindFacts, persona: PersonaKind): BotKind {
 
 export const AGENT_FIELDS = ['agent_name', 'sharing', 'description', 'instructions', 'tools', 'skills'] as const
 export type AgentField = (typeof AGENT_FIELDS)[number]
-export const BOT_FIELDS = ['name', 'face', 'voice', 'team', 'bounds'] as const
+export const BOT_FIELDS = ['name', 'voice', 'team', 'bounds'] as const
 export type BotField = (typeof BOT_FIELDS)[number]
 export type EditorField = AgentField | BotField
 
@@ -209,7 +209,6 @@ export function fieldRule(args: { kind: BotKind; field: EditorField; persona: Pe
       if (caller.reachesBot === false) return locked(FIELD_REASONS.unreachable)
       return isOwnerOrAdmin(caller.role) ? OPEN : locked(FIELD_REASONS.boundsOwnersOnly)
     case 'name':
-    case 'face':
     case 'voice':
     case 'team':
       return botRule(kind, caller, persona)

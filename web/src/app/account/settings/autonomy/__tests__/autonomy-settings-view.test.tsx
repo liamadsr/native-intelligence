@@ -14,7 +14,7 @@ import { act, createElement as h } from 'react'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }))
-vi.mock('sonner', () => ({ toast }))
+vi.mock('@/lib/toast', () => ({ toast }))
 vi.mock('thinking-orbs', () => ({ ThinkingOrb: () => null }))
 
 import { AGENT_AUTONOMY_URL, AutonomySettingsView } from '../autonomy-settings-view'

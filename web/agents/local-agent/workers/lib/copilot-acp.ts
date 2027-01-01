@@ -60,7 +60,8 @@
  *         (`allow_all` off) and its mode is not autopilot, else the job is
  *         not started; a later change of either stops it;
  *       - every update is checked as it arrives (restrictedUpdateRefusal): a
- *         tool call that is not one of ours, an update for a tool call this
+ *         tool call that is not one of ours (by its name: the kind is only
+ *         Copilot's guess from that name, ourToolKindOk), an update for a tool call this
  *         code didn't let through, an update of a kind this code doesn't know,
  *         another session's update, a permission request but for one of our
  *         tools, and any file system or terminal request stops the job at once
@@ -148,26 +149,56 @@ export function restrictedConfigRefusal(configOptions: unknown, needAllowAll: bo
 }
 
 /**
+ * Whether `kind` can be a call to our own tool `tool`. Copilot guesses a tool
+ * call's kind from the tool's NAME, ours included (seen with 1.0.124 and
+ * 1.0.129: `get_…` and `list_…` are `read`, `create_…` and `update_…` `edit`,
+ * `delete_…` and `remove_…` `delete`, `search_…` `search`, `move_…` `move`,
+ * `run_…` `execute`, the rest `other`), so a kind says nothing about whose tool
+ * it is: the title does, checked against our own names. The one kind still
+ * held to more is `execute`, a shell command's: only a tool of ours named for
+ * running something may have it. Pure.
+ */
+export function ourToolKindOk(tool: string, kind: unknown): boolean {
+  if (kind === undefined || kind === null) return true
+  if (kind === 'execute') return /(^|_)(run|exec|execute)(_|$)/.test(tool)
+  return kind === 'other' || kind === 'read' || kind === 'edit' || kind === 'delete' || kind === 'search' || kind === 'move' || kind === 'fetch' || kind === 'think'
+}
+
+/** A call of ours let through: which tool, and the kind it was first given (it may not become another). */
+export interface OurCall {
+  readonly tool: string
+  readonly kind: unknown
+}
+
+/** The tool of ours a call's title names (`<server>-<tool>`), or null. Pure. */
+export function ourTool(title: string, server: string, tools: ReadonlySet<string>): string | null {
+  const name = title.startsWith(`${server}-`) ? title.slice(server.length + 1) : ''
+  return name && tools.has(name) ? name : null
+}
+
+/**
  * One update of a background job's session, checked: null when it may be
  * there, else what was seen (the job stops). `ours` holds the tool calls let
- * through so far; a new one of ours is added to it.
+ * through so far, by id, with the tool each is; a new one of ours is added.
  */
-export function restrictedUpdateRefusal(update: Record<string, unknown>, server: string, tools: ReadonlySet<string>, ours: Set<string>): string | null {
+export function restrictedUpdateRefusal(update: Record<string, unknown>, server: string, tools: ReadonlySet<string>, ours: Map<string, OurCall>): string | null {
   const kind = typeof update.sessionUpdate === 'string' ? update.sessionUpdate : ''
   if (kind === 'tool_call') {
     const id = typeof update.toolCallId === 'string' ? update.toolCallId : ''
     const title = typeof update.title === 'string' ? update.title : ''
     if (!id) return 'a tool call with no id'
-    if (update.kind !== undefined && update.kind !== 'other') return `a ${String(update.kind).slice(0, 40)} tool call (${title.slice(0, 80)})`
-    if (!title.startsWith(`${server}-`) || !tools.has(title.slice(server.length + 1))) return `a call to ${title.slice(0, 80) || 'an unnamed tool'}`
-    ours.add(id)
+    const tool = ourTool(title, server, tools)
+    if (!tool) return update.kind !== undefined && update.kind !== 'other' ? `a ${String(update.kind).slice(0, 40)} tool call (${title.slice(0, 80)})` : `a call to ${title.slice(0, 80) || 'an unnamed tool'}`
+    if (!ourToolKindOk(tool, update.kind)) return `a ${String(update.kind).slice(0, 40)} tool call (${title.slice(0, 80)})`
+    ours.set(id, { tool, kind: update.kind })
     return null
   }
   if (kind === 'tool_call_update') {
     const id = typeof update.toolCallId === 'string' ? update.toolCallId : ''
-    if (!ours.has(id)) return `an update of a tool call that is not ours (${id.slice(0, 80)})`
-    if (update.kind !== undefined && update.kind !== null && update.kind !== 'other') return `a tool call that became ${String(update.kind).slice(0, 40)}`
-    if (typeof update.title === 'string' && !(update.title.startsWith(`${server}-`) && tools.has(update.title.slice(server.length + 1)))) return `a tool call renamed ${update.title.slice(0, 80)}`
+    const call = ours.get(id)
+    if (!call) return `an update of a tool call that is not ours (${id.slice(0, 80)})`
+    if (typeof update.title === 'string' && ourTool(update.title, server, tools) !== call.tool) return `a tool call renamed ${update.title.slice(0, 80)}`
+    if (update.kind !== undefined && update.kind !== null && update.kind !== 'other' && update.kind !== call.kind) return `a tool call that became ${String(update.kind).slice(0, 40)}`
     return null
   }
   if (kind === 'config_option_update') return restrictedConfigRefusal(update.configOptions, false)
@@ -195,8 +226,8 @@ function contentText(content: unknown): string {
 const KIND_NAMES: Readonly<Record<string, string>> = { execute: 'shell', edit: 'edit', read: 'read', delete: 'delete', move: 'move', search: 'search', fetch: 'fetch', think: 'think' }
 
 /** How a tool call is named to the driver: ours as `mcp__<server>__<tool>`, Copilot's own by its kind, else its title. */
-export function toolName(title: string, kind: unknown, server: string): string {
-  if (title.startsWith(`${server}-`) && (kind === undefined || kind === 'other')) return `mcp__${server}__${title.slice(server.length + 1)}`
+export function toolName(title: string, kind: unknown, server: string, ours?: ReadonlySet<string>): string {
+  if (title.startsWith(`${server}-`) && (kind === undefined || kind === 'other' || ours?.has(title.slice(server.length + 1)))) return `mcp__${server}__${title.slice(server.length + 1)}`
   if (typeof kind === 'string' && KIND_NAMES[kind]) return KIND_NAMES[kind]
   return title.slice(0, 80) || 'tool'
 }
@@ -244,7 +275,7 @@ class CopilotAcp implements AgentLink {
   private violated = false
   private allowedTools: ReadonlySet<string> = new Set()
   /** A background job's tool calls of our own server, let through. */
-  private readonly ours = new Set<string>()
+  private readonly ours = new Map<string, OurCall>()
 
   constructor(
     private readonly launch: Launchers,
@@ -479,7 +510,7 @@ class CopilotAcp implements AgentLink {
     if (!id) return
     let name = this.tools.get(id)
     if (name === undefined) {
-      name = toolName(typeof update.title === 'string' ? update.title : '', update.kind, this.mcpName)
+      name = toolName(typeof update.title === 'string' ? update.title : '', update.kind, this.mcpName, this.allowedTools)
       this.tools.set(id, name)
       this.ev.toolStart({ callId: id, name, input: update.rawInput ?? {} })
     }
@@ -497,12 +528,12 @@ class CopilotAcp implements AgentLink {
       const options = (Array.isArray(params.options) ? params.options : []).map(obj)
       const pick = (kind: string) => options.find((o) => o.kind === kind)?.optionId
       if (this.restricted) {
-        const ours = this.ours.has(id) || (title.startsWith(`${this.mcpName}-`) && this.allowedTools.has(title.slice(this.mcpName.length + 1)) && (call.kind === undefined || call.kind === 'other'))
-        if (!ours) {
+        const tool = ourTool(title, this.mcpName, this.allowedTools)
+        if (!this.ours.has(id) && !(tool && ourToolKindOk(tool, call.kind))) {
           this.violation(`a permission request for ${title || 'a tool'}`)
           return { outcome: { outcome: 'cancelled' } }
         }
-        this.ours.add(id)
+        if (tool && !this.ours.has(id)) this.ours.set(id, { tool, kind: call.kind })
       }
       const yes = pick('allow_once') ?? pick('allow_always')
       this.ev.log(`[worker] ${this.ctx.label} asked for permission (${title}): ${yes ? 'allowed once' : 'no option to allow'}`)

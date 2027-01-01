@@ -1,3 +1,4 @@
+import { refuseWithoutOwnAgent } from '@/lib/billing/free-account.server'
 import { createClient } from '@/lib/supabase/server'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
 import { generateEmailDrafts, parseDraftTone } from '@/lib/crm/email-drafts'
@@ -16,6 +17,9 @@ export async function POST(
   const workspaceId = await getCurrentWorkspaceId()
   if (!workspaceId) return NextResponse.json({ error: 'No workspace' }, { status: 400 })
 
+  const refused = await refuseWithoutOwnAgent(user.id, 'drafts')
+  if (refused) return refused
+
   const { threadId } = await params
   const body = await request.json().catch(() => ({}))
 
@@ -26,6 +30,8 @@ export async function POST(
       max_drafts: 1,
       // A tone only when asked; otherwise the draft writes the way they do.
       tone: parseDraftTone(body.tone),
+      // Their own last email went unanswered: a follow-up to it.
+      ...(body.follow_up === true ? { followUp: true } : {}),
     })
 
     if (result.drafts.length > 0) {

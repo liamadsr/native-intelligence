@@ -167,6 +167,9 @@ export async function resolveNotificationDetailPanel(
       return { type: 'canvas', id: targetId, title: '' }
     case 'spreadsheet':
       return { type: 'spreadsheet', id: targetId, title: '' }
+    // A comment on a deal or a table's row (754): the row, open in its table.
+    case 'data_row':
+      return { type: 'data_row', id: targetId, title: '' }
     // A comment on an uploaded file (711): the file, in the viewer.
     case 'attachment':
       return { type: 'attachment', id: targetId, title: '' }

@@ -11,11 +11,11 @@
  * the person can watch or take over.
  *
  * Its card and row are the panel's (side-panels.tsx PanelSection). The row
- * is the agent's own, as Dots' agent card (Liam, 2026-10-23): its bot
- * (bots/agent-bot.tsx, in agentBotState's state) and its name, with the
+ * is the agent's own, as Dots' agent card (Liam, 2026-10-23): its orb
+ * (agent-orb/agent-orb.tsx, in agentOrbState's state) and its name, with the
  * agent's status under it (agentSummary). The agent is always there, ready
  * (Liam: "the agent's status is always active ... the computer can fall
- * asleep"), so its bot never sleeps with the computer: only the computer's
+ * asleep"), so its orb never sleeps with the computer: only the computer's
  * row says Asleep. The rows below go under "Computers". No computer yet (the agent never used its
  * browser): the card still shows (Liam, 2026-10-24), its row saying so, and a
  * click on it opens the live view, which starts the browser (POST
@@ -31,7 +31,7 @@ import { memo } from 'react'
 import { Laptop, Monitor } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { computerSummary, openLiveView, type ComputerState } from '@/lib/cloud-browser/computer-client'
-import type { BotAvatarState } from 'bot-avatars'
+import type { OrbState } from '@/components/agent-orb/ni-orb'
 
 /** The computer row's line before the agent has a cloud browser: a click starts one, where the live view is set up. */
 export const NOT_SET_UP = 'Not set up — click to start'
@@ -75,9 +75,9 @@ function agentAtWork(computer: Pick<ComputerState, 'status' | 'driver' | 'busy'>
   return computer.status === 'running' && computer.driver === 'agent' && computer.busy
 }
 
-/** The agent's bot on the card's row: at work while the agent works its computer, else awake. Never asleep: only its computer sleeps. */
-export function agentBotState(computer: Pick<ComputerState, 'status' | 'driver' | 'busy'>): BotAvatarState {
-  return agentAtWork(computer) ? 'working' : 'default'
+/** The agent's orb on the card's row: at work while the agent works its computer, else at rest. Never paused: only its computer sleeps. */
+export function agentOrbState(computer: Pick<ComputerState, 'status' | 'driver' | 'busy'>): OrbState {
+  return agentAtWork(computer) ? 'working' : 'resting'
 }
 
 /** The agent's status under its name (the card's summary): Working, else Active, whatever its computer is doing. */

@@ -1,3 +1,4 @@
+import { isFreeAccountUsage } from '@/lib/billing/free-account.server'
 import { authenticateUser, checkUsageLimits } from '@/lib/ai/auth'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
 import { indexCaptureFinished } from '@/lib/ai/index-capture-finished'
@@ -72,7 +73,15 @@ export async function POST(req: Request) {
     // Opted in to the ChatGPT free tier: the claim extraction this sends runs
     // on a free user's own plan (claim-extraction.ts); the embeddings are
     // Native Intelligence's, fractions of a cent, as for every capture.
-    await checkUsageLimits(user.id, undefined, { chatgptPlan: true, workspaceId: wsId ?? null })
+    // A free account with its own agent set up goes on: its words are saved, and the paid steps below skip themselves.
+    try {
+      await checkUsageLimits(user.id, undefined, { chatgptPlan: true, workspaceId: wsId ?? null, ownAgent: 'memory' })
+    } catch (err) {
+      // Saving a note is not asking for AI: a free account without its agent hears nothing.
+      const refusal = err instanceof Response ? ((await err.clone().json().catch(() => null)) as { reason?: string } | null) : null
+      if (isFreeAccountUsage(refusal)) return Response.json({ chunksCreated: 0 })
+      throw err
+    }
 
     // Extraction send (BEFORE indexing) + capture indexing live in a shared
     // helper so the index-reconciler cron can re-run the identical logic

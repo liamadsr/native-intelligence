@@ -32,10 +32,20 @@
  * spot slides in only once a card has attached, so a chat whose card is not
  * there shows nothing.
  *
+ * In the wide layout (lib/app-layout.ts, from `md` up) it is no floating card:
+ * the notes are the window's main column, edge to edge under the header as a
+ * page is, and the chat is the column at their right, as wide as beside a page
+ * (`column`; styles/app-layout-wide.css places both, by CAPTURE_COLUMN_ATTR on
+ * <html>). Nothing minimizes there, so a press in the chat never puts them
+ * away. The card's header stands in the window's top row (`headerHost`), over
+ * the top bar's drag strip. With a page in front the page is the main column
+ * and the notes wait under it, out of sight.
+ *
  * Mounted once, around the main chat (main-chat-host.tsx); it costs nothing
  * while no capture is active.
  */
 import * as React from 'react'
+import { createPortal } from 'react-dom'
 import { cn } from '@/lib/utils'
 import {
   DOCK_COMPOSER_CLEARANCE_REM,
@@ -46,7 +56,10 @@ import {
   dockWidth,
 } from './live-capture-dock-store'
 import { useActiveLiveCapture } from './use-live-capture-dock'
-import { setCaptureDockOpen } from '../side-panels/side-panel-store'
+import { useAppLayout } from '@/components/use-app-layout'
+import { leaveFullChat } from '@/lib/app-layout'
+import { mediaMatches, subscribeMedia } from '@/lib/media-query'
+import { setCaptureColumnOpen, setCaptureDockOpen } from '../side-panels/side-panel-store'
 import { LiveCaptureDockSlotProvider, type DockedCard, type LiveCaptureDockSlot } from '@/components/chat-cards/card-dock-slot'
 
 export type { DockedCard, LiveCaptureDockSlot } from '@/components/chat-cards/card-dock-slot'
@@ -64,6 +77,9 @@ const COLUMN_INSET = 'calc(var(--chat-top-inset, 0px) + 0.5rem)'
 export const DOCK_CARD_HEIGHT = `min(62%, calc(100% + 2 * (var(--chat-top-inset, 0px) + 0.5rem) - ${2 * DOCK_COMPOSER_CLEARANCE_REM}rem))`
 export const DOCK_CARD_MIN_HEIGHT = 'min(9rem, 100%)'
 
+/** The column: from the row's left edge to the chat's, under the header. */
+const COLUMN_STYLE: React.CSSProperties = { left: 0, right: 'var(--wide-chat-room)', paddingTop: 'var(--chat-top-inset, 0px)' }
+
 /** The chat area's width, followed while `active` (nothing observed otherwise). */
 function useWidth(ref: React.RefObject<HTMLElement | null>, active: boolean): number {
   const [width, setWidth] = React.useState(0)
@@ -77,6 +93,18 @@ function useWidth(ref: React.RefObject<HTMLElement | null>, active: boolean): nu
     return () => observer?.disconnect()
   }, [ref, active])
   return width
+}
+
+/** On <html> while the capture's notes are the wide layout's main column (a page in front or not). */
+export const CAPTURE_COLUMN_ATTR = 'data-capture-column'
+
+const MD_QUERY = '(min-width: 48rem)'
+const subscribeMd = (onChange: () => void) => subscribeMedia(MD_QUERY, onChange)
+
+/** The wide layout, on a window with room for columns. */
+function useColumns(): boolean {
+  const md = React.useSyncExternalStore(subscribeMd, () => mediaMatches(MD_QUERY), () => false)
+  return useAppLayout() === 'wide' && md
 }
 
 const SLIDE = 'ease-out motion-reduce:transition-none'
@@ -111,6 +139,8 @@ export function LiveCaptureDockLayout({ children }: { children: React.ReactNode 
   const rowRef = React.useRef<HTMLDivElement>(null)
   const width = useWidth(rowRef, !!dockCapture)
   const [body, setBody] = React.useState<HTMLDivElement | null>(null)
+  const column = useColumns()
+  const [headerHost, setHeaderHost] = React.useState<HTMLDivElement | null>(null)
 
   // One card at a time, for the capture docked now (a new capture makes a new
   // attach, which its card calls again); a late detach (the card that attached
@@ -131,13 +161,14 @@ export function LiveCaptureDockLayout({ children }: { children: React.ReactNode 
   )
 
   const slot = React.useMemo<LiveCaptureDockSlot | null>(
-    () => (dockCapture ? { captureId: dockCapture, body, ending: !captureId, attach } : null),
-    [dockCapture, body, captureId, attach],
+    () => (dockCapture ? { captureId: dockCapture, body, ending: !captureId, attach, column, headerHost: column ? headerHost : null } : null),
+    [dockCapture, body, captureId, attach, column, headerHost],
   )
 
   // Minimized into the tile (a press outside it): out of sight, the chat back to its full width.
-  const open = !!live && !!card && !card.away
-  const mode = dockMode(width)
+  // The wide layout has no tile to be in.
+  const open = !!live && !!card && (column || !card.away)
+  const mode = column ? 'column' : dockMode(width)
   const push = open && mode === 'push'
   // Only as far as clears the card (dockPush): the chat stays near it.
   const pushPx = push ? dockPush(width) : 0
@@ -146,9 +177,26 @@ export function LiveCaptureDockLayout({ children }: { children: React.ReactNode 
   // moves over with the push, so the right panel measures its free space
   // from there.
   React.useLayoutEffect(() => {
-    setCaptureDockOpen(open)
-  }, [open])
-  React.useLayoutEffect(() => () => setCaptureDockOpen(false), [])
+    setCaptureDockOpen(open && !column)
+    setCaptureColumnOpen(open && column)
+  }, [open, column])
+  React.useLayoutEffect(
+    () => () => {
+      setCaptureDockOpen(false)
+      setCaptureColumnOpen(false)
+    },
+    [],
+  )
+  const inColumn = open && column
+  React.useLayoutEffect(() => {
+    if (!inColumn) return
+    // A capture that starts while the chat has the whole window is what the person asked to see.
+    leaveFullChat()
+    const html = document.documentElement
+    html.setAttribute(CAPTURE_COLUMN_ATTR, '')
+    return () => html.removeAttribute(CAPTURE_COLUMN_ATTR)
+  }, [inColumn])
+  const shell = column && dockCapture ? document.getElementById('ni-shell-root') : null
 
   return (
     <LiveCaptureDockSlotProvider value={slot}>
@@ -178,13 +226,19 @@ export function LiveCaptureDockLayout({ children }: { children: React.ReactNode 
             data-live-capture-dock={dockCapture}
             data-live-capture-dock-mode={mode}
             className={cn(
-              'pointer-events-none absolute inset-y-0 z-30 flex flex-col justify-center',
-              // Tailwind 4's translate-x-* sets `translate`, so that is what transitions.
-              'transition-[translate,visibility]',
-              SLIDE,
-              open ? 'visible translate-x-0' : 'invisible -translate-x-[calc(100%+1.5rem)]',
+              'pointer-events-none absolute inset-y-0 z-30 flex flex-col',
+              column
+                ? // A column of the window: there or not, never sliding.
+                  !open && 'invisible'
+                : [
+                    'justify-center',
+                    // Tailwind 4's translate-x-* sets `translate`, so that is what transitions.
+                    'transition-[translate,visibility]',
+                    SLIDE,
+                    open ? 'visible translate-x-0' : 'invisible -translate-x-[calc(100%+1.5rem)]',
+                  ],
             )}
-            style={{
+            style={column ? COLUMN_STYLE : {
               left: DOCK_GUTTER_PX,
               width: dockWidth(width),
               paddingTop: COLUMN_INSET,
@@ -198,10 +252,11 @@ export function LiveCaptureDockLayout({ children }: { children: React.ReactNode 
               ref={setBody}
               data-live-capture-dock-body=""
               className="pointer-events-auto relative flex w-full min-h-0 flex-col"
-              style={{ height: DOCK_CARD_HEIGHT, minHeight: DOCK_CARD_MIN_HEIGHT }}
+              style={column ? { flex: 1 } : { height: DOCK_CARD_HEIGHT, minHeight: DOCK_CARD_MIN_HEIGHT }}
             />
           </aside>
         )}
+        {shell && createPortal(<div ref={setHeaderHost} data-capture-column-header="" hidden={!open} className="pointer-events-none absolute" />, shell)}
       </div>
     </LiveCaptureDockSlotProvider>
   )

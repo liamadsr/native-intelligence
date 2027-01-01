@@ -35,7 +35,7 @@ import { createRoot, type Root } from 'react-dom/client'
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const shared = vi.hoisted(() => ({
-  roster: [] as Array<{ id: string; name: string; workspace_id: string; bot_character: string | null; autonomy?: string | null; breaker?: unknown; voice?: string | null; agent_recipe_id?: string | null }>,
+  roster: [] as Array<{ id: string; name: string; workspace_id: string; autonomy?: string | null; breaker?: unknown; voice?: string | null; agent_recipe_id?: string | null }>,
   rowsLoaded: true,
   counts: new Map<string, { running: number; needsYou: number; beckoning: string[] }>(),
   desktop: false,
@@ -110,7 +110,7 @@ vi.mock('../teammate-chat', async () => {
 })
 vi.mock('@/lib/platform', () => ({ isDesktopApp: () => shared.desktop }))
 // The bot's own voice when its teammate chose one (bots-v4 B2), else its face's.
-vi.mock('@/lib/bots/bot-voice', () => ({ useBotVoice: (face: string, own?: string | null) => own ?? (face ? `voice-${face}` : null) }))
+vi.mock('@/lib/bots/bot-voice', () => ({ useBotVoice: (id: string, own?: string | null) => own ?? `voice-${id}` }))
 vi.mock('@/app/account/(dashboard)/views/cloud-run-view', () => ({
   CloudRunByIdView: () => h('div', { 'data-run-view': '' }),
 }))
@@ -186,8 +186,8 @@ beforeEach(() => {
   vi.resetModules()
   localStorage.clear()
   shared.roster = [
-    { id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', bot_character: 'research' },
-    { id: 'tm-bo', name: 'Bo', workspace_id: 'ws-1', bot_character: null },
+    { id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2' },
+    { id: 'tm-bo', name: 'Bo', workspace_id: 'ws-1' },
   ]
   shared.rowsLoaded = true
   shared.counts = new Map()
@@ -366,11 +366,11 @@ describe('TeammateChatPage: the bot’s page', () => {
     expect(q('[data-teammate-chat-page-name]')!.textContent).toContain('working')
 
     shared.counts = new Map()
-    shared.roster = [{ id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', bot_character: 'research', autonomy: 'off', breaker: null }]
+    shared.roster = [{ id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', autonomy: 'off', breaker: null }]
     await page({ teammateId: 'tm-ada', name: 'Ada', workspaceId: 'ws-2' })
     expect(q('[data-bot-page-face]')!.getAttribute('data-bot-page-face')).toBe('sleeping')
 
-    shared.roster = [{ id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', bot_character: 'research', autonomy: 'attempt', breaker: null }]
+    shared.roster = [{ id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', autonomy: 'attempt', breaker: null }]
     const now = new Date().toISOString()
     shared.botWork = {
       rows: [],
@@ -390,17 +390,17 @@ describe('TeammateChatPage: the bot’s page', () => {
 
   // bots-v4 Phase 4b: the page says which rest, and agrees with its bot beside the chat.
   it('asleep, its header says which: switched off, attempts paused, or stopped by the AI limit (its last row, or the shared source)', async () => {
-    shared.roster = [{ id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', bot_character: 'research', autonomy: 'off', breaker: null }]
+    shared.roster = [{ id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', autonomy: 'off', breaker: null }]
     await page({ teammateId: 'tm-ada', name: 'Ada', workspaceId: 'ws-2' })
     expect(q('[data-bot-page-status]')!.textContent).toBe('Switched off')
     expect(q('[data-bot-page-face]')!.getAttribute('title')).toBe('Switched off')
 
-    shared.roster = [{ id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', bot_character: 'research', autonomy: 'attempt', breaker: { paused: true, window: 5 } }]
+    shared.roster = [{ id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', autonomy: 'attempt', breaker: { paused: true, window: 5 } }]
     await page({ teammateId: 'tm-ada', name: 'Ada', workspaceId: 'ws-2' })
     expect(q('[data-bot-page-status]')!.textContent).toBe('Attempts paused')
 
     // Its own read holds nothing of it; the shared source says the limit stopped it.
-    shared.roster = [{ id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', bot_character: 'research', autonomy: 'attempt', breaker: null }]
+    shared.roster = [{ id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', autonomy: 'attempt', breaker: null }]
     shared.aiLimited = new Map([['tm-ada', new Date().toISOString()]])
     await page({ teammateId: 'tm-ada', name: 'Ada', workspaceId: 'ws-2' })
     expect(q('[data-bot-page-face]')!.getAttribute('data-bot-page-face')).toBe('sleeping')
@@ -417,7 +417,7 @@ describe('TeammateChatPage: the bot’s page', () => {
   // source holds an answer, the page trusts it over its own last row (a later
   // run, even one waiting on you, woke it there).
   it('trusts the shared source’s answer on the AI limit over its own last row; its last row only until the source has said', async () => {
-    shared.roster = [{ id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', bot_character: 'research', autonomy: 'attempt', breaker: null }]
+    shared.roster = [{ id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', autonomy: 'attempt', breaker: null }]
     const now = new Date().toISOString()
     shared.botWork = {
       rows: [],
@@ -444,11 +444,11 @@ describe('TeammateChatPage: the bot’s page', () => {
 
   it('with this agent in other workspaces, the switcher moves the page to the one picked; an agent that only shares its face is not in it', async () => {
     shared.roster = [
-      { id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', bot_character: 'research', agent_recipe_id: 'p-research' },
-      { id: 'tm-ada-acme', name: 'Ada', workspace_id: 'ws-1', bot_character: 'research', agent_recipe_id: 'p-research' },
+      { id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', agent_recipe_id: 'p-research' },
+      { id: 'tm-ada-acme', name: 'Ada', workspace_id: 'ws-1', agent_recipe_id: 'p-research' },
       // Same (invisible) face, different agent: never a chip.
-      { id: 'tm-cy', name: 'Cy', workspace_id: 'ws-1', bot_character: 'research', agent_recipe_id: 'p-other' },
-      { id: 'tm-bo', name: 'Bo', workspace_id: 'ws-1', bot_character: null },
+      { id: 'tm-cy', name: 'Cy', workspace_id: 'ws-1', agent_recipe_id: 'p-other' },
+      { id: 'tm-bo', name: 'Bo', workspace_id: 'ws-1' },
     ]
     await page({ teammateId: 'tm-ada', name: 'Ada', workspaceId: 'ws-2' })
     expect(q('[data-bot-page-switcher]')!.getAttribute('aria-label')).toBe('This agent in other workspaces')
@@ -471,8 +471,8 @@ describe('TeammateChatPage: the bot’s page', () => {
     await page({ teammateId: 'tm-ada', name: 'Ada', workspaceId: 'ws-2' })
     expect(q('[data-bot-page-switcher]')).toBeNull()
     shared.roster = [
-      { id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', bot_character: 'research', agent_recipe_id: 'p-research' },
-      { id: 'tm-cy', name: 'Cy', workspace_id: 'ws-1', bot_character: 'research', agent_recipe_id: 'p-other' },
+      { id: 'tm-ada', name: 'Ada', workspace_id: 'ws-2', agent_recipe_id: 'p-research' },
+      { id: 'tm-cy', name: 'Cy', workspace_id: 'ws-1', agent_recipe_id: 'p-other' },
     ]
     await page({ teammateId: 'tm-ada', name: 'Ada', workspaceId: 'ws-2' })
     expect(q('[data-bot-page-switcher]')).toBeNull()
@@ -618,7 +618,7 @@ describe('TeammateChatPage: the bot’s page', () => {
   it('in the desktop app, has the mic and the bot’s own voice', async () => {
     shared.desktop = true
     await page({ teammateId: 'tm-ada', name: 'Ada', workspaceId: 'ws-2' })
-    expect(shared.chats.at(-1)!.voice).toMatchObject({ ttsVoice: 'voice-research' })
+    expect(shared.chats.at(-1)!.voice).toMatchObject({ ttsVoice: 'voice-tm-ada' })
   })
 
   it('in the desktop app, speaks in the voice its teammate chose (bots-v4 B2), off the roster', async () => {
@@ -805,7 +805,7 @@ describe('TeammateChatPage: an item open on it', () => {
     shared.desktop = true
     await open()
     await loaded(itemRow())
-    expect(shared.runChats.at(-1)!.voice).toMatchObject({ ttsVoice: 'voice-research' })
+    expect(shared.runChats.at(-1)!.voice).toMatchObject({ ttsVoice: 'voice-tm-ada' })
   })
 })
 

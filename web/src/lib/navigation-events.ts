@@ -89,3 +89,31 @@ export function onSoftNavigate(handler: (detail: SoftNavigateDetail) => void): (
   window.addEventListener('ni:soft-navigate', listener)
   return () => window.removeEventListener('ni:soft-navigate', listener)
 }
+
+const OPEN_PAGE_EVENT = 'ni:open-page'
+
+/**
+ * Open one of the app's pages from outside React (a pop-up's button): settings
+ * over the page that is up, so what was typed there stays. In a floating
+ * window (the call, a HUD) the page opens in the main window.
+ */
+export function openAppPage(path: string) {
+  if (window.location.pathname.startsWith('/hud/')) {
+    // The main window's DeepLinkHandler hears it, as the tray's Settings.
+    void import('@tauri-apps/api/event').then(({ emit }) => emit('navigate', path)).catch(() => undefined)
+    return
+  }
+  const handled = !window.dispatchEvent(new CustomEvent<SoftNavigateDetail>(OPEN_PAGE_EVENT, { detail: { path }, cancelable: true }))
+  if (!handled) window.location.assign(path)
+}
+
+/** The window's one opener (settings-overlay.tsx, settings-shell.tsx). */
+export function onOpenAppPage(open: (path: string) => void): () => void {
+  const listener = (e: Event) => {
+    if (e.defaultPrevented) return
+    e.preventDefault()
+    open((e as CustomEvent<SoftNavigateDetail>).detail.path)
+  }
+  window.addEventListener(OPEN_PAGE_EVENT, listener)
+  return () => window.removeEventListener(OPEN_PAGE_EVENT, listener)
+}

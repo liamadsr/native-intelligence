@@ -1,7 +1,7 @@
 /**
  * A bot's voice as it's stored (`ai_team_member.voice`, migration 308;
  * docs/plans/bots-v4.md, Phase B2): one of the desktop app's text-to-speech
- * voices, by id, or null for Automatic (a voice dealt from its face,
+ * voices, by id, or null for Automatic (a voice dealt from its id,
  * bot-voice.ts). Pure and client-safe: the routes check a request with it, the
  * reads normalise a stored value with it.
  *

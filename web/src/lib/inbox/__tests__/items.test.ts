@@ -57,11 +57,12 @@ describe('mailItems', () => {
   it('only to-respond or important, newest first', () => {
     const items = mailItems([
       { id: '11111111-1111-4111-8111-111111111111', provider_thread_id: 't1', account_id: null, last_message_at: '2026-11-22T10:00:00Z', is_unread: true, needs_reply: true, auto_classified: 'personal', subject: 'Contract', from_name: 'Dana' },
-      { id: '22222222-2222-4222-8222-222222222222', provider_thread_id: 't2', account_id: null, last_message_at: '2026-11-23T10:00:00Z', is_unread: false, needs_reply: false, auto_classified: 'important', from_email: 'lee@example.com' },
+      { id: '22222222-2222-4222-8222-222222222222', provider_thread_id: 't2', account_id: null, last_message_at: '2026-11-23T10:00:00Z', is_unread: false, needs_reply: false, auto_classified: 'notification', important_reason: 'security', from_email: 'lee@example.com' },
       { id: '33333333-3333-4333-8333-333333333333', provider_thread_id: 't3', account_id: null, last_message_at: '2026-11-23T11:00:00Z', is_unread: true, needs_reply: false, auto_classified: 'newsletter' },
     ])
     expect(items.map((i) => i.title)).toEqual(['lee@example.com', 'Dana'])
-    expect(items[1]).toMatchObject({ body: 'Contract', type: 'mail_to_respond', category: 'mail' })
+    expect(items[1]).toMatchObject({ body: 'Contract', type: 'mail_to_respond', why: 'respond', category: 'mail' })
+    expect(items[0]).toMatchObject({ type: 'mail_important', why: 'security' })
   })
 })
 

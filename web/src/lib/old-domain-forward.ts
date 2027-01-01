@@ -142,6 +142,7 @@ export const ROUTES: Readonly<Record<string, RouteRule>> = {
   m: flow('A meeting link (/m/<token>) and its guest\'s steps under it (join, lobby, token, leave): public, no session; a guest\'s cookie is set on the domain the link was opened on, scoped to the link\'s path, so the page and its routes stay on that domain.'),
 
   // Programs.
+  in: program('A connected form\'s own link (/in/<code>): form tools and websites post entries to it.'),
   api: program('Every family in API_FAMILIES.'),
   hud: program('The desktop app\'s own windows (meeting, agent and dictation HUDs), loaded by the desktop app only.'),
   '.well-known': program('OAuth metadata for MCP clients, named after the host they connected to.'),
@@ -201,7 +202,6 @@ export const API_FAMILIES: Readonly<Record<string, string>> = {
   'release-notes': 'Release notes as data.',
   search: 'The documentation\'s search box.',
   share: 'Shared pages\' comments (a session cookie of that domain).',
-  sky: 'The marketing pages\' sky, from the caller\'s location headers.',
   slack: 'Slack\'s events and interactivity, passed on by the connector service.',
   twilio: 'The text-message service\'s webhooks, signed over the address it called.',
   version: 'Open windows and the desktop app, to notice a new deployment.',

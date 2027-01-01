@@ -59,16 +59,23 @@
  *           while the chat row's other children don't (tailwind.css, it is
  *           the row's child marked `data-page-panel`), and the card's layer
  *           starts after it (pagePanelReserve, set on <html> by the host).
+ *   Wide    none of the above in the wide layout's column: each section's
+ *           list is mounted under its row from the start, and opens and
+ *           closes as the person says there (SectionList, nav-fold.tsx).
  */
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { cn } from '@/lib/utils'
 import { useHasTrafficLights } from '@/components/desktop-titlebar'
 import { COLUMN_CARD_SKIN } from '@/components/attention/card-skin'
 import { playEntrance } from '@/lib/motion/palette-entrance'
-import { PANEL_TOP, SLIDE_CLASS, SLIDE_STYLE, useComposerReserve } from '../side-panels/side-panels'
+import { PANEL_TOP, SLIDE_CLASS, closeSideView, SLIDE_STYLE, useComposerReserve } from '../side-panels/side-panels'
 import { MINIMIZED_TILE_BAND_PX, PAGE_PANEL_HEIGHT_SHARE, PAGE_PANEL_WIDTH_PX, PANEL_GUTTER_PX, type PanelMode } from '../side-panels/space-plan'
 import { topBarLeftInset } from '../top-bar/insets'
+import { NavFold } from './nav-fold'
+import { useNavColumn, useNavSlot } from './nav-slots'
 import { PAGE_PANEL_ID } from './page-panel-types'
+import { sectionListId, useSectionOpen } from '../rail/open-sections'
 import { HUB_PLACE_ATTR, isHubPlace } from '../rail/selected-place'
 
 /**
@@ -133,6 +140,30 @@ export function pagePanelBottomCss(composer: number): string {
   return `calc(${bottom}px + ${cut} * (100% - ${PANEL_TOP} - ${bottom}px))`
 }
 
+/** A section's list in the wide layout's column, open while the person has it so (rail/open-sections.ts). */
+function SectionList({ section, label, mode, children }: { section: string; label: string; mode: PanelMode; children: ReactNode }) {
+  return (
+    <NavFold open={useSectionOpen(section)}>
+      <div
+        id={sectionListId(section)}
+        role="group"
+        aria-label={label}
+        data-page-panel={section}
+        data-page-panel-mode={mode}
+        // Left goes back to the section's name. A row's menu is drawn elsewhere, and keeps its own keys.
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowLeft' || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
+          if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return
+          e.preventDefault()
+          document.querySelector<HTMLElement>(`[data-nav-column] [data-app-rail-item="${section}"]`)?.focus()
+        }}
+      >
+        {children}
+      </div>
+    </NavFold>
+  )
+}
+
 export function PagePanelFrame({
   mode,
   active = true,
@@ -177,7 +208,36 @@ export function PagePanelFrame({
     if (shown && !wasShown.current && swapping) playEntrance(cardRef.current)
     wasShown.current = shown
   }, [shown, swapping])
+  // The wide layout: in the left column, under its section's row (SectionList); Home's, a view of the right panel.
+  const column = useNavColumn()
+  const slot = useNavSlot(page)
+  if (column && page !== 'home') {
+    // Every section's list is there, open or not, whichever page is on screen.
+    return slot && createPortal(<SectionList section={page} label={label} mode={mode}>{children}</SectionList>, slot)
+  }
   if (!mounted) return null
+  if (column) {
+    if (!slot) return null
+    return createPortal(
+      <div
+        role="group"
+        aria-label={label}
+        data-page-panel={page}
+        {...{ [HUB_PLACE_ATTR]: page }}
+        data-page-panel-mode={mode}
+        hidden={!shown || held}
+        // Drawn in the right panel from here, so its Esc doesn't reach that panel's own.
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || e.defaultPrevented) return
+          e.preventDefault()
+          closeSideView()
+        }}
+      >
+        {children}
+      </div>,
+      slot,
+    )
+  }
   return (
     <aside
       ref={frameRef}

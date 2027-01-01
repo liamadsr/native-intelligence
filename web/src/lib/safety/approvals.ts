@@ -201,6 +201,8 @@ export interface ApprovalContext {
   loopStep?: LoopStepApprovalContext
   /** P9: a post card's own Typefully click, set by the server (settle-card.ts), never by a model. */
   postCard?: true
+  /** A step ticked under a reply and sent with it, set by the server (email/step-store.ts), never by a model. */
+  mailStep?: { id: string }
   /** C1: a call from the Native Intelligence agent on the person's Mac (its job, its Mac, its folder). */
   localAgent?: LocalAgentApprovalContext
   /**
@@ -236,6 +238,12 @@ export interface ApprovalContext {
    * server only.
    */
   booking?: BookingApprovalContext
+  /**
+   * A drafted reply to a lead, texted to the person (src/lib/leads/
+   * text-owner.ts, tool send_lead_reply): their yes sends exactly the words
+   * they were shown. Set by the server only.
+   */
+  leadReply?: { leadId: string; lastContactAt: string }
   /**
    * A business's website change (roadmap track E, src/lib/website/approval.ts):
    * the owner's yes merges this pull request at this head (tool
@@ -1028,6 +1036,12 @@ export async function approvalCeilingPermits(
     const { bookingApprovalPermits } = await import('@/lib/customers/booking')
     return bookingApprovalPermits(supabase, row)
   }
+  // A reply to a lead: the lead must still be this person's to answer.
+  if (context.leadReply) {
+    if (row.door !== 'chat') return false
+    const { leadReplyPermits } = await import('@/lib/leads/approved-reply')
+    return leadReplyPermits(supabase, row)
+  }
   // A website change (roadmap track E): the change itself must still wait on its card, at its head.
   if (context.website) {
     if (row.door !== 'chat') return false
@@ -1256,6 +1270,12 @@ export async function executeStoredCall(
     if (name !== CONFIRM_BOOKING_TOOL || typeof row.context.booking.bookingId !== 'string') return { success: false, error: 'This held booking is not valid.' }
     return confirmBooking(supabase, { userId: row.user_id, workspaceId: row.workspace_id, bookingId: row.context.booking.bookingId })
   }
+  // A reply to a lead: never a registry tool, only the server's own card holds one.
+  if (row.context?.leadReply) {
+    const { SEND_LEAD_REPLY_TOOL, sendApprovedLeadReply } = await import('@/lib/leads/approved-reply')
+    if (name !== SEND_LEAD_REPLY_TOOL || typeof args.reply !== 'string') return { success: false, error: 'This held reply is not valid.' }
+    return sendApprovedLeadReply(supabase, { userId: row.user_id, workspaceId: row.workspace_id, ...row.context.leadReply, text: args.reply, to: typeof args.to === 'string' ? args.to : null })
+  }
   // A website change (roadmap track E): the owner's yes merges the head they
   // were shown. Never a registry tool: only the server's own merge card holds one.
   if (row.context?.website) {
@@ -1279,6 +1299,7 @@ export async function executeStoredCall(
           ...(row.context?.document ? { document: row.context.document } : {}),
           ...(row.context?.outreach ? { outreach: row.context.outreach } : {}),
           ...(row.context?.postCard === true ? { postCard: true as const } : {}),
+          ...(row.context?.mailStep ? { mailStep: row.context.mailStep } : {}),
           ...(row.context?.browser ? { browser: row.context.browser } : {}),
           ...(row.context?.unsubscribe ? { unsubscribe: row.context.unsubscribe } : {}),
           ...(row.context?.quoteReply ? { quoteReply: row.context.quoteReply } : {}),
@@ -1414,9 +1435,11 @@ async function guestOfApproval(supabase: SupabaseClient, approval: NewApproval):
 
 async function postHomeResult(
   supabase: SupabaseClient,
-  row: Pick<ApprovalRow, 'id' | 'user_id' | 'workspace_id' | 'tool'>,
+  row: Pick<ApprovalRow, 'id' | 'user_id' | 'workspace_id' | 'tool' | 'context'>,
   outcome: { ran: false; reason: string } | { ran: true; success: boolean; quote: string },
 ): Promise<void> {
+  // A step sent with a reply says how it went under that email.
+  if (row.context?.mailStep) return
   // The tool's name as code: an mcp__app__tool name read as markdown would turn its underscores into emphasis.
   const tool = `\`${row.tool.replace(/`/g, '')}\``
   const text = !outcome.ran

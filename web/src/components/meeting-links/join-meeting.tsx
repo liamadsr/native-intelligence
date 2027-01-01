@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useState } from 'react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { openTarget } from '@/lib/chat-cards/open-card'
 import { requestJoinLink } from '@/lib/meeting-links/client'
 import { meetingTokenIn } from '@/lib/meeting-links/shape'

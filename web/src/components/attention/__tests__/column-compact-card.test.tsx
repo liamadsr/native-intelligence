@@ -7,10 +7,10 @@
  *     (the shared source's, with its events) without opening anything; a
  *     review's opens its OUTPUT (#722); an approval's shows its inputs first;
  *   • a click on the card (or Enter on it) opens the focus view: a labelled
- *     dialog over a blur (a hole blocker, the sky held still) with the card's
+ *     dialog over a blur (a hole blocker) with the card's
  *     details under a divider and a menu card of its other verbs, Reply first;
  *   • Esc or a click on the blur closes it, focus goes back to the card, and
- *     nothing of it stays mounted (the sky's hold released); focus stays
+ *     nothing of it stays mounted; focus stays
  *     inside while open;
  *   • the menu's verbs are the shared source's (Dismiss, Mark reviewed, Open
  *     chat) and close it; Reply hands the card to the main chat (card-reply.ts);
@@ -63,13 +63,12 @@ vi.mock('@/components/capture/action-target-picker', () => ({
         : null,
     ),
 }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import { ColumnCompactCard, type ColumnShown } from '../column-compact-card'
-import { FOCUS_EDGE_PX, FOCUS_MENU_GAP_PX, FOCUS_MENU_WIDTH_PX, FOCUS_SHADOW_ROOM_PX, FOCUS_SKY_HOLD, placeFocus } from '../column-focus-view'
+import { FOCUS_EDGE_PX, FOCUS_MENU_GAP_PX, FOCUS_MENU_WIDTH_PX, FOCUS_SHADOW_ROOM_PX, placeFocus } from '../column-focus-view'
 import { __resetColumnImpressionsForTests } from '../attention-card'
 import { reviewCardOf } from '../rail-cards'
-import { skyActivity } from '@/lib/sky/sky-activity'
 import { CARD_REPLY_EVENT } from '@/lib/chat/card-reply'
 import type { AgentWorkShared } from '@/components/work/agent-work-provider'
 import type { AttentionItem } from '@/hooks/use-attention-items'
@@ -266,7 +265,6 @@ describe('ColumnCompactCard', () => {
     expect(dialog()!.getAttribute('aria-label')).toBe('Add “Send Dana the pricing deck” to your to-dos')
     const backdrop = document.querySelector<HTMLElement>('[data-column-focus-backdrop]')!
     expect(backdrop.className).toContain('backdrop-blur')
-    expect(skyActivity.holds()).toContain(FOCUS_SKY_HOLD)
     const details = dialog()!.querySelector('[data-compact-details]')!.textContent
     expect(details).toContain('Dana asked for it on Tuesday’s call.')
     expect(details).toContain('Writer · 5m')
@@ -282,13 +280,12 @@ describe('ColumnCompactCard', () => {
     expect(focus()).not.toBeNull()
   })
 
-  it('Esc closes it, focus goes back to the card, and nothing of it stays (the sky moves again)', async () => {
+  it('Esc closes it, focus goes back to the card, and nothing of it stays', async () => {
     await render(cardEntry())
     await openFocus()
     await act(async () => dialog()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
     expect(focus()).toBeNull()
     expect(document.activeElement).toBe(compact())
-    expect(skyActivity.holds()).not.toContain(FOCUS_SKY_HOLD)
   })
 
   it('the card’s shadow has room inside its scroll box (no square corners), taken back so the card stands where it did; the room takes no press', async () => {

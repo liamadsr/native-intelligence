@@ -23,7 +23,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
-vi.mock('sonner', () => ({ toast }))
+vi.mock('@/lib/toast', () => ({ toast }))
 
 vi.mock('@radix-ui/react-dialog', () => {
   const React = require('react')

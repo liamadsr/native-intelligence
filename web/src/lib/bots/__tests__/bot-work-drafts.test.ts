@@ -65,7 +65,7 @@ beforeEach(() => {
   db.seed('workspace', [{ id: 'w1', name: 'Acme' }])
   db.seed('team', [{ id: 'team-pub', workspace_id: 'w1', is_private: false }])
   db.seed('ai_team_member', [
-    { id: ASSISTANT, name: 'Assistant', is_system: true, system_key: 'assistant', role: null, bot_character: 'chat', workspace_id: 'w1', team_id: null, created_at: ago(9000) },
+    { id: ASSISTANT, name: 'Assistant', is_system: true, system_key: 'assistant', role: null, workspace_id: 'w1', team_id: null, created_at: ago(9000) },
   ])
   db.seed('email_draft', [
     draft({ id: D1, subject: 'Re: Your receipt from Square', created_at: ago(10) }),
@@ -118,7 +118,7 @@ describe('list_bot_work: Mail drafts are review items', () => {
 
   it('under a Correspondent the caller can reach, when the workspace has one (as For you puts them)', async () => {
     db.seed('ai_team_member', [
-      { id: CORRESPONDENT, name: 'Correspondent', is_system: false, system_key: null, role: 'correspondent', bot_character: null, workspace_id: 'w1', team_id: 'team-pub', created_at: ago(100) },
+      { id: CORRESPONDENT, name: 'Correspondent', is_system: false, system_key: null, role: 'correspondent', workspace_id: 'w1', team_id: 'team-pub', created_at: ago(100) },
     ])
     const { bots } = await overview()
     expect(bot(bots, CORRESPONDENT)).toMatchObject({ waiting: 2 })

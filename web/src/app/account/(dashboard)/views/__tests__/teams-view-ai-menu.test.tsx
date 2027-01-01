@@ -36,7 +36,6 @@ const RILEY = {
   created_at: '2026-09-01T00:00:00Z',
   is_system: false,
   system_key: null,
-  bot_character: 'chat',
   agent: { id: 'r-1', name: 'Researcher persona', icon: null, color: null },
   skills: [{ id: 's-1', name: 'Summarize', icon: null, color: null }],
   agent_recipe_id: 'r-1',
@@ -47,7 +46,6 @@ const QUILL = {
   ...RILEY,
   id: 'ai-quill',
   name: 'Quill',
-  bot_character: 'writer',
   // Built on another creator's personal persona, with one of their personal skills.
   agent: null,
   agent_recipe_id: 'r-private',
@@ -80,7 +78,7 @@ beforeEach(() => {
           members: teamMembers.map((m) => ({ ...m, joined_at: '', display_name: m.member_id, avatar_url: null, workspace_role: 'member', email: '' })),
         })
       }
-      if (url === '/api/account/teams/team-1/ai-members') return json({ aiMembers: [RILEY, QUILL], workspace_faces: [] })
+      if (url === '/api/account/teams/team-1/ai-members') return json({ aiMembers: [RILEY, QUILL] })
       if (url === '/api/account/workspace') return json({ members: [], ...viewer })
       if (url.startsWith('/api/account/workflow-states')) return json({ states: [] })
       if (url === '/api/account/flows') return json({ flows: [] })

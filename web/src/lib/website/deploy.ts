@@ -31,6 +31,8 @@ import { randomBytes } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { hashIntakeKey } from '@/lib/customers/intake-key'
 import { hashFormKey } from '@/lib/forms/store'
+import { disconnectForms, formOnline, TAKE_OFF } from '@/lib/website-forms/code'
+import { FORM_LINK_RE, hashCode } from '@/lib/website-forms/link'
 import { storedGithubToken } from '@/lib/oauth/github-token'
 import { inngest } from '@/lib/inngest/client'
 import { checkFailedText, clip, failedText, itWorksText, liveText } from './brief'
@@ -190,10 +192,15 @@ async function finishLive(svc: Svc, change: WebsiteChange, site: WebsiteSite, ch
   if (change.kind === 'wire_form') {
     if (check.outcome === 'passed') {
       await updateSite(svc, change.workspaceId, site.id, { state: 'wired', wired_at: nowIso }).catch(() => undefined)
+      if (change.wiringIntake?.kind === 'link') await formOnline(svc, change, check.pageUrl ?? null).catch((err) => console.error('[website] the form’s page was not kept:', err instanceof Error ? err.message : err))
       text = itWorksText({ form: changeForm(change, site), siteUrl: site.siteUrl, intake: change.wiringIntake })
     } else {
       text = checkFailedText(check)
     }
+  } else if (change.request === TAKE_OFF) {
+    await disconnectForms(svc, change.workspaceId).catch((err) => console.error('[website] its forms were not taken off:', err instanceof Error ? err.message : err))
+    await updateSite(svc, change.workspaceId, site.id, { state: 'disconnected' }).catch((err) => console.error('[website] not disconnected:', err instanceof Error ? err.message : err))
+    text = 'Your website is disconnected. What I added to it is off, and the leads you have stay.'
   } else if (check.outcome === 'passed') {
     text = liveText({ siteUrl: site.siteUrl, kind: change.kind })
   } else {
@@ -269,7 +276,7 @@ export function sameOriginScripts(html: string, pageUrl: string): string[] {
  */
 export async function findLiveIntake(deps: DeployDeps, pages: readonly string[], keyHash: string, intake: WiringIntake['kind'] = 'quote'): Promise<{ pageUrl: string; intakeUrl: string } | null> {
   const intakeOrigin = new URL(appOrigin()).origin
-  const [re, hash] = intake === 'form' ? [FORM_URL_RE, hashFormKey] : [INTAKE_URL_RE, hashIntakeKey]
+  const [re, hash] = intake === 'form' ? [FORM_URL_RE, hashFormKey] : intake === 'link' ? [FORM_LINK_RE, hashCode] : [INTAKE_URL_RE, hashIntakeKey]
   const scan = (text: string) => {
     for (const m of text.matchAll(re)) {
       if (new URL(m[0]).origin === intakeOrigin && hash(m[1]) === keyHash) return m[0]
@@ -300,7 +307,7 @@ export async function checkWiringLive(svc: Svc, change: WebsiteChange, site: Web
   if (!site.siteUrl || !change.intakeKeyHash) return { outcome: 'not_seen', detail: site.siteUrl ? 'no key' : 'no live address' }
   const pages = checkPages(site.siteUrl, site.inspection?.framework ?? null, changeForm(change, site))
   const live = await findLiveIntake(deps, pages, change.intakeKeyHash, change.wiringIntake?.kind ?? 'quote')
-  if (!live) return { outcome: 'not_seen', detail: `the live site does not carry the new ${change.wiringIntake?.kind === 'form' ? 'form link' : 'intake URL'} yet` }
+  if (!live) return { outcome: 'not_seen', detail: `the live site does not carry the new ${!change.wiringIntake || change.wiringIntake.kind === 'quote' ? 'intake URL' : 'form link'} yet` }
   const nonce = randomBytes(18).toString('base64url')
   await updateChange(svc, change.workspaceId, change.id, { check_nonce_hash: nonceHash(nonce) }, ['deploying'])
   let status = 0

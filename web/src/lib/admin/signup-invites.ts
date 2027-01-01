@@ -131,7 +131,7 @@ export function renderSignupInviteEmail(
         <h2 style="margin: 0 0 16px;">You're invited to Native Intelligence</h2>
         <p style="color: #555; line-height: 1.6;">
           Create your account with the link below — it's tied to this email address.${
-            skip ? ' No card needed.' : ' You\'ll start a 7-day free trial.'
+            skip ? ' No card needed.' : ' You\'ll choose a plan when you join.'
           }
         </p>
         ${note ? `<p style="color: #555; line-height: 1.6; border-left: 3px solid #ddd; padding-left: 12px; white-space: pre-wrap;">${escapeHtml(note)}</p>` : ''}

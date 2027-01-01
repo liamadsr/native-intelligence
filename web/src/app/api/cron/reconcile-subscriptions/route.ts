@@ -4,17 +4,19 @@ import * as Sentry from '@sentry/nextjs'
 import { getStripe } from '@/lib/stripe'
 import { requireCronSecret } from '@/lib/api-auth'
 import { fetchAllRows } from '@/lib/supabase/paging'
+import { paidThrough, reportUnknownPrice, SUBSCRIPTION_EXPAND, subscriptionPriceFields, subscriptionPriceId, syncUserPlan } from '@/lib/billing/subscription-sync'
 
 /**
  * GET /api/cron/reconcile-subscriptions
  *
  * Self-heals subscription state (P1-5). Webhooks can be missed (delivery
- * failure, deploy gap), which previously left a canceled subscriber with an
- * $8/mo allowance forever, and left `current_period_end` stale (the renewal
+ * failure, deploy gap), which previously left a canceled subscriber with their
+ * allowance forever, and left `current_period_end` stale (the renewal
  * webhook wrote the just-ended period). This job re-reads every real Stripe
- * subscription daily and syncs status + current period; it downgrades users
- * whose subscription Stripe reports as canceled/unpaid, and alerts on any drift
- * (drift means a webhook was missed).
+ * subscription daily and syncs status, current period and the Stripe price it is
+ * on (the plan follows from that, migration 749), then writes each person's plan
+ * from all their rows. It alerts on any drift (a webhook was missed) and on a
+ * Stripe price that belongs to no plan.
  *
  * Admin-granted subscriptions (stripe_subscription_id LIKE 'granted_%') are
  * skipped — they have no Stripe object.
@@ -39,7 +41,7 @@ export async function GET(request: NextRequest) {
   const { data: subs, error } = await fetchAllRows(() =>
     supabase
       .from('subscriptions')
-      .select('id, stripe_subscription_id, user_id, status, current_period_end')
+      .select('id, stripe_subscription_id, user_id, status, current_period_end, stripe_price_id')
       .not('stripe_subscription_id', 'like', 'granted_%'),
   )
 
@@ -48,27 +50,20 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Load failed', detail: error.message }, { status: 500 })
   }
 
-  const [{ data: subPlan }, { data: defaultPlan }] = await Promise.all([
-    supabase.from('ai_plan_definitions').select('id').eq('purchase_action', 'subscription').limit(1).maybeSingle(),
-    supabase.from('ai_plan_definitions').select('id').eq('is_default', true).limit(1).maybeSingle(),
-  ])
-
   let checked = 0
   let drifted = 0
-  let downgraded = 0
+  let unknownPrices = 0
 
   // A user can hold several subscription rows (cancel + resubscribe). Decide
-  // their plan once from ALL rows (any live row wins), not per row in scan
-  // order, where a stale canceled row could downgrade a paying user.
-  const userActive = new Map<string, boolean>()
+  // their plan once from ALL rows (sync_user_plan does: any live row wins), not
+  // per row in scan order, where a stale canceled row could downgrade a payer.
+  const seen = new Set<string>()
   const userUnknown = new Set<string>()
-  const markUser = (userId: string, active: boolean) =>
-    userActive.set(userId, (userActive.get(userId) ?? false) || active)
 
   for (const sub of subs) {
     checked += 1
     try {
-      const stripeSub = await stripe.subscriptions.retrieve(sub.stripe_subscription_id)
+      const stripeSub = await stripe.subscriptions.retrieve(sub.stripe_subscription_id, { expand: SUBSCRIPTION_EXPAND })
       const status = stripeSub.status
       const item = stripeSub.items?.data?.[0] as { current_period_start?: number; current_period_end?: number } | undefined
       const periodEnd = (stripeSub as unknown as { current_period_end?: number }).current_period_end
@@ -83,7 +78,9 @@ export async function GET(request: NextRequest) {
       // every subscription as drifted on every run.
       const storedEndMs = sub.current_period_end ? new Date(sub.current_period_end).getTime() : null
       const endChanged = (periodEnd ? periodEnd * 1000 : null) !== storedEndMs
-      if (statusChanged || endChanged) drifted += 1
+      const price = subscriptionPriceId(stripeSub)
+      if (statusChanged || endChanged || (price && price !== sub.stripe_price_id)) drifted += 1
+      if ((status === 'active' || status === 'trialing') && (await reportUnknownPrice(supabase, stripeSub))) unknownPrices += 1
 
       await supabase
         .from('subscriptions')
@@ -92,16 +89,18 @@ export async function GET(request: NextRequest) {
           current_period_start: periodStart ? new Date(periodStart * 1000).toISOString() : undefined,
           current_period_end: newEnd ?? undefined,
           cancel_at_period_end: stripeSub.cancel_at_period_end,
+          ...subscriptionPriceFields(stripeSub),
+          ...paidThrough(stripeSub),
         })
         .eq('stripe_subscription_id', sub.stripe_subscription_id)
 
-      markUser(sub.user_id, status === 'active' || status === 'trialing')
+      seen.add(sub.user_id)
     } catch (err) {
       // A missing subscription (404) means Stripe forgot it — treat as canceled.
       const code = (err as { code?: string })?.code
-      if (code === 'resource_missing' && defaultPlan?.id) {
+      if (code === 'resource_missing') {
         await supabase.from('subscriptions').update({ status: 'canceled' }).eq('stripe_subscription_id', sub.stripe_subscription_id)
-        markUser(sub.user_id, false)
+        seen.add(sub.user_id)
         drifted += 1
       } else {
         // Unknown state for this row: leave the user's plan alone this run.
@@ -113,7 +112,7 @@ export async function GET(request: NextRequest) {
 
   // Never touch a plan an admin pinned (admin_override takes priority over
   // subscription status) or one backed by a live granted (comp) subscription.
-  const userIds = [...userActive.keys()].filter((id) => !userUnknown.has(id))
+  const userIds = [...seen].filter((id) => !userUnknown.has(id))
   const skipPlan = new Set<string>()
   for (let i = 0; i < userIds.length; i += 200) {
     const chunk = userIds.slice(i, i + 200)
@@ -129,20 +128,9 @@ export async function GET(request: NextRequest) {
     for (const row of [...(overrides ?? []), ...(granted ?? [])]) skipPlan.add(row.user_id as string)
   }
 
-  // Re-assign plan to match Stripe's truth, once per user.
+  // Write each person's plan from what their rows say now.
   for (const userId of userIds) {
-    if (skipPlan.has(userId)) continue
-    const active = userActive.get(userId) === true
-    if (active && subPlan?.id) {
-      await supabase
-        .from('ai_user_plans')
-        .upsert({ user_id: userId, plan_id: subPlan.id, is_active: true, admin_override: false }, { onConflict: 'user_id' })
-    } else if (!active && defaultPlan?.id) {
-      await supabase
-        .from('ai_user_plans')
-        .upsert({ user_id: userId, plan_id: defaultPlan.id, is_active: true, admin_override: false }, { onConflict: 'user_id' })
-      downgraded += 1
-    }
+    if (!skipPlan.has(userId)) await syncUserPlan(supabase, userId)
   }
 
   if (drifted > 0) {
@@ -150,5 +138,5 @@ export async function GET(request: NextRequest) {
     Sentry.captureMessage(`[reconcile-subscriptions] drift detected: ${drifted} of ${checked} subscriptions`, 'warning')
   }
 
-  return NextResponse.json({ success: true, checked, drifted, downgraded })
+  return NextResponse.json({ success: true, checked, drifted, unknownPrices })
 }

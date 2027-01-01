@@ -65,6 +65,7 @@ const h = vi.hoisted(() => {
     fromImpl: vi.fn(),
     // package_visible_to RPC (mig 238 drift-window re-check in
     // loadPackageContext). Default: every declared package is still visible.
+    isUsageAllowed: vi.fn(async (..._args: unknown[]) => true),
     rpcImpl: vi.fn(
       async (_fn: string, _args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> => ({
         data: true,
@@ -96,6 +97,7 @@ vi.mock('@/lib/inngest/client', () => ({
 vi.mock('@/lib/admin', () => ({
   getServiceClient: () => ({ from: h.fromImpl, rpc: h.rpcImpl }),
 }))
+vi.mock('@/lib/inngest/usage-guard', () => ({ isUsageAllowed: h.isUsageAllowed }))
 vi.mock('@/lib/agent-run/run-work-eve', () => ({
   startWorkEveSession: h.startWorkEveSession,
   watchWorkEveSession: h.watchWorkEveSession,
@@ -191,7 +193,7 @@ describe('workRunExecute — one session per run, watched across requests', () =
 
     const res = await executeHandler()({ event: EVENT, step })
 
-    expect(stepIds(step)).toEqual(['load-work-context', 'route-own-agent', 'route-local-model', 'create-eve-session', 'watch-eve-session-0'])
+    expect(stepIds(step)).toEqual(['load-work-context', 'route-own-agent', 'route-local-model', 'usage-check', 'create-eve-session', 'watch-eve-session-0'])
     expect(h.routeWorkRunLocal).toHaveBeenCalledWith(expect.anything(), { agentRunId: expect.any(String), workspaceId: expect.any(String) }, { afterWait: false })
     const startArg = h.startWorkEveSession.mock.calls[0][0] as { brief: WorkRunBrief; userId: string }
     expect(startArg.userId).toBe('user-1')
@@ -251,7 +253,7 @@ describe('workRunExecute — one session per run, watched across requests', () =
     h.routeWorkRunOwnAgent.mockResolvedValueOnce({ kind: 'ours' })
     const step = memoizingStep()
     await executeHandler()({ event: EVENT, step })
-    expect(stepIds(step)).toEqual(['load-work-context', 'route-own-agent', 'create-eve-session', 'watch-eve-session-0'])
+    expect(stepIds(step)).toEqual(['load-work-context', 'route-own-agent', 'usage-check', 'create-eve-session', 'watch-eve-session-0'])
     expect(h.routeWorkRunLocal).not.toHaveBeenCalled()
     expect(h.startWorkEveSession).toHaveBeenCalledTimes(1)
   })
@@ -387,6 +389,16 @@ describe('workRunExecute — one session per run, watched across requests', () =
       { agentRunId: 'run-1', workspaceId: 'ws-1' },
       expect.objectContaining({ status: 'failed' }),
     )
+  })
+
+  it('a run for a person whose AI use has run out is settled failed before any session is created', async () => {
+    executeDb({})
+    h.isUsageAllowed.mockResolvedValueOnce(false)
+
+    const res = await executeHandler()({ event: EVENT, step: memoizingStep() })
+
+    expect(res).toMatchObject({ ok: false, reason: 'usage limit' })
+    expect(h.startWorkEveSession).not.toHaveBeenCalled()
   })
 
   it('stops watching after the step cap and leaves the row to the reaper', async () => {

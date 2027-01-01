@@ -10,9 +10,9 @@ export const calendar: FeaturePage = {
   metaDescription:
     'Google and Outlook calendars in one view, each meeting linked to its notes and people, with prep before a call and times found for the whole team.',
   intro: [
-    'A calendar says when a meeting is, but not what it is about. The notes from the last call, the open tasks and the history with the people coming all live somewhere else.',
     'In Native Intelligence the calendar is part of the workspace. A meeting links to its recording and notes, the people on the invite link to their contact records, and the agent can read your schedule, change it and find a time.',
   ],
+  demo: 'calendar',
   sections: [
     {
       id: 'all-calendars',
@@ -55,6 +55,7 @@ export const calendar: FeaturePage = {
       nav: 'Booking links',
       title: 'Let people book time with you.',
       body: 'Make a booking link with the meeting length, buffers, notice and questions you want, and share it. Bookings land on your calendar, and one link can be hosted by several people on your team.',
+      demo: 'booking',
     },
     {
       id: 'ask-the-agent',
@@ -78,7 +79,7 @@ export const calendar: FeaturePage = {
     },
     {
       q: 'How much does it cost?',
-      a: 'Start with a 7-day free trial. The pricing page has the details.',
+      a: 'The calendar is part of the free account, with no card. The pricing page has the plans.',
     },
   ],
   related: ['booking-links', 'meetings', 'mail'],

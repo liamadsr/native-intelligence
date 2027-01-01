@@ -56,7 +56,7 @@ import { WORK_NEEDS_YOU_STATUSES, WORK_TERMINAL_STATUSES } from '@/lib/work/type
 const WORKING_STATUSES = ['queued', 'running', 'waiting_on_child'] as const
 
 /** The ai_team_member columns every read here selects. */
-const BOT_COLUMNS = 'id, workspace_id, team_id, name, is_system, system_key, fronts_only, role, bot_character, agent_recipe_id, created_at'
+const BOT_COLUMNS = 'id, workspace_id, team_id, name, is_system, system_key, fronts_only, role, agent_recipe_id, created_at'
 
 /** The most agents one workspace read considers (a workspace has a handful to a few dozen). */
 export const BOTS_READ_MAX = 200
@@ -75,7 +75,6 @@ export interface ManagedBot {
   system_key: string | null
   fronts_only: boolean
   role: string | null
-  bot_character: string | null
   agent_recipe_id: string | null
   created_at: string | null
   kind: BotKind

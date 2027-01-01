@@ -4,10 +4,14 @@
  * The row under a thread's subject: what the app worked out about it, the
  * tags the person gave it, and who is on it.
  *
- *  - Automatic labels, marked as such (a sparkle, "Added automatically"): "To
- *    respond" when triage says the thread wants a reply, and the category it
- *    filed the thread under (email_thread_index.auto_classified). They are read
- *    only here: triage owns them.
+ *  - One automatic label, marked as such (a sparkle): "To respond" when triage
+ *    says the thread wants a reply; else why it is important (migration 745),
+ *    or the category its sender is filed under
+ *    (email_thread_index.auto_classified). The last two open a menu that says
+ *    why the email is in Incoming, or only in Mail, and corrects it
+ *    (./incoming-label.tsx).
+ *  - The Suspicious mark, and on a mailing list's email its Unsubscribe
+ *    (unsubscribe-button.tsx), which a phone draws on a line of its own, last.
  *  - The person's own tags (the workspace's labels, as before), each removable,
  *    and "+ Add tags", which opens the same label picker the header's tag
  *    button does.
@@ -17,7 +21,10 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Plus, Sparkles, Tag, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { REASON_WORD, TO_RESPOND_WORD, type IncomingAction, type ThreadIncoming } from '@/lib/email/important'
+import { IncomingLabel, LABEL_PILL } from './incoming-label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { SuspiciousChip } from './email-thread-item'
 
 export interface ThreadTagLabel {
   id: string
@@ -33,8 +40,14 @@ export interface ThreadPerson {
 /** People shown before "+N more". */
 export const PEOPLE_SHOWN = 5
 
+/** Amber for why an email is important, blue for one to answer: the words' colors on Incoming's rows too. */
+export const IMPORTANT_TEXT = 'text-[#a34a05] max-md:text-[#853903] dark:text-[#fbbf24] max-md:dark:text-[#fbbf24]'
+export const RESPOND_TEXT = 'text-[#1a56c4] max-md:text-[#1547a3] dark:text-[#7db0ff] max-md:dark:text-[#7db0ff]'
+const IMPORTANT_TONE = `${IMPORTANT_TEXT} bg-amber-500/[0.14] dark:bg-amber-500/[0.16]`
+const RESPOND_TONE = `${RESPOND_TEXT} bg-blue-500/[0.12] dark:bg-blue-500/20`
+
 const CATEGORY: Record<string, { label: string; tone: string }> = {
-  important: { label: 'Important', tone: 'text-amber-600 bg-amber-500/10 dark:text-amber-400' },
+  important: { label: 'Important', tone: IMPORTANT_TONE },
   personal: { label: 'Personal', tone: 'text-emerald-600 bg-emerald-500/10 dark:text-emerald-400' },
   newsletter: { label: 'Newsletter', tone: 'text-violet-600 bg-violet-500/10 dark:text-violet-400' },
   notification: { label: 'Notification', tone: 'text-sky-600 bg-sky-500/10 dark:text-sky-400' },
@@ -47,20 +60,18 @@ export interface AutomaticLabel {
   tone: string
 }
 
-/** The labels triage gave the thread, most pressing first. An unknown category is shown under its own name. Pure. */
-export function automaticLabels(metadata: { needs_reply?: boolean | null; auto_classified?: string | null }): AutomaticLabel[] {
-  const out: AutomaticLabel[] = []
-  if (metadata.needs_reply) out.push({ key: 'needs_reply', label: 'To respond', tone: 'text-blue-500 bg-blue-500/10' })
+/** The thread's automatic label: to respond, else why it is important, else its category (an unknown one under its own name), else none. Pure. */
+export function automaticLabel(metadata: { needs_reply?: boolean | null; auto_classified?: string | null }, incoming?: ThreadIncoming | null): AutomaticLabel | null {
+  if (metadata.needs_reply) return { key: 'needs_reply', label: TO_RESPOND_WORD, tone: RESPOND_TONE }
+  if (incoming?.reason) return { key: `important:${incoming.reason}`, label: REASON_WORD[incoming.reason], tone: IMPORTANT_TONE }
   const category = metadata.auto_classified?.trim().toLowerCase()
-  if (category) {
-    const known = CATEGORY[category]
-    out.push({
-      key: `category:${category}`,
-      label: known?.label ?? category.charAt(0).toUpperCase() + category.slice(1).replace(/_/g, ' '),
-      tone: known?.tone ?? 'text-muted-foreground bg-muted',
-    })
+  if (!category) return null
+  const known = CATEGORY[category]
+  return {
+    key: `category:${category}`,
+    label: known?.label ?? category.charAt(0).toUpperCase() + category.slice(1).replace(/_/g, ' '),
+    tone: known?.tone ?? 'text-muted-foreground bg-muted',
   }
-  return out
 }
 
 /**
@@ -102,41 +113,68 @@ function initial(person: { label: string }): string {
 
 export function EmailThreadTags({
   metadata,
+  incoming,
+  onIncoming,
   labels,
   onRemoveLabel,
   picker,
   messages,
   ownAddresses,
+  trust,
+  unsubscribe,
+  first,
+  lane,
+  bare = false,
   children,
 }: {
   metadata: { needs_reply?: boolean | null; auto_classified?: string | null }
+  /** Why it is in Incoming, or only in Mail; null when it can't be there (the label is then plain). */
+  incoming?: ThreadIncoming | null
+  onIncoming?: (action: IncomingAction) => void
   labels: readonly ThreadTagLabel[]
   onRemoveLabel: (labelId: string) => void
   /** The label picker, drawn inside "+ Add tags". */
   picker: ReactNode
   messages: ReadonlyArray<{ from: ThreadPerson; to: readonly ThreadPerson[]; cc: readonly ThreadPerson[] }>
   ownAddresses: ReadonlySet<string>
+  /** email.trust's mark on the newest message. */
+  trust?: 'suspicious' | 'injection' | null
+  /** The mailing list's Unsubscribe (UnsubscribeButton). */
+  unsubscribe?: ReactNode
+  /** In place of the automatic label: what this email waits for (Mail's lanes). */
+  first?: ReactNode
+  /** The lane it is in. */
+  lane?: string | null
+  /** Without "Add tags": it is asked for in the "…" menu. */
+  bare?: boolean
   /** More chips for the row (the linked contact, the shares). */
   children?: ReactNode
 }) {
   const [allPeople, setAllPeople] = useState(false)
-  const auto = automaticLabels(metadata)
+  const auto = automaticLabel(metadata, incoming)
   const people = useMemo(() => threadPeople(messages, ownAddresses), [messages, ownAddresses])
   const shownPeople = allPeople ? people : people.slice(0, PEOPLE_SHOWN)
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-email-thread-tags="">
-      {auto.map((label) => (
-        <span
-          key={label.key}
-          data-auto-label={label.key}
-          title="Added automatically"
-          className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', label.tone)}
-        >
-          <Sparkles className="h-3 w-3" aria-hidden />
-          {label.label}
+      {first ? first : auto && incoming && onIncoming && !metadata.needs_reply ? (
+        <IncomingLabel label={auto.label} tone={auto.tone} labelKey={auto.key} category={metadata.auto_classified} incoming={incoming} onPick={onIncoming} />
+      ) : auto ? (
+        <span data-auto-label={auto.key} title="Added automatically" className={cn(LABEL_PILL, auto.tone)}>
+          <Sparkles aria-hidden />
+          {auto.label}
         </span>
-      ))}
+      ) : null}
+
+      {lane && (
+        <span data-thread-lane="" className="inline-flex items-center gap-1 rounded-full border border-border/70 py-0.5 pl-2 pr-2 text-xs">
+          <span aria-hidden className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--wide-unread,#2563eb)]" />
+          {lane}
+        </span>
+      )}
+
+      {trust && <SuspiciousChip trust={trust} />}
+      {unsubscribe}
 
       {labels.map((label) => (
         <span
@@ -157,7 +195,7 @@ export function EmailThreadTags({
         </span>
       ))}
 
-      <Popover>
+      {!bare && <Popover>
         <PopoverTrigger asChild>
           <button
             type="button"
@@ -178,11 +216,11 @@ export function EmailThreadTags({
         <PopoverContent className="w-56 p-2" align="start">
           {picker}
         </PopoverContent>
-      </Popover>
+      </Popover>}
 
       {children}
 
-      {people.length > 0 && <span className="mx-0.5 h-3.5 w-px bg-border" aria-hidden />}
+      {!lane && people.length > 0 && <span className="mx-0.5 h-3.5 w-px bg-border" aria-hidden />}
       {shownPeople.map((person) => (
         <span
           key={person.email}

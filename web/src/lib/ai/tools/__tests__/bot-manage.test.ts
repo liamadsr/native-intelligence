@@ -37,7 +37,6 @@ const mate = (id: string, over: Record<string, unknown>) => ({
   system_key: null,
   fronts_only: true,
   role: null,
-  bot_character: 'berry',
   agent_recipe_id: 'anchor',
   ...over,
 })
@@ -49,11 +48,11 @@ function world(): FakeSupabase {
   db.seed('team', [{ id: 'team-open', workspace_id: WS, is_private: false }])
   db.seed('team_member', [{ team_id: 'team-open', member_id: 'm-me', team_role: 'member' }])
   db.seed('ai_team_member', [
-    mate('tm-assistant', { name: 'Assistant', is_system: true, system_key: 'assistant', fronts_only: false, bot_character: 'chat', created_at: '2026-10-01T00:00:00Z' }),
+    mate('tm-assistant', { name: 'Assistant', is_system: true, system_key: 'assistant', fronts_only: false, created_at: '2026-10-01T00:00:00Z' }),
     mate('berry-1', { name: 'Berry', created_at: '2026-10-03T00:00:01Z' }),
     mate('berry-2', { name: 'Berry', created_at: '2026-10-03T00:00:02Z' }),
-    mate('sprout-1', { name: 'Sprout', bot_character: 'sprout', created_at: '2026-10-03T00:00:03Z' }),
-    mate('sprout-2', { name: 'Sprout', bot_character: 'sprout', created_at: '2026-10-03T00:00:04Z' }),
+    mate('sprout-1', { name: 'Sprout', created_at: '2026-10-03T00:00:03Z' }),
+    mate('sprout-2', { name: 'Sprout', created_at: '2026-10-03T00:00:04Z' }),
   ])
   db.seed('flow', [{ id: 'loop-weekly', workspace_id: WS, name: 'Weekly report', ai_team_member_id: 'berry-2', created_by: ME, created_at: '2026-10-03T00:00:00Z' }])
   db.seed('tracked_job', [{ id: 'job-1', workspace_id: WS, ai_team_member_id: 'sprout-2', status: 'done' }])

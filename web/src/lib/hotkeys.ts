@@ -127,7 +127,8 @@ function onSequenceKey(e: KeyboardEvent): void {
   }
 }
 
-function listenForSequences(): void {
+/** For a page with a listener of its own: call before adding it, so {@link sequencePrefixOf} is known there. */
+export function listenForSequences(): void {
   if (sequenceListening || typeof window === 'undefined') return
   sequenceListening = true
   window.addEventListener('keydown', onSequenceKey, true)

@@ -14,6 +14,8 @@
  *    - VoiceInterruptTap: the field, while the agent speaks, interrupts it.
  *    - VoiceMuteButton (the mic's spot) and VoiceEndButton (send's slot, an
  *      X on a neutral circle; the waveform only starts voice mode).
+ *    - VoicePhaseMark (components/agent-orb), over the box: the agent's orb
+ *      and the state's words.
  *    - VoicePhaseAnnouncer: the state, for screen readers only.
  *  - DictationTail: the words being dictated (or heard in voice mode),
  *    previewed at the caret — the finalized part solid, the interim tail muted.
@@ -171,7 +173,7 @@ export function StopSquareIcon() {
  *  button's size and glyph size, so mute and end read as one calm set (Liam,
  *  2026-10-09); a click ends voice mode. While a reply generates it is the
  *  only stop there. */
-export function VoiceEndButton({ voice }: { voice: VoiceModeHandle }) {
+export function VoiceEndButton({ voice, className }: { voice: VoiceModeHandle; className?: string }) {
   return (
     <PromptInputAction tooltip="End voice mode">
       <Button
@@ -181,6 +183,7 @@ export function VoiceEndButton({ voice }: { voice: VoiceModeHandle }) {
         className={cn(
           ICON_BUTTON,
           'bg-muted text-foreground shadow-none transition-colors duration-150 hover:bg-foreground/10 hover:text-foreground motion-reduce:transition-none dark:bg-white/10 dark:hover:bg-white/15',
+          className,
         )}
         aria-label="End voice mode"
         data-voice-control="conversation"
@@ -193,7 +196,7 @@ export function VoiceEndButton({ voice }: { voice: VoiceModeHandle }) {
 }
 
 /** The state (Starting… / Listening / Thinking… / Speaking… / Muted), for
- *  screen readers only: the glow carries it visually. Mounted with the
+ *  screen readers only: VoicePhaseMark says it on screen. Mounted with the
  *  composer so the region exists before it first changes (a region that
  *  appears with its text is often not read). `notice` (a refusal: another
  *  window has the voice, no mic) is said in its place while it shows: a bot

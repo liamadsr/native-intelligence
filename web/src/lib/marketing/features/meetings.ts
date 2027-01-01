@@ -2,7 +2,7 @@ import type { FeaturePage } from './types'
 
 export const meetings: FeaturePage = {
   slug: 'meetings',
-  name: 'Meetings',
+  name: 'Call notes',
   title: 'Meeting notes for every call.',
   lead: 'The Mac app captures every call you take, in any app. You get notes, a transcript and next steps when you hang up, and an agent that helps while you talk.',
   worksWith: 'Records any call you take on your Mac',
@@ -10,8 +10,7 @@ export const meetings: FeaturePage = {
   metaDescription:
     'The Mac app captures every call you take, in any app. Notes, a transcript, decisions and next steps when you hang up, and an agent on the call.',
   intro: [
-    'Notes from a call usually live with whoever took them, if anyone did. The decisions and promises in them reach the task list a day later, or not at all.',
-    'Native Intelligence records from your side of the call, so nobody has to invite a bot. What was said becomes notes, tasks and decisions, the people on the call are linked to their contact records, and the whole team can ask about it later.',
+    'Native Intelligence records from your side of the call, so nothing has to join it. What was said becomes notes, tasks and decisions, the people on the call are linked to their contact records, and the whole team can ask about it later.',
   ],
   demo: 'live-agent',
   sections: [
@@ -96,7 +95,7 @@ export const meetings: FeaturePage = {
     },
     {
       q: 'How much does it cost?',
-      a: 'Start with a 7-day free trial. The pricing page has the details.',
+      a: 'Free, with no card: your own Claude Code writes the notes, on your Mac. Our agent, which can also speak in a call or join it for you, comes with a paid plan. The pricing page has the plans.',
     },
   ],
   related: ['desktop-app', 'crm', 'tasks'],

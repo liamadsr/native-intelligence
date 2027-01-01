@@ -20,7 +20,7 @@
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import { Check, FolderGit2, Loader2 } from 'lucide-react'
-import { toast } from 'sonner'
+import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 
