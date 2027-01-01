@@ -7,6 +7,7 @@ struct MadeHome: View {
 
     @ObservedObject private var store = MadeStore.shared
     @ObservedObject private var own = OwnAgent.shared
+    @ObservedObject private var account = SupabaseManager.shared
     @State private var shown = Shown.all
 
     private var nothing: Bool { store.new.isEmpty && store.recent.isEmpty && store.pagesProblem == nil }
@@ -15,7 +16,7 @@ struct MadeHome: View {
     var body: some View {
         NIPage("Made for you", leading: .menu, ask: NIAsk(placeholder: "“Make a price list”", context: "The person is on Made for you: the docs and pages that were made for them."), tabs: true,
                refresh: { await store.load() }) {
-            NIRoundButton(icon: "search", label: "Search") { AppRouter.shared.open(.search) }
+            NISearchAndMe(name: account.personName)
         } content: {
             if !store.loaded { CRMFirstRead(problem: store.problem) { await store.load() } }
             else if nothing { empty }
