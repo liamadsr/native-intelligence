@@ -3,7 +3,6 @@ import { getServiceClient } from '@/lib/supabase/service'
 import { handleInboundSms, supabaseInboundDeps } from '@/lib/sms/inbound'
 import { deliverTextToHomeThread } from '@/lib/sms/deliver'
 import { mediaFromParams } from '@/lib/sms/media'
-import { codeKey } from '@/lib/sms/phone-verification'
 import { handleSignupText, supabaseSignupDeps } from '@/lib/sms/signup'
 import { appOrigin, twilioAuthToken } from '@/lib/twilio/config'
 import { TWILIO_SIGNATURE_HEADER, twilioRequestUrl, validateTwilioSignature } from '@/lib/twilio/signature'
@@ -26,8 +25,8 @@ export const dynamic = 'force-dynamic'
  *      src/lib/sms/signup.ts), membership, and the text written into the
  *      person's home thread with its turn requested over Inngest.
  *   3. Answers TwiML at once: empty for an ordinary text (the reply is texted
- *      later by the turn), one `<Message>` for HELP, START, a sign-up code or
- *      the sign-up welcome. The turn never runs here.
+ *      later by the turn), one `<Message>` for HELP, START or a
+ *      sign-up's question or link. The turn never runs here.
  *
  * Twilio does NOT retry an inbound-message webhook on a 5xx (it only tries
  * the number's fallback URL, when one is set, on an error or a timeout). So a
@@ -78,7 +77,7 @@ export async function POST(request: Request) {
           await deliverTextToHomeThread(supabase, args)
         },
         signupText: (input, tools) =>
-          handleSignupText(input, supabaseSignupDeps(supabase, { autoReply: tools.autoReply, key: codeKey(), origin, now: Date.now() })),
+          handleSignupText(input, supabaseSignupDeps(supabase, { autoReply: tools.autoReply, origin, now: Date.now() })),
       }),
     )
     console.info(`[twilio-sms] sid=${params.MessageSid ?? '-'} outcome=${result.outcome}`)

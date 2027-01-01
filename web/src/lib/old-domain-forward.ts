@@ -123,6 +123,7 @@ export const ROUTES: Readonly<Record<string, RouteRule>> = {
   s: page('A shared page; "create an account to comment" signs in on the domain it was opened on.'),
   sales: page('Marketing page.'),
   scribe: page('Marketing page.'),
+  start: page('The link a sign-up by text gets; its button posts to the API of the domain it was loaded from.'),
   t: page('The times a guest was offered; picking one posts to the API of the domain it was loaded from.'),
   vs: page('Comparison pages.'),
 
@@ -203,6 +204,7 @@ export const API_FAMILIES: Readonly<Record<string, string>> = {
   search: 'The documentation\'s search box.',
   share: 'Shared pages\' comments (a session cookie of that domain).',
   slack: 'Slack\'s events and interactivity, passed on by the connector service.',
+  start: 'The button of a text sign-up\'s link (POST, same-origin check).',
   twilio: 'The text-message service\'s webhooks, signed over the address it called.',
   version: 'Open windows and the desktop app, to notice a new deployment.',
   website: 'A business\'s own WordPress site handing back the login its owner approved (api/website/wordpress/callback, migration 724): a redirect to the app\'s address the connect link named, with the person\'s session cookie of that domain.',

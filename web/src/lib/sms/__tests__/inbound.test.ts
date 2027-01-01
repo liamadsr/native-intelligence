@@ -298,8 +298,8 @@ describe('the line, by the number texted (`To`)', () => {
 
   it('a stranger texting the Native Intelligence number is a sign-up', async () => {
     const stranger = fakeDeps({ linked: null })
-    const signupText = vi.fn(async () => ({ outcome: 'signup_code_sent' as const, reply: 'CODE' }))
-    expect(await handleInboundSms(sms('hi', { to: NI }), { ...stranger.deps, signupText })).toEqual({ outcome: 'signup_code_sent', reply: 'CODE' })
+    const signupText = vi.fn(async () => ({ outcome: 'signup_link_sent' as const, reply: 'CODE' }))
+    expect(await handleInboundSms(sms('hi', { to: NI }), { ...stranger.deps, signupText })).toEqual({ outcome: 'signup_link_sent', reply: 'CODE' })
     expect(signupText).toHaveBeenCalledWith({ phone: PHONE, text: 'hi', sid: expect.any(String) }, expect.objectContaining({ autoReply: expect.any(Function) }))
   })
 
@@ -315,7 +315,7 @@ describe('the line, by the number texted (`To`)', () => {
 
 describe('signing up from an unknown number (./signup.ts)', () => {
   it('runs after the compliance keywords, the opt-out, the rate limit and the guest check', async () => {
-    const signupText = vi.fn(async () => ({ outcome: 'signup_code_sent' as const, reply: 'CODE' }))
+    const signupText = vi.fn(async () => ({ outcome: 'signup_link_sent' as const, reply: 'CODE' }))
     const stop = fakeDeps({ linked: null })
     expect((await handleInboundSms(sms('STOP'), { ...stop.deps, signupText })).outcome).toBe('stop')
     const optedOut = fakeDeps({ linked: null, unlinkedOptedOut: true })
@@ -330,13 +330,13 @@ describe('signing up from an unknown number (./signup.ts)', () => {
 
   it('its replies go through the auto-reply guard: US/Canada only, under the global cap (which sign-up codes do not count toward), recorded as a sign-up code', async () => {
     const f = fakeDeps({ linked: null })
-    const signupText: InboundDeps['signupText'] = async (_input, tools) => ({ outcome: 'signup_code_sent', reply: await tools.autoReply('signup_code', 'CODE') })
-    expect(await handleInboundSms(sms('hi'), { ...f.deps, signupText })).toEqual({ outcome: 'signup_code_sent', reply: 'CODE' })
+    const signupText: InboundDeps['signupText'] = async (_input, tools) => ({ outcome: 'signup_link_sent', reply: await tools.autoReply('signup_code', 'CODE') })
+    expect(await handleInboundSms(sms('hi'), { ...f.deps, signupText })).toEqual({ outcome: 'signup_link_sent', reply: 'CODE' })
     expect(f.outbound).toEqual([{ phone: PHONE, kind: 'signup_code' }])
     const capped = fakeDeps({ linked: null, autoRepliesThisHour: SMS_AUTO_REPLY_HOURLY_CAP })
-    expect(await handleInboundSms(sms('hi'), { ...capped.deps, signupText })).toEqual({ outcome: 'signup_code_sent', reply: null })
+    expect(await handleInboundSms(sms('hi'), { ...capped.deps, signupText })).toEqual({ outcome: 'signup_link_sent', reply: null })
     const intl = fakeDeps({ linked: null })
-    expect(await handleInboundSms(sms('hi', { from: '+447700900123' }), { ...intl.deps, signupText })).toEqual({ outcome: 'signup_code_sent', reply: null })
+    expect(await handleInboundSms(sms('hi', { from: '+447700900123' }), { ...intl.deps, signupText })).toEqual({ outcome: 'signup_link_sent', reply: null })
   })
 
   it('a sign-up that throws forgets the sid, so a re-delivered text is handled in full', async () => {
