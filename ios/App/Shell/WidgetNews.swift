@@ -78,7 +78,7 @@ final class WidgetNews {
         _ = await (todos, days)
         guard !Task.isCancelled else { hasRead = !first; return }
         save()
-        await draw()
+        await draw(anyway: true)
     }
 
     private func hasWidget() async -> Bool {
@@ -147,12 +147,17 @@ final class WidgetNews {
 
     // MARK: - The agent's pictures
 
-    private func draw() async {
+    /// - Parameter anyway: with the usual look where the person's own couldn't be read, so there is a face at all.
+    private func draw(anyway: Bool = false) async {
         let look = ["color": OwnAgent.shared.look.color, "hat": OwnAgent.shared.look.hat, "wear": OwnAgent.shared.look.wear]
         let words = look.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
-        guard OwnAgent.shared.known, !drawing, WidgetStore.signedIn == true, WidgetStore.drawn != words else { return }
+        guard OwnAgent.shared.known || (anyway && WidgetStore.drawn == nil), !drawing, WidgetStore.signedIn == true, WidgetStore.drawn != words else { return }
         drawing = true
-        defer { drawing = false }
+        defer {
+            drawing = false
+            // It was changed meanwhile, or came late.
+            if WidgetStore.drawn == words { Task { await draw() } }
+        }
         let asked = round
         for (face, status) in [(WidgetStore.Face.resting, iOSAgentOrb.Status.resting), (.needs, .needs), (.listening, .listening)] {
             for dark in [false, true] {
