@@ -11,8 +11,7 @@ import { isToolUIPart } from 'ai'
 import { ChatCardStore } from '@/components/chat-cards/card-store'
 import { chatBesidePage, setComposerReserve, showCaptureColumn, showChat } from '@/components/chat-cards/front-card'
 import { EMPTY_PRESS_ZONE_ATTR } from '@/components/chat-cards/outside-card-press'
-import { useSkyChatReport } from '@/lib/sky/use-sky-chat-report'
-import { ConditionsLine } from '@/components/sky/conditions-line'
+import { ChatGreeting } from './chat-greeting'
 import { readProspectingSelection, type ProspectingSelectionSnapshot } from '../prospecting/selection-context'
 import { ChatCardHostProvider } from '@/components/chat-cards/card-host'
 import { SHOW_TOOL_NAME, cardFromShowOutput, type CardSpec } from '@/lib/chat-cards/kinds'
@@ -73,6 +72,7 @@ import { useRecipeCommands } from './slash-command-picker'
 import { useFloatingChatCollapse, useFloatingChatExpanded, useFloatingChatForceExpanded } from './floating-chat'
 import { useChatAutoSave } from './use-chat-auto-save'
 import { useLiveConversation } from './use-live-conversation'
+import type { AskInChat } from '@/lib/chat/ask-in-chat'
 import { QueuedTurnRow } from './queued-turn-row'
 import { CodeHeldRow } from './composer-code-controls'
 import {
@@ -161,7 +161,7 @@ import {
   type ScoutListActivity,
   type ScoutSaveEvent,
 } from '../prospecting/scout-activity'
-import { OnSkyContext } from '@/components/sky/on-sky'
+import { OnBackdropContext } from '@/lib/chat/on-backdrop'
 
 export interface ProposalChatContext {
   captureId: string
@@ -217,6 +217,8 @@ export interface ChatPanelHandle {
    *  the selection itself rides on the per-turn system context, not on this
    *  call. */
   askAboutList: (ctx: ProspectingAskDetail) => void
+  /** The caret in the composer, with a hint as its placeholder for one turn or a draft before what is in it; nothing sent (lib/chat/ask-in-chat.ts). */
+  askWithHint: (ask: AskInChat) => void
   /** Hand the contact panel's "Find email" button to the `find-email` system
    *  skill: select it and auto-send the seeded turn naming the contact. Same
    *  auto-send posture as startProspecting — the click means one thing — but
@@ -464,7 +466,7 @@ export interface SystemContext {
    *  conversation, and the reply is read aloud (src/lib/voice/voice-mode-prompt.ts).
    *  On those turns only. */
   voiceMode?: boolean
-  /** The name the user gave their assistant on this device (Settings → Preferences). */
+  /** The name the user gave their assistant on this device (Settings → Name and model). */
   assistantName?: string
   /** A call is going on: its capture (one-chat Slice 3). The main agent hears
    *  one line about it ("On a call now: …"), never the live meeting's context:
@@ -1458,9 +1460,6 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
   // `messages` (and the streaming status) changing each token is what re-runs
   // this, so the re-pin tracks the stream frame-by-frame.
   const isStreaming = status === 'streaming' || status === 'submitted'
-  // The sky behind the chat holds still while a reply streams in or a page is
-  // full screen, and shows more strongly behind an empty chat (lib/sky).
-  useSkyChatReport({ active: true, streaming: isStreaming, fullScreen: fullScreenKind !== null, empty: messages.length === 0 })
   const escapedFromLock = stickToBottom.escapedFromLock
   const isAtBottom = stickToBottom.isAtBottom
   useEffect(() => {
@@ -2921,6 +2920,12 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     [],
   )
 
+  const handleAskWithHint = useCallback((ask: AskInChat) => {
+    if ('draft' in ask) setInput((current) => (current.includes(ask.draft) ? current : composerTextWithQueued(ask.draft, current)))
+    else setComposerHint(ask.hint)
+    focusComposer(inputAnchorRef.current)
+  }, [])
+
   /**
    * "Find email" on the contact panel's email row (see
    * ../prospecting/start-event.ts).
@@ -3396,6 +3401,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
     chatAboutProposal: handleChatAboutProposal,
     startProspecting: handleStartProspecting,
     askAboutList: handleAskAboutList,
+    askWithHint: handleAskWithHint,
     findContactEmail: handleFindContactEmail,
     replyToEmail: handleReplyToEmail,
     replyToCard: handleReplyToCard,
@@ -3419,7 +3425,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
       chatInput: composerSnapshot(),
       conversationId: getConversationId() ?? undefined,
     }),
-  }), [openCardHere, cardStore, runSkillNow, handleChatAboutProposal, handleStartProspecting, handleAskAboutList, handleFindContactEmail, handleReplyToEmail, handleReplyToCard, handleAskByVoice, handleLoadConversation, chatSessionId, getConversationId, composerSnapshot, whenIdle, catchUpServerTurns, revealMessage])
+  }), [openCardHere, cardStore, runSkillNow, handleChatAboutProposal, handleStartProspecting, handleAskAboutList, handleAskWithHint, handleFindContactEmail, handleReplyToEmail, handleReplyToCard, handleAskByVoice, handleLoadConversation, chatSessionId, getConversationId, composerSnapshot, whenIdle, catchUpServerTurns, revealMessage])
 
   // Voice mode: a spoken conversation in this panel. Each end-of-turn goes out
   // through submitTurn (stopping a reply still generating first) and its reply
@@ -3802,8 +3808,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                   <MessageFeedbackContext.Provider value={messageFeedback}>
                     {/* Reply and React on its messages (message-interactions.ts). */}
                     <MessageInteractionsContext.Provider value={messageInteractions}>
-                      {/* The main chat is drawn straight on the sky: its replies' controls take the sky's ink. */}
-                      <OnSkyContext.Provider value>
+                      {/* The main chat is drawn straight on the app's background: its replies' controls take the chat's ink. */}
+                      <OnBackdropContext.Provider value>
                         <div ref={setThreadEl} className="contents">
                           <OpenSessionLimitContext.Provider value={openSessionLimitValue}>
                           <ChatMessageList
@@ -3820,7 +3826,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                           />
                           </OpenSessionLimitContext.Provider>
                         </div>
-                      </OnSkyContext.Provider>
+                      </OnBackdropContext.Provider>
                       <SelectionReply thread={threadEl} />
                     </MessageInteractionsContext.Provider>
                   </MessageFeedbackContext.Provider>
@@ -3936,13 +3942,12 @@ export const ChatPanel = forwardRef<ChatPanelHandle, {
                the input to the bottom of the column instead of the top. What
                Native Intelligence can do rotates in the composer's placeholder
                (composerSuggestions), not here. The main chat greets the
-               person, with what it's like outside, centred above the
-               composer (components/sky/conditions-line.tsx). */
+               person, centred above the composer (chat-greeting.tsx). */
             <div {...threadHidden} className="flex min-h-0 flex-1 flex-col items-center justify-center pb-[var(--chat-bottom-inset,0px)] pt-[var(--chat-top-inset,0px)]">
               {isMainChat && needsSetup(agentSetup) ? (
                 <HomeBeforeSetup setup={agentSetup} onConnectCalendar={() => settingsForSetup?.openSettings('connectors')} />
               ) : (
-                alwaysShowMessages && !botPageUp && <ConditionsLine />
+                alwaysShowMessages && !botPageUp && <ChatGreeting />
               )}
             </div>
           )}

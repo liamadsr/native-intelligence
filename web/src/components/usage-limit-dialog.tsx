@@ -65,7 +65,7 @@ function UsedUp({ info }: { info: UsageLimitInfo }) {
           </div>
         </>
       )}
-      <p className="mt-2.5 text-[13px] text-muted-foreground">Or use your own Claude until then, in Settings, Model providers.</p>
+      <p className="mt-2.5 text-[13px] text-muted-foreground">Or use your own Claude until then, in Settings, Models.</p>
       {error && <WindowError>{error}</WindowError>}
       <div className={WINDOW_BUTTONS}>
         <PillButton type="button" variant="ghost" onClick={closeUsageLimit}>

@@ -90,6 +90,7 @@ struct iOSChatMessageBubble: View {
             if !shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Markdown(shown)
                     .font(.body)
+                    .todoMarks()
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 actionRow
@@ -177,6 +178,7 @@ struct iOSChatMessageBubble: View {
             ScrollView {
                 Markdown(shownContent)
                     .font(.body)
+                    .todoMarks()
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)

@@ -3,6 +3,8 @@ import { getServiceClient } from '@/lib/admin'
 import { getCurrentWorkspaceId } from '@/lib/workspace'
 import { listedEmailAccountIds } from '@/lib/email/listed-accounts'
 import { heldThreadCount } from '@/lib/email/held-threads'
+import { mailLanesOn } from '@/lib/email/mail-lanes-flag'
+import { waitingCount } from '@/lib/email/return-store'
 import { NextResponse, type NextRequest } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -46,11 +48,16 @@ export async function GET(request: NextRequest) {
   }
 
   // "To review": the threads held beside a reply draft (src/lib/email/hold.ts).
-  const review = await heldThreadCount(supabase, user.id, workspaceId)
-  if (data) return NextResponse.json({ ...(data as Record<string, unknown>), review })
+  // Snoozed: for the menu, whose numbers show while Mail isn't open.
+  const [review, snoozed] = await Promise.all([
+    heldThreadCount(supabase, user.id, workspaceId),
+    mailLanesOn() ? waitingCount(getServiceClient(), { userId: user.id, workspaceId, accountIds: scopedAccountIds }) : undefined,
+  ])
+  if (data) return NextResponse.json({ ...(data as Record<string, unknown>), review, snoozed })
 
   return NextResponse.json({
     review,
+    snoozed,
     inbox_unread: 0,
     inbox_total: 0,
     starred: 0,

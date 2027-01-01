@@ -5,7 +5,7 @@
  * (a system teammate's job, a role, or what a work bot speaks for: "The bot
  * for Weekly brief": teammate-blurb.ts, the roster's words), the custom agent
  * it's built on, the skills it always checks, what it may do on its own (a
- * teammate in a role, or on a custom agent: Settings → Autonomy's words),
+ * teammate in a role, or on a custom agent: Settings → What your agent can do's words),
  * "Attempts paused" with Resume for owners and admins of its workspace, the AI
  * limit when that's what stopped it, and Customize, which opens the one agent
  * editor on this bot (agent-editor-seam.tsx). Not on the agent's own page

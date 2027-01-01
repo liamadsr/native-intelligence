@@ -146,7 +146,7 @@ export async function saveJobSetting(service: Service, userId: string, job: JobD
       }
       if (problem) return refusal(problem, 400, 'DEVICE_NOT_READY')
     } else if (!computer?.modelLabel) {
-      return refusal('That computer can’t run this job: add a local model on it under Configured providers first.', 400, 'DEVICE_NOT_READY')
+      return refusal('That computer can’t run this job: add a local model on it under Where work can run first.', 400, 'DEVICE_NOT_READY')
     }
   }
 

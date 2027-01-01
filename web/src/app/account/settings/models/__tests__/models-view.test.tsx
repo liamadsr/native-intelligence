@@ -535,7 +535,7 @@ describe('Jobs', () => {
 
     it('a save the computer hasn’t allowed shows the server’s sentence, and the old pick comes back', async () => {
       state.get = makeResponse({ ownAgentDevices: AGENTS })
-      const message = 'Claude Code on Ana’s MacBook hasn’t said yes to background jobs. Add it under Configured providers.'
+      const message = 'Claude Code on Ana’s MacBook hasn’t said yes to background jobs. Add it under Where work can run.'
       state.put = () => json({ error: message, code: 'AGENT_NOT_ALLOWED' }, 403)
       await mount()
       await click(engineTrigger('dreamer')!)
@@ -893,7 +893,7 @@ describe('Activity', () => {
     state.activity = () => json(makeActivity({ waiting: makeWaiting() }))
     await openActivity()
     const section = container.querySelector<HTMLElement>('[data-activity-section="waiting"]')!
-    expect(section.querySelector('h3')?.textContent).toBe('Waiting for a computer')
+    expect(section.querySelector('h2')?.textContent).toBe('Waiting for a computer')
     const [a, b] = makeWaiting()
     const first = section.querySelector<HTMLElement>(`[data-waiting-row="${a.id}"]`)!
     expect(first.textContent).toContain('Fix the broken links in the site footer')
@@ -950,9 +950,9 @@ describe('Activity', () => {
     expect(container.querySelector('[data-activity-section]')).toBeNull()
   })
 
-  it('the page is “Model providers”, with two tabs: Models and Activity', async () => {
+  it('the page is “Models”, with two tabs: Models and Activity', async () => {
     await mount()
-    expect(container.querySelector('h1')?.textContent).toBe('Model providers')
+    expect(container.querySelector('h1')?.textContent).toBe('Models')
     expect([...container.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(['Models', 'Activity'])
   })
 

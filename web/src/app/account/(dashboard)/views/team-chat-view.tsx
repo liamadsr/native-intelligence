@@ -108,6 +108,7 @@ import {
 } from '@/lib/team-chat/types'
 import { TEAM_CHAT_FILE_ACCEPT, TEAM_CHAT_MAX_FILES, validateTeamChatFile } from '@/lib/team-chat/files'
 import { discardTeamChatFile, uploadTeamChatFile } from '@/lib/team-chat/upload-client'
+import { conversationTitle, panelConversations, withThreadUnread } from '@/lib/team-chat/conversation-list'
 import { joinTyping, TYPING_SHOW_MS, TYPING_THROTTLE_MS } from '@/lib/team-chat/typing'
 import { setTeamChatOnScreen } from '@/lib/team-chat/on-screen'
 import type { TeamChatNotifyLevel } from '@/lib/team-chat/notify'
@@ -137,7 +138,7 @@ import { NewMeetingDialog } from '@/components/meeting-links/new-meeting-dialog'
 import { MeetingLinkButton } from '@/components/meeting-links/meeting-link-button'
 import { MeetingsSection } from '@/components/meeting-links/meetings-section'
 import { Avatar, LinkPreviewCard, MessageAttachments, memberName, ReactButton, ReactionChips, ThreadBar, type Member } from './team-chat-message-parts'
-import { lastTeamChat, publishTeamChatCard, unpublishTeamChatCard, type TeamChatPanelConversation } from '@/components/chat-cards/team-chat-card-controls'
+import { lastTeamChat, publishTeamChatCard, unpublishTeamChatCard } from '@/components/chat-cards/team-chat-card-controls'
 import { useRailShown } from '../rail/rail-media'
 import { useOwnSubnavShown } from '../page-panel/subnav-on-screen'
 import { CardHeaderSlot, CardHeaderTrail, useCardHeaderSlots } from '@/components/chat-cards/card-header-slot'
@@ -366,13 +367,7 @@ export function TeamChatView({
       const open = visible ? onScreenRef.current : null
       const openRoot = visible ? threadOnScreenRef.current : null
       const unreadList = (Array.isArray(json.threads) ? json.threads : []).filter((t) => t.root_id !== openRoot)
-      const list = (Array.isArray(json.channels) ? json.channels : []).map((c) => {
-        const inThreads = unreadList.filter((t) => t.channel_id === c.id)
-        // A muted channel counts its mentions only (the server's unread is 0 already).
-        const threadUnread = c.notify === 'muted' ? 0 : inThreads.reduce((n, t) => n + t.unread, 0)
-        const shown = { ...c, thread_unread: threadUnread, thread_mentions: inThreads.reduce((n, t) => n + t.mentions, 0) }
-        return c.id === open ? { ...shown, unread: 0, mentions: 0 } : shown
-      })
+      const list = withThreadUnread(Array.isArray(json.channels) ? json.channels : [], unreadList).map((c) => (c.id === open ? { ...c, unread: 0, mentions: 0 } : c))
       setMeId(json.memberId ?? null)
       setSupportUserId(json.support?.staff && json.support.userId ? json.support.userId : null)
       setChannels(list)
@@ -909,16 +904,7 @@ export function TeamChatView({
     [channels],
   )
 
-  const channelTitle = useCallback(
-    (c: TeamChatChannel): string => {
-      if (c.kind === 'channel') return c.name ?? 'channel'
-      if (c.kind === 'meeting') return c.name ?? 'Meeting'
-      if (c.kind === 'support') return c.support ? c.support.customer_name : (c.name ?? 'Support')
-      if (c.dm_member_id && c.dm_member_id === meId) return `${memberName(membersById.get(c.dm_member_id))} (you)`
-      return memberName(c.dm_member_id ? membersById.get(c.dm_member_id) : undefined)
-    },
-    [meId, membersById],
-  )
+  const channelTitle = useCallback((c: TeamChatChannel): string => conversationTitle(c, meId, membersById), [meId, membersById])
 
   const openDm = useCallback(
     async (memberId: string) => {
@@ -1014,22 +1000,9 @@ export function TeamChatView({
   // the conversations as this list draws them (current with every realtime
   // change), the one on screen, and its moves: the same openChannel, the
   // same New channel and New message dialogs.
-  const panelConversations = useMemo<TeamChatPanelConversation[]>(
-    () =>
-      (channels ?? [])
-        .filter((c) => c.kind !== 'meeting' || teamCalls.available)
-        .map((c) => {
-          const person = c.kind === 'dm' && c.dm_member_id ? membersById.get(c.dm_member_id) : undefined
-          const team = c.team_id ? teamsById.get(c.team_id) : undefined
-          return {
-            channel: c,
-            title: channelTitle(c),
-            teamName: team?.name ?? null,
-            privateTeam: !!team?.is_private,
-            person: c.kind === 'dm' ? { name: memberName(person), url: person?.avatar_url ?? null } : null,
-          }
-        }),
-    [channels, teamCalls.available, membersById, teamsById, channelTitle],
+  const conversations = useMemo(
+    () => panelConversations(channels ?? [], { meId, members: membersById, teams: teamsById, meetings: teamCalls.available }),
+    [channels, teamCalls.available, membersById, teamsById, meId],
   )
   const onShowCardRef = useRef(onShowCard)
   onShowCardRef.current = onShowCard
@@ -1044,7 +1017,7 @@ export function TeamChatView({
     publishTeamChatCard({
       cardId,
       workspaceId: workspaceId ?? null,
-      conversations: pending ? (lastTeamChat(workspaceId ?? null)?.conversations ?? []) : panelConversations,
+      conversations: pending ? (lastTeamChat(workspaceId ?? null)?.conversations ?? []) : conversations,
       pending,
       openId: onScreen,
       open: openChannel,
@@ -1056,7 +1029,7 @@ export function TeamChatView({
       manage: manageChannel,
       show: () => onShowCardRef.current?.(),
     })
-  }, [cardId, channels, workspaceId, panelConversations, onScreen, openChannel, startNewChannel, teamCalls.available, meetingsKey, liveMeetingChannels, manageChannel])
+  }, [cardId, channels, workspaceId, conversations, onScreen, openChannel, startNewChannel, teamCalls.available, meetingsKey, liveMeetingChannels, manageChannel])
   useEffect(() => {
     if (!cardId) return
     return () => unpublishTeamChatCard(cardId)

@@ -1,6 +1,6 @@
 //! One-click setup of a coding agent for background jobs (the owner's
 //! decision, 2026-12-09): `local_agent_background_request { allow: true }`
-//! from Settings › Model providers, in this order
+//! from Settings › Models, in this order
 //! ([`super::LocalAgentService::background_request`]):
 //!
 //!   1. **Installed:** its CLI is on the login shell's PATH (looked for
@@ -30,7 +30,7 @@
 //! logins returned ([`super::fence::end_of_run`]), its folders removed. Its
 //! process group is ended whatever happens: stdin closed (the adapter tears
 //! down), then SIGTERM, then SIGKILL ([`run`]). The actor knows each running
-//! check: switching Local Agents off, removing the agent, or quitting kills
+//! check: turning agents off, removing the agent, or quitting kills
 //! its group at once. One the app crashed during is found by its id
 //! (`setup-<agent>-<uuid>`) at the next start: swept, its logins returned,
 //! its folders removed.
@@ -96,7 +96,7 @@ pub struct ProbeRun {
     pub env: Vec<(String, String)>,
     /// How its logins go back after the sweep.
     pub logins: LoginReturn,
-    /// The actor's stop (Local Agents off, the agent removed, the app
+    /// The actor's stop (agents turned off, the agent removed, the app
     /// quitting): its reason, once set.
     pub stop: Option<tokio::sync::watch::Receiver<Option<String>>>,
 }
@@ -311,10 +311,10 @@ mod tests {
         let started = std::time::Instant::now();
         let stopper = async {
             tokio::time::sleep(Duration::from_millis(300)).await;
-            let _ = stop.send(Some("Local Agents were switched off".to_string()));
+            let _ = stop.send(Some("Agents were turned off".to_string()));
         };
         let (got, ()) = tokio::join!(run(&held, Duration::from_secs(30), |_| {}), stopper);
-        assert_eq!(got, Err("Local Agents were switched off".into()));
+        assert_eq!(got, Err("Agents were turned off".into()));
         assert!(started.elapsed() < Duration::from_secs(3), "not waited out");
         #[cfg(target_os = "macos")]
         {

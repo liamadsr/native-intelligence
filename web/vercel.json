@@ -121,6 +121,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/cron/website-forms",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/notification-purge",
       "schedule": "20 3 * * *"
     },

@@ -7,6 +7,7 @@ const held = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>> }))
 vi.mock('../own-addresses', () => ({ ownMailAddresses: vi.fn(async () => new Set(['jordan@fernhill.example'])) }))
 vi.mock('../held-threads', () => ({ heldThreadsFor: vi.fn(async () => held.rows) }))
 
+import { waitingCount } from '../return-store'
 import { alwaysInLane, readLaneThreads, readMailSettings, readSortedMail, writeMailSettings, writeThreadLane } from '../lane-store'
 
 const NOW = Date.parse('2026-12-29T15:00:00Z')
@@ -107,6 +108,16 @@ describe('readSortedMail', () => {
     // Asked for longer: what was written waits too.
     expect(by.waits.held).toBeFalsy()
     expect(got.lanes[0].count).toBe(3)
+  })
+
+  it('counts what is snoozed as the list does, for the menu while Mail isn’t open', async () => {
+    const back = (id: string, until: string, over: Row = {}) => ({ user_id: 'u', account_id: 'box', provider_thread_id: id, kind: 'snooze', until, set_at: '2026-12-29T09:30:00Z', message_id: `${id}-1`, sooner: true, ...over })
+    const LATER = '2026-12-31T13:00:00Z'
+    tables.email_thread_index = [mail('off'), mail('waits', { folder: 'archive' }), mail('due'), mail('binned', { folder: 'trash' }), mail('wrote', { provider_message_id: 'wrote-2', last_message_at: '2026-12-29T12:00:00Z' }), mail('elsewhere', { workspace_id: 'w2' })]
+    tables.mail_return = [back('off', LATER), back('waits', LATER, { kind: 'follow_up' }), back('due', '2026-12-29T13:00:00Z'), back('binned', LATER), back('wrote', LATER), back('elsewhere', LATER), back('gone', LATER), back('off', LATER, { user_id: 'other' })]
+    expect(await waitingCount(db(), scope, NOW)).toBe(2)
+    expect((await readSortedMail(db(), scope, NOW)).threads.filter((t) => t.back && !t.back.now)).toHaveLength(2)
+    expect(await waitingCount(db(), { ...scope, accountIds: ['another'] }, NOW)).toBe(0)
   })
 
   it('no mailbox: the lanes, empty', async () => {

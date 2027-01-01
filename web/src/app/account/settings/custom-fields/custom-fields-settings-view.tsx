@@ -13,9 +13,10 @@
 import { pageTabClass } from '@/components/views/page-tabs'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AddFieldForm } from '@/components/crm/custom-fields-group'
-import { cn } from '@/lib/utils'
+import { useAssistantName } from '@/lib/voice/assistant-name-store'
 import {
   CUSTOM_FIELD_ENTITIES,
   CUSTOM_FIELD_KIND_NOUNS,
@@ -24,6 +25,7 @@ import {
   type CustomFieldDefinition,
   type CustomFieldEntity,
 } from '@/lib/crm/custom-fields'
+import { SettingsGroup, SettingsPage, SettingsRow } from '../settings-parts'
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
@@ -49,6 +51,7 @@ export function CustomFieldKindPicker({ value, onChange }: { value: CustomFieldE
 }
 
 export function CustomFieldsSettingsView({ initialKind = 'action' }: { initialKind?: CustomFieldEntity }) {
+  const { name } = useAssistantName()
   const [kind, setKind] = useState<CustomFieldEntity>(initialKind)
   const [state, setState] = useState<{ kind: CustomFieldEntity; fields: CustomFieldDefinition[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -74,75 +77,58 @@ export function CustomFieldsSettingsView({ initialKind = 'action' }: { initialKi
   const fields = state?.kind === kind ? state.fields : null
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-8 py-8">
-        <h1 className="text-lg font-semibold">Custom fields</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Your workspace&apos;s own fields: a renewal date on companies, a budget on projects, a customer on tasks. Each one shows on every record of its kind, and your agent can fill it in.
-        </p>
+    <SettingsPage
+      title="Custom fields"
+      line={`Your own fields, like a renewal date on companies. ${name} can fill them in.`}
+      action={
+        <Button disabled={!fields || adding} onClick={() => setAdding(true)}>
+          <Plus aria-hidden /> Add a field
+        </Button>
+      }
+    >
+      <CustomFieldKindPicker
+        value={kind}
+        onChange={(k) => {
+          setKind(k)
+          setAdding(false)
+        }}
+      />
 
-        <div className="mt-6">
-          <CustomFieldKindPicker
-            value={kind}
-            onChange={(k) => {
-              setKind(k)
-              setAdding(false)
-            }}
-          />
+      {error && <p role="alert" className="st-note is-warn !mt-6">{error}</p>}
+
+      {!fields && !error && (
+        <div className="mt-6" aria-label="Loading">
+          <Skeleton className="h-48 w-full rounded-3xl" />
         </div>
+      )}
 
-        {error && <p className="mt-6 text-sm text-destructive">{error}</p>}
-
-        {!fields && !error && (
-          <div className="mt-6 space-y-2" aria-label="Loading">
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-9 w-full" />
-            ))}
-          </div>
-        )}
-
-        {fields && (
-          <section className="mt-6 rounded-lg border border-border">
-            {fields.length === 0 && !adding && (
-              <p className="px-4 py-3 text-sm text-muted-foreground">No fields on {nouns.many} yet.</p>
-            )}
-            {fields.length > 0 && (
-              <ul className="divide-y divide-border">
-                {fields.map((f) => (
-                  <li key={f.id} className="flex items-center gap-3 px-4 py-2.5" data-custom-field={f.key}>
-                    <span className="min-w-0 flex-1 truncate text-sm">{f.label}</span>
-                    {hasOptions(f.field_type) && f.options.length > 0 && (
-                      <span className="hidden max-w-[50%] truncate text-xs text-muted-foreground sm:block" title={f.options.join(', ')}>
-                        {f.options.join(', ')}
-                      </span>
-                    )}
-                    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{TYPE_LABEL[f.field_type]}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className={cn('py-2', fields.length > 0 && 'border-t border-border')}>
-              {adding ? (
-                <AddFieldForm
-                  entityType={kind}
-                  onDone={(added) => {
-                    setAdding(false)
-                    if (added) void load(kind)
-                  }}
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setAdding(true)}
-                  className="flex items-center gap-1 px-4 py-1 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  <Plus className="h-3 w-3" /> Add a field to {nouns.many}
-                </button>
-              )}
+      {fields && (
+        <SettingsGroup title={`On ${nouns.many}`} className="mt-7">
+          {fields.length === 0 && !adding && <SettingsRow label={<span className="font-normal">No fields on {nouns.many} yet.</span>} />}
+          {fields.map((f) => (
+            <div key={f.id} className="st-row" data-custom-field={f.key}>
+              <div className="st-t">
+                <div className="st-l">{f.label}</div>
+                {hasOptions(f.field_type) && f.options.length > 0 && (
+                  <div className="st-hint truncate" title={f.options.join(', ')}>{f.options.join(', ')}</div>
+                )}
+              </div>
+              <span className="st-hint !mt-0 shrink-0">{TYPE_LABEL[f.field_type]}</span>
             </div>
-          </section>
-        )}
-      </div>
-    </div>
+          ))}
+          {adding && (
+            <div className="-mx-4 py-3">
+              <AddFieldForm
+                entityType={kind}
+                onDone={(added) => {
+                  setAdding(false)
+                  if (added) void load(kind)
+                }}
+              />
+            </div>
+          )}
+        </SettingsGroup>
+      )}
+    </SettingsPage>
   )
 }

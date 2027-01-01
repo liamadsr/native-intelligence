@@ -8,12 +8,14 @@ export const dynamic = 'force-dynamic'
 
 /**
  * POST /api/twilio/sms/status: the outcome of a text sent from an agent
- * number (the StatusCallback src/lib/twilio/client.ts sets on those only).
+ * number, or as a reply to a business's customer (the StatusCallback
+ * src/lib/twilio/client.ts sets on those only).
  * Public on purpose, as the inbound webhook: the X-Twilio-Signature is its
  * authentication (over TWILIO_WEBHOOK_URL + "/status" when a proxy rewrites
  * the host, as the callback URL itself is). A text carriers refused as from a
  * number not yet registered is resent from the Native Intelligence number
- * (src/lib/sms/status.ts); everything else is ignored. 204 when handled.
+ * (src/lib/sms/status.ts), and a reply to a lead that never arrived goes back
+ * to the owner's turn (src/lib/leads/delivery.ts); everything else is ignored. 204 when handled.
  * Logs ids and outcomes only.
  */
 export async function POST(request: Request) {

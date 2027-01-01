@@ -97,11 +97,13 @@ export type TextSendSkip =
   | 'daily_cap'
   | 'lookup_failed'
   | 'empty'
+  /** The answer to someone new is kept as their lead's drafted reply, for the owner's yes (src/lib/leads/reply.ts holdLeadReply). */
+  | 'held_for_lead'
   /** A business-line phone with no business number to text it from (src/lib/sms/workspace-line.ts). */
   | 'no_line'
   | Extract<SendSmsResult, { ok: false }>['reason']
 
-export type TextSendResult = { sent: true; sid: string } | { sent: false; reason: TextSendSkip }
+export type TextSendResult = { sent: true; sid: string } | { sent: false; reason: TextSendSkip; /** The carrier's own code, when it refused. */ code?: number }
 
 /** Seams for the tests. */
 export interface TextSendDeps {
@@ -278,15 +280,17 @@ async function sendTexts(
   deps: TextSendDeps,
   on: { sent: (sid: string) => Promise<unknown>; unsubscribed?: () => Promise<unknown> },
   /** `from`: a business's own number (a customer's reply, or a text about that business: roadmap B2); `sender`: the person's agent number; else the Native Intelligence one. */
-  via: { from?: string | null; sender?: string | null } = {},
+  via: { from?: string | null; sender?: string | null; /** Ask the carrier to say later whether it arrived. */ track?: boolean } = {},
 ): Promise<TextSendResult> {
   let first: string | null = null
   for (const body of bodies) {
     const send = deps.send ?? sendSms
-    const result = via.from ? await send(to, body, { from: via.from }) : via.sender ? await send(to, body, { sender: via.sender }) : await send(to, body)
+    const result = via.from ? await send(to, body, { from: via.from, ...(via.track ? { track: true } : {}) }) : via.sender ? await send(to, body, { sender: via.sender }) : await send(to, body)
     if (!result.ok) {
       if (result.reason === 'unsubscribed') await on.unsubscribed?.()
-      return first ? { sent: true, sid: first } : { sent: false, reason: result.reason }
+      // A server error at the carrier's says nothing about the text: it may have gone.
+      if (!first && via.track && result.reason === 'refused' && (result.status ?? 0) >= 500) return { sent: false, reason: 'network' }
+      return first ? { sent: true, sid: first } : { sent: false, reason: result.reason, ...(result.reason === 'refused' && result.code !== undefined ? { code: result.code } : {}) }
     }
     first ??= result.sid
     await on.sent(result.sid)
@@ -337,7 +341,7 @@ export async function textGuest(
   }
   const to = phone
   if (await closedToFreeAccount(args.ownerUserId, 'a text to a guest')) return { sent: false, reason: 'no_seat' }
-  return sendTexts(to, withinBudget(bodies, GUEST_DAILY_OUTBOUND_CAP - sentToday), deps, { sent: (sid) => recordOutbound(supabase, { phone: to, kind: args.kind, sid, guestId: args.guestId }) }, { from })
+  return sendTexts(to, withinBudget(bodies, GUEST_DAILY_OUTBOUND_CAP - sentToday), deps, { sent: (sid) => recordOutbound(supabase, { phone: to, kind: args.kind, sid, guestId: args.guestId }) }, { from, track: args.kind === 'guest_reply' })
 }
 
 /** Text `body` back to whoever this text turn answers: the person, or the guest. Never throws. */
@@ -404,6 +408,16 @@ export async function sendTextTurnReply(
   if (isQuietReply(text)) return { sent: false, reason: 'quiet' }
   const claimed = await claimReply(supabase, args.rowId, deps.now)
   if (!claimed) return { sent: false, reason: 'already_sent' }
+  if (args.guestId) {
+    try {
+      const { heldForLead } = await import('@/lib/leads/text-owner')
+      if (await heldForLead(supabase, args.guestId, text)) return { sent: false, reason: 'held_for_lead' }
+    } catch (err) {
+      // Whether it needs a yes can't be told: it stays in the thread, and nothing goes to the customer.
+      console.error('[text-turn] a reply was not held:', err instanceof Error ? err.message : err)
+      return { sent: false, reason: 'lookup_failed' }
+    }
+  }
   return textBack(supabase, args, text, 'reply', deps)
 }
 
@@ -427,7 +441,7 @@ export function textTurnSkipNotice(reason: HomeTurnSkip | 'busy' | 'failed' | 'u
     case 'question_pending':
       return 'You have a question from me waiting in Native Intelligence. Answer it there, then text me again.'
     case 'autonomy_off':
-      return "Native Intelligence's agent is switched off for this workspace (Settings > Autonomy), so I can't act on texts right now."
+      return "Native Intelligence's agent is switched off for this workspace (Settings > What your agent can do), so I can't act on texts right now."
     case 'usage_limited':
       return "You've reached your Native Intelligence usage limit, so I can't answer texts right now. Check Settings > Billing."
     case 'not_member':

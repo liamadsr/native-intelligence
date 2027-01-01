@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getServiceClient } from '@/lib/admin'
+import { checkoutBranding } from '@/lib/billing/checkout-branding'
 import { getPlans } from '@/lib/billing/plans.server'
 import { getStripe, safeCheckoutOrigin } from '@/lib/stripe'
 
@@ -81,6 +82,7 @@ export async function POST(request: Request) {
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
       customer: stripeCustomerId,
+      branding_settings: checkoutBranding(),
       line_items: [
         {
           price_data: {

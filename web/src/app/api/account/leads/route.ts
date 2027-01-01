@@ -3,9 +3,11 @@ import { getServiceClient } from '@/lib/admin'
 import { requireWorkspace, requireWorkspaceMember } from '@/lib/api-auth'
 import { badRequest, forbidden, serverError } from '@/lib/api-errors'
 import { normalizeEmail, normalizePhone } from '@/lib/crm/import/record'
-import { contactByEmail, contactByPhone } from '@/lib/leads/intake'
-import { dealsOfLeads } from '@/lib/leads/deal'
+import { contactByEmail, contactByPhone } from '@/lib/leads/people'
+import { dealsOfLeads, leadGroupOf } from '@/lib/leads/deal'
 import { listLeads } from '@/lib/leads/read'
+import { noWaysIn } from '@/lib/leads/types'
+import { readLeadWays } from '@/lib/leads/ways'
 import { canEditContact, leadOfContact, readLeadSettings, recordLeadContact } from '@/lib/leads/store'
 
 /** The Leads page: everyone who got in touch, by whose turn it is. */
@@ -14,7 +16,9 @@ export async function GET(): Promise<Response> {
   if (auth instanceof Response) return auth
   try {
     const [leads, settings] = await Promise.all([listLeads(auth.supabase, auth.workspaceId), readLeadSettings(auth.supabase, auth.workspaceId)])
-    return NextResponse.json({ leads, nudge_minutes: settings.nudge_minutes })
+    // An empty page says how to be reached, when nothing is set up yet.
+    const notSetUp = leads.length === 0 && noWaysIn(await readLeadWays(auth.supabase, getServiceClient(), auth.workspaceId, auth.user.id))
+    return NextResponse.json({ leads, nudge_minutes: settings.nudge_minutes, ...(notSetUp ? { not_set_up: true } : {}) })
   } catch (err) {
     console.error('[leads] list failed:', err instanceof Error ? err.message : err)
     return serverError('Could not load leads')
@@ -66,7 +70,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     }
     // Someone whose last deal is Won or Lost is back: a new lead, not a line under Closed.
     const before = await leadOfContact(db, contactId)
-    const last = before ? (await dealsOfLeads(db, workspaceId, [before], { viewer: user.id })).deals.get(contactId) : null
+    const last = before ? ((await dealsOfLeads(db, workspaceId, [before], { viewer: user.id })).deals.get(contactId) ?? null) : null
     await recordLeadContact(db, {
       workspaceId,
       contactId,
@@ -75,10 +79,12 @@ export async function POST(request: NextRequest): Promise<Response> {
       request: line(body?.request, 200) || null,
       at: new Date().toISOString(),
       offMail: true,
-      reopen: !!last && last.status !== 'open',
+      reopen: !!before && leadGroupOf(before.turn, last, before.booked_for) === 'closed',
     })
     // The person added them: there is nothing to tell them.
-    await db.from('lead').update({ notified_at: new Date().toISOString() }).eq('contact_id', contactId).is('notified_at', null)
+    const told = new Date().toISOString()
+    await db.from('lead').update({ texted_at: told }).eq('contact_id', contactId)
+    await db.from('lead').update({ notified_at: told }).eq('contact_id', contactId).is('notified_at', null)
     return NextResponse.json({ contact_id: contactId }, { status: 201 })
   } catch (err) {
     console.error('[leads] add failed:', err instanceof Error ? err.message : err)

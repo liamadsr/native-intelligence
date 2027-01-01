@@ -28,8 +28,8 @@ export type AgentDotState =
   | 'home'
 
 /** Eyes from this many px on screen, and none below the second: in between it keeps what it has, so they never flicker. */
-const EYES_ON = 30
-const EYES_OFF = 26
+const EYES_ON = 20
+const EYES_OFF = 17
 /** How near the screen it is when its code is fetched: as the section's drawing is (hero-day.tsx). */
 const NEAR = '500px 0px'
 /** How long it takes to turn into the logo's dot, ms. */

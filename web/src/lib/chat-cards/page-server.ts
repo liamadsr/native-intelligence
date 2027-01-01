@@ -80,7 +80,7 @@ export async function gatePage(scope: PageScope, kind: PageKind): Promise<Checke
   if (def.view && !isViewAllowed(resolved.edition, def.view)) {
     return {
       ok: false,
-      error: `${def.label} is off in this workspace, so it can't be shown. A workspace owner turns it on in Settings → Workspace → Features; until then, answer without it`,
+      error: `${def.label} is off in this workspace, so it can't be shown. A workspace owner turns it on in Settings → Features; until then, answer without it`,
     }
   }
   return { ok: true, value: resolved }
@@ -832,6 +832,15 @@ export async function readPageCard(
       card: entry.n,
       title: entry.title,
       note: 'This card is the Reviews page: the person\'s GitHub pull requests, read live from GitHub with their own sign-in. Its rows are not readable from here; a pull request linked to an action is read with get_pr_status (by action).',
+    }
+  }
+  // The website the business keeps (migration 763).
+  if (kind === 'website') {
+    return {
+      success: true,
+      card: entry.n,
+      title: entry.title,
+      note: 'This card is the Website page: the website the business already has and keeps, the forms on it that send a copy to Leads, and what was changed in its code. The person connects and disconnects forms on the page.',
     }
   }
   // Leads (migration 743): the person's own page; the people on it are contacts.

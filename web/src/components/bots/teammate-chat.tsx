@@ -142,7 +142,7 @@ import { MessageIdentity } from '@/components/agent-ui/glass-backdrop'
 import type { TeammateAboutRef } from '@/lib/chat/teammate-about-ref'
 import { BOT_GLASS, BOT_GLASS_ENTER, BOT_GLASS_MUTED, BOT_GLASS_PILL, BOT_USER_BUBBLE } from '@/components/agent-ui/glass'
 import { useHomeHandoff } from '@/hooks/use-home-handoff'
-import { OnSkyContext } from '@/components/sky/on-sky'
+import { OnBackdropContext } from '@/lib/chat/on-backdrop'
 
 /** Talking to the teammate out loud (the desktop app). */
 export interface TeammateChatVoice {
@@ -1244,8 +1244,8 @@ function TeammateChatView({
               )}
             </div>
           ) : (
-            // Its messages are drawn in cards, never straight on the sky (even inside the main chat).
-            <OnSkyContext.Provider value={false}>
+            // Its messages are drawn in cards, never straight on the app's background (even inside the main chat).
+            <OnBackdropContext.Provider value={false}>
               <ChatMessageList
                 messages={messages}
                 latestUserMessageId={latestUserMessageId}
@@ -1253,7 +1253,7 @@ function TeammateChatView({
                 userInitials={userInitials}
                 streamingMessageId={streamingMessageId}
               />
-            </OnSkyContext.Provider>
+            </OnBackdropContext.Provider>
           )}
           {/* Thinking orb while a turn is submitted but hasn't started streaming —
               the main chat's indicator. */}

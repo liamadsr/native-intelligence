@@ -2,8 +2,8 @@
 
 /**
  * Asking one of the person's computers for a change, and following the
- * request until the computer answers, for Settings › Model providers: the
- * Configured providers' local model and background-job switches and Add
+ * request until the computer answers, for Settings › Models: the
+ * providers' local model and background-job switches and Add
  * provider menu, and a job's picker when a place it offers needs setting up first.
  *
  * A change is only ASKED (POST /api/account/local-models): the computer shows

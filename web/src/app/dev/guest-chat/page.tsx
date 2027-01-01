@@ -5,7 +5,7 @@ import GuestChatPreview from './guest-chat-preview'
  * Guests in the owner's chat, drawn standalone — DEV ONLY (guest access PR4):
  * a guest's activity card, a guest's held call under their line, an access
  * request, and a guest's conversation opened as a card, all from the real
- * components with fixture data (guest-chat-preview.tsx), on the sky, for a
+ * components with fixture data (guest-chat-preview.tsx), on the plain background, for a
  * screenshot without signing in.
  *
  * Outside /account, as /dev/chat-reply: the proxy matcher only covers

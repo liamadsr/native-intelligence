@@ -11,7 +11,7 @@ import { stageDots } from '../lead-properties'
 import type { LeadDetail } from '@/lib/leads/types'
 
 const detail = (over: Partial<LeadDetail> = {}): LeadDetail => ({
-  source: 'email', request: 'Couch', group: 'yours', waiting_since: new Date(Date.now() - 40 * 60_000).toISOString(), answered_at: null, can_text: null, can_text_note: null, mine: true, can_email: true, deal: null, stages: [], nudge_minutes: 120,
+  last_contact_at: new Date().toISOString(), last_source: 'email', phone: null, writing: false, failed: null, source: 'email', later_sources: [], booking: null, quote: null, maybe_same_as: null, request: 'Couch', group: 'yours', waiting_since: new Date(Date.now() - 40 * 60_000).toISOString(), answered_at: null, can_text: null, can_text_note: null, mine: true, can_email: true, deal: null, stages: [], nudge_minutes: 120,
   reply: { kind: 'email', draft_id: 'dr-1', text: 'Yes, Tuesday works.', to: 'marcus@example.com', cc: null, stale: false, maybe_sent: false, needs_input: false }, ...over,
 })
 let host: HTMLDivElement
@@ -100,4 +100,57 @@ it('no reply yet offers one, only to the person whose lead it is; an answered or
 it('stage colours: first grey, middle blue, last amber, won green, lost red', () => {
   const s = (name: string, kind: 'open' | 'won' | 'lost') => ({ name, kind })
   expect(stageDots([s('New', 'open'), s('Quoted', 'open'), s('Booked', 'open'), s('Won', 'won'), s('Lost', 'lost')])).toEqual(['bg-gray-400', 'bg-blue-500', 'bg-amber-500', 'bg-emerald-500', 'bg-red-500'])
+})
+
+describe('while it is written', () => {
+  it('says so with a Stop, which sends nothing', async () => {
+    answer = { ok: true, body: { lead: detail({ reply: null }) } }
+    show(detail({ reply: null, writing: true }))
+    expect(host.querySelector('[role=status]')!.textContent).toContain('Writing a reply to Marcus')
+    expect(host.textContent).toContain('Nothing goes out without your yes')
+    await press('Stop')
+    expect(calls).toEqual([{ url: '/api/account/leads/c1/reply', method: 'DELETE', body: undefined }])
+    expect(onLead).toHaveBeenCalledWith(expect.objectContaining({ reply: null }))
+  })
+
+  it('a write stopped by the person never shows its late result', async () => {
+    let finish!: (v: unknown) => void
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => init?.method === 'DELETE' ? Promise.resolve({ ok: true, json: async () => ({ lead: detail({ reply: null }) }) }) : new Promise((r) => { finish = r })))
+    show(detail({ reply: null }))
+    await press('Write a reply')
+    await press('Stop')
+    onLead.mockClear()
+    await act(async () => finish({ ok: true, json: async () => ({ lead: detail() }) }))
+    expect(onLead).not.toHaveBeenCalled()
+    expect(button('Write a reply')).toBeTruthy()
+  })
+})
+
+describe('when it didn’t reach them', () => {
+  const text = { kind: 'text' as const, draft_id: null, text: 'Sunday at 1?', to: '(845) 555-0163', cc: null, stale: false, maybe_sent: false, needs_input: false }
+  it('a landline: why, the words, a call first, and nothing that texts it again', () => {
+    show(detail({ failed: 'landline', phone: '+18455550163', reply: text }))
+    expect(host.textContent).toContain('Your text didn’t reach Marcus')
+    expect(host.textContent).toContain('(845) 555-0163 is a landline, so it can’t get texts. Your words are saved, and it’s still your turn.')
+    expect(host.textContent).toContain('Sunday at 1?')
+    expect(host.querySelector('a')!.getAttribute('href')).toBe('tel:+18455550163')
+    expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Copy the words', 'Use another number', 'I answered'])
+  })
+  it('another number is saved on the lead, never texted from here', async () => {
+    show(detail({ failed: 'landline', phone: '+18455550163', reply: text }))
+    await press('Use another number')
+    const field = host.querySelector<HTMLInputElement>('input[type=tel]')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '845 555 0177')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await press('Use this number')
+    expect(calls).toEqual([{ url: '/api/account/leads/c1', method: 'PATCH', body: { phone: '845 555 0177' } }])
+  })
+  it('an email that was refused can go again', async () => {
+    show(detail({ failed: 'refused' }))
+    expect(host.textContent).toContain('Your email didn’t reach Marcus')
+    await press('Try again')
+    expect(calls[0].url).toBe('/api/account/leads/c1/send')
+  })
 })

@@ -27,6 +27,8 @@ import { useEffect, useRef, useState } from 'react'
 import { AccountProviders } from '@/app/account/account-providers'
 import { DashboardShell } from '@/app/account/(dashboard)/dashboard-shell'
 import { CARD_FRAME_ATTR } from '@/components/chat-cards/card-frame-attr'
+import { isSectionOpen, setSectionOpen } from '@/app/account/(dashboard)/rail/open-sections'
+import { selectedPlace, subscribeSelectedPlace } from '@/app/account/(dashboard)/rail/selected-place'
 import { minimizeFrontCards } from '@/components/chat-cards/front-card'
 import { OPEN_CARD_EVENT, openTarget, type OpenTarget } from '@/lib/chat-cards/open-card'
 import { DemoWorkspace } from './demo-workspace'
@@ -182,6 +184,20 @@ export function DemoShell({ screen: first }: { screen: DemoScreen }) {
     }, 500)
     return () => window.clearInterval(timer)
   }, [current, screen])
+
+  // Nobody presses the side menu here, and only a press opens a section: the one whose page is shown stands open, alone.
+  useEffect(() => {
+    let shown: string | null = null
+    const show = () => {
+      const place = selectedPlace()
+      if (place === shown) return
+      if (shown && isSectionOpen(shown)) setSectionOpen(shown, false)
+      if (place) setSectionOpen(place, true)
+      shown = place
+    }
+    show()
+    return subscribeSelectedPlace(show)
+  }, [])
 
   const profile = (base?.answers['/api/account/profile'] ?? {}) as Profile
 

@@ -213,7 +213,7 @@ describe('a form as the agent and the builder read it', () => {
     thanks: null,
     description: 'Tell us.',
     submitLabel: null,
-    botCheck: true,
+    botCheck: true, bringsWork: false,
     active: true,
     keyPrefix: 'fk_aaaaaa',
     createdBy: 'u-1',

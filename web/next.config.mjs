@@ -104,12 +104,10 @@ export async function headers() {
         { key: 'Cache-Control', value: 'private, no-store' },
       ],
     },
-    // Team calls inside the app (phases 5-7) turn the camera on and share screens. The signed-in app may
-    // also ask for the location, only for the sky's weather and only when the person presses "Use my
-    // location" (src/lib/sky/device-location.ts); every other page keeps it off (the policy above).
+    // Team calls inside the app (phases 5-7) turn the camera on and share screens.
     {
       source: '/account/:path*',
-      headers: [{ key: 'Permissions-Policy', value: 'microphone=(self), camera=(self), display-capture=(self), geolocation=(self)' }],
+      headers: [{ key: 'Permissions-Policy', value: 'microphone=(self), camera=(self), display-capture=(self), geolocation=()' }],
     },
     // The Studio's stored files (src/lib/studio/server/files.ts): media people uploaded, served from the app's own
     // origin. Opened as a page, a file gets no script, no origin and no requests (the route sends only video, audio,
@@ -218,6 +216,12 @@ const nextConfig = {
     ]
   },
   skipTrailingSlashRedirect: true,
+  // Since 16.3 `next dev` writes its own instructions for coding agents into an
+  // AGENTS.md here, and again whenever they are missing. This repository keeps its
+  // own (CLAUDE.md), and every checkout would show an uncommitted file.
+  agentRules: false,
+  // The same file is also written for its upgrade reminders, which have their own switch.
+  experimental: { agentUpgrade: false },
   // The sandbox runtime's client (src/lib/cloud-browser/runtime-client.ts, the
   // cloud browser's runtime backend) is required from node_modules, not bundled:
   // it loads undici, glob and tar with an import the bundler cannot see

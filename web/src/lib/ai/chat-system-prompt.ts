@@ -53,7 +53,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { docCardIds, parseCardContext, renderCardsSection, type DocLabels } from '@/lib/chat-cards/context'
 import { loadPrepDocLabels } from '@/lib/agent-events/prep-doc'
-import { renderSurroundingsSection } from './surroundings-context'
 import { buildSystemPromptParts, joinSystemPrompt, withAssistantName, withTeammateIdentity, type WebAccessMode } from './system-prompt'
 import { fenceInformation } from './information-fence'
 import {
@@ -225,7 +224,7 @@ export interface ChatSystemContext {
    */
   voiceMode?: boolean
   /**
-   * The name the user gave their assistant on this device (Settings → Preferences;
+   * The name the user gave their assistant on this device (Settings → Name and model;
    * Interactive mode's wake word), sent only once they saved one. The main
    * chat goes by it (`## Who you are`); teammate chats ignore it.
    * Client-supplied: checked again (sanitizeAssistantName) before use.
@@ -244,12 +243,6 @@ export interface ChatSystemContext {
    * Client-supplied: checked (isTimeZone) before use; UTC without it.
    */
   timeZone?: unknown
-  /**
-   * The person's local conditions (the main chat: src/lib/sky/surroundings.ts),
-   * only when the client has a real reading. Client-supplied: checked
-   * (parseSurroundings) before use. Renders the `surroundings` note.
-   */
-  surroundings?: unknown
 }
 
 /**
@@ -405,7 +398,6 @@ export const TURN_CONTEXT_KEYS = [
   // the chat spec says where the person is (chat-run-rebuild.ts
   // channelTurnNote); their next turn in the app marks it cleared.
   'channel',
-  'surroundings',
   'view',
   'cards',
   'projects',
@@ -798,8 +790,6 @@ export async function buildChatSystemPrompt(
       time: base.clock,
       // A channel turn's line: added by the chat spec (chat-run-rebuild.ts channelTurnNote).
       channel: null,
-      // The person's local conditions, checked (surroundings-context.ts).
-      surroundings: renderSurroundingsSection(systemContext?.surroundings),
       view: base.view,
       cards: cardsBlock,
       projects: base.projects,
@@ -928,7 +918,6 @@ export function joinChatSystemPrompt(sections: readonly ChatPromptSection[]): st
   }
 
   prepend('words', '\n\n') //              The edition's words (directly above the base prompt they translate)
-  prepend('surroundings', '\n\n') //       Local conditions (just above the base and its clock)
   prepend('skill', '\n\n') //              §4b. Skill (playbook)
   prepend('memory', '\n\n') //             §4b-3. Teammate memory (reads under its persona)
   prepend('agent', '\n\n') //              §4b-2. Agent (persona)

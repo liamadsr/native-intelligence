@@ -42,14 +42,19 @@ describe('before first paint', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('keeps a picked layout, floating with its sky', () => {
-    expect(open({ 'ni-app-layout': 'floating' })).toEqual(['floating', 'sky', null])
+  it('keeps a picked layout, plain in both', () => {
+    expect(open({ 'ni-app-layout': 'floating' })).toEqual(['floating', 'none', null])
     expect(open({ 'ni-app-layout': 'wide', 'ni-wide-chat-hidden': '1' })).toEqual(['wide', 'none', 'hidden'])
   })
 
   it('keeps a background picked before full width was the default, and full width’s own over it', () => {
     expect(open({ 'ni-app-background': 'custom' })).toEqual(['wide', 'custom', 'side'])
-    expect(open({ 'ni-app-background': 'custom', 'ni-app-background-wide': 'sky' })).toEqual(['wide', 'sky', 'side'])
     expect(open({ 'ni-app-background': 'custom', 'ni-app-background-wide': 'none' })).toEqual(['wide', 'none', 'side'])
+  })
+
+  it('is plain for anyone who had the retired Sky, in either layout', () => {
+    expect(open({ 'ni-app-background': 'sky' })).toEqual(['wide', 'none', 'side'])
+    expect(open({ 'ni-app-background': 'custom', 'ni-app-background-wide': 'sky' })).toEqual(['wide', 'none', 'side'])
+    expect(open({ 'ni-app-layout': 'floating', 'ni-app-background': 'sky' })).toEqual(['floating', 'none', null])
   })
 })

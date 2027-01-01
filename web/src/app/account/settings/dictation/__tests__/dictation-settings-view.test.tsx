@@ -8,6 +8,9 @@ import { act } from 'react'
 
 vi.mock('../dictate-anywhere-section', () => ({ DictateAnywhereSection: () => null }))
 
+// The row that opens Vocabulary.
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+
 import { DictationSettingsView } from '../dictation-settings-view'
 import { REMOVE_FILLERS_KEY, getRemoveFillers } from '@/lib/voice/fillers'
 

@@ -13,6 +13,7 @@ import { Avatar as AvatarRoot, AvatarFallback, AvatarImage } from '@/components/
 import { PopoverAnchor } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { ReactionPickerPopover } from '@/app/account/(dashboard)/chat/reaction-picker'
+import { personName } from '@/lib/team-chat/conversation-list'
 import { formatFileSize, isInlineImage } from '@/lib/team-chat/files'
 import { cachedTeamChatFileUrl, teamChatFileUrl } from '@/lib/team-chat/upload-client'
 export { teamChatViewerFile }
@@ -30,9 +31,7 @@ export interface Member {
   avatar_url?: string | null
 }
 
-export function memberName(m: Member | undefined): string {
-  return m?.display_name?.trim() || 'Teammate'
-}
+export const memberName: (m: Member | undefined) => string = personName
 
 /** A name's initials for its avatar: the first and last words' ("Rosa Lind": RL). */
 function initials(name: string): string {

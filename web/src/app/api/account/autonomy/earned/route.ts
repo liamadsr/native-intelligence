@@ -1,5 +1,5 @@
 /**
- * /api/account/autonomy/earned — Settings › Autonomy's "What the agent has
+ * /api/account/autonomy/earned — Settings › What your agent can do's "What the agent has
  * earned" and "What I did on my own today" (docs/plans/earned-autonomy.md §5,
  * §6).
  *

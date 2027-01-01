@@ -644,6 +644,9 @@ export interface LocalAgentRun {
 export interface LocalAgentStatus {
   available: boolean;
   reason: string | null;
+  /** The person turned agents off on this Mac (its app menu, "Turn Off Agents
+   *  on This Mac"). Absent: they are on, or a desktop that doesn't say. */
+  off?: boolean;
   node: string | null;
   agentDir: string | null;
   /** `.output/server/index.mjs` exists (the agent was built). */
@@ -930,6 +933,7 @@ export function toLocalAgentStatus(raw: unknown): LocalAgentStatus | null {
   return {
     available: r.available,
     reason: nonEmptyString(r.reason),
+    ...(r.off === true ? { off: true } : {}),
     node: nonEmptyString(r.node),
     agentDir: nonEmptyString(r.agentDir),
     built: r.built === true,
@@ -2112,7 +2116,8 @@ export const tauriBridge = {
    *  a hidden / minimized / off-screen one back, and leaves one that's up
    *  alone (it never takes focus then). `captureId` keeps that call's buffered
    *  nudges on a rebuilt window. Resolves to what it did: "visible",
-   *  "restored", "created" or "recreating". Rejects on a desktop build older
+   *  "created", "recreating", or "restored:" and what was wrong ("minimized",
+   *  "hidden", "off_screen", joined with "+"; older builds say "restored"). Rejects on a desktop build older
    *  than the command. */
   ensureAgentHud: (reason: string, captureId: string) =>
     invoke<string>("ensure_agent_hud", { reason, captureId }),
@@ -3136,6 +3141,11 @@ export const tauriBridge = {
   onStartCaptureFromEvent: (cb: (event: TrayCalendarEvent) => void) =>
     listen<TrayCalendarEvent>("start-capture-from-event", cb),
 
+  /** Listen for a click on an agent's row in the menu bar ("Claude Code is
+   *  working in …"): the job's id, which is its session's. */
+  onTrayAgentClicked: (cb: (event: { jobId?: unknown } | null) => void) =>
+    listen<{ jobId?: unknown } | null>("tray-agent-clicked", cb),
+
   /**
    * Save bytes to disk via the native save panel. The WKWebView has no
    * download handler, so anchor `download` clicks are silently dropped —
@@ -3335,15 +3345,6 @@ export const tauriBridge = {
   /** Persist the close-to-tray setting and update the native cache. */
   setCloseToTray: (enabled: boolean) =>
     invoke<void>("set_close_to_tray", { enabled }),
-
-  // ── The sky's weather place (Mac) ─────────────────────────────
-  // One coarse position from Location Services, rounded to one decimal
-  // (~11 km) in native code before it gets here (commands/location.rs): the
-  // web view's own navigator.geolocation is always refused in WKWebView.
-  // `ask: false` never shows the macOS prompt. Rejects on a binary without
-  // the command (VERSION SKEW): callers treat that as "not available".
-  skyLocation: (ask: boolean) =>
-    invoke<{ status: string; lat: number | null; lon: number | null }>("sky_location", { ask }),
 
   // ── Desktop bots (retired) ────────────────────────────────
   //

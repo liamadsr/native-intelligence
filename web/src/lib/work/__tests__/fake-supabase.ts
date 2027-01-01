@@ -512,7 +512,10 @@ export function makeFakeSupabase(opts: FakeSupabaseOptions = {}): FakeSupabase {
         return api
       },
       // jsonb `@>` — the resolve helper's "rows whose deliverables include this ref".
+      // An array of objects throws: supabase-js sends it as `cs.{[object Object]}`
+      // and the database refuses it, so a jsonb needle must be text (jsonbNeedle).
       contains: (k: string, v: unknown) => {
+        if (Array.isArray(v) && v.some((x) => x !== null && typeof x === 'object')) throw new Error(`fake contains(${k}): an array of objects is not valid jsonb on the wire, use jsonbNeedle`)
         conts.push([k, typeof v === 'string' ? JSON.parse(v) : v])
         return api
       },

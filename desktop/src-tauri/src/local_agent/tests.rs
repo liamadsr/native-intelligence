@@ -39,7 +39,7 @@ impl Host for Recorder {
         self.trays.lock().unwrap().push(view.clone());
     }
 
-    fn ask(&self, prompt: &NativePrompt, timeout: Duration, answer: oneshot::Sender<bool>) {
+    fn ask(&self, _job: Option<&str>, prompt: &NativePrompt, timeout: Duration, answer: oneshot::Sender<bool>) {
         self.asked.lock().unwrap().push(prompt.clone());
         self.timeouts.lock().unwrap().push(timeout);
         match self.answers.lock().unwrap().pop_front() {
@@ -899,6 +899,7 @@ fn ids_that_become_paths_are_plain() {
 fn status_report_serializes_camel_case_without_empty_fields() {
     let r = StatusReport {
         available: false,
+        off: false,
         reason: Some("no dev config".into()),
         node: None,
         agent_dir: None,
@@ -1951,6 +1952,8 @@ async fn the_tray_shows_running_jobs_once_a_folder_is_shared() {
         vec![TrayJob {
             id: id.clone(),
             label: "project".into(),
+            agent: None,
+            background: false,
             state: TrayJobState::Waiting,
         }]
     );
@@ -1992,7 +1995,7 @@ async fn turning_local_agents_off_stops_every_job_and_refuses_new_ones_until_on(
         OFF
     );
     let status = rig.svc.status().await.unwrap();
-    assert!(!status.available);
+    assert!(!status.available && status.off);
     assert_eq!(status.reason.as_deref(), Some(OFF));
     assert_eq!(status.grants.len(), 1, "the folders stay shared");
     // Turning it off again is a no-op.
@@ -2003,6 +2006,16 @@ async fn turning_local_agents_off_stops_every_job_and_refuses_new_ones_until_on(
     assert_ne!(rig.svc.status().await.unwrap().reason.as_deref(), Some(OFF));
     rig.resume(&id).await.unwrap();
     rig.rec.wait_tray("the resumed job", |v| !v.off && v.jobs.len() == 1).await;
+}
+
+#[tokio::test]
+async fn off_survives_a_relaunch_and_the_menu_says_so_from_the_start() {
+    let off = StateFile { off: true, ..StateFile::default() };
+    let rig = rig_with(FAKE_LAUNCHER, Some(&off));
+    rig.rec.wait_tray("off", |v| v.shown && v.off && v.jobs.is_empty()).await;
+    let status = rig.svc.status().await.unwrap();
+    assert!(status.off && !status.available);
+    assert_eq!(status.reason.as_deref(), Some(OFF));
 }
 
 #[tokio::test]
@@ -3863,8 +3876,8 @@ async fn a_jobs_first_launch_puts_up_a_banner_and_its_revivals_dont() {
         rig.rec.notices.lock().unwrap().clone(),
         vec![(
             "Agent started in project".to_string(),
-            "A Native Intelligence cloud agent or one of your loops started it, to read this folder. You can stop it from the menu bar's \
-             Local Agents menu."
+            "A Native Intelligence cloud agent or one of your loops started it, to read this folder. To stop it, click the Native \
+             Intelligence icon in the menu bar."
                 .to_string()
         )]
     );
@@ -3906,7 +3919,7 @@ async fn a_jobs_first_launch_puts_up_a_banner_and_its_revivals_dont() {
 fn capped(err: String) {
     assert!(
         err.starts_with(
-            "this Mac has started 2 local agents for cloud agents and loops in the last hour, the most it \
+            "this Mac has started 2 agents for cloud agents and loops in the last hour, the most it \
              allows; it takes new ones again in "
         ) && err.ends_with(" min"),
         "{err}"
@@ -3956,7 +3969,7 @@ async fn jobs_past_the_hours_cap_are_refused_and_the_person_told_once() {
         vec![
             "Agent started in project",
             "Agent started in project",
-            "Refusing more local agents for now",
+            "No more agents on this Mac for now",
         ],
         "told once, however many are refused"
     );

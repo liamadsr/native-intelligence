@@ -27,6 +27,7 @@
  * goes to the live agent (chat/route-voice-ask.ts). Typed words here always
  * go to the main agent.
  */
+import { ASK_IN_CHAT_EVENT, parseAskInChat } from '@/lib/chat/ask-in-chat'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMainChat, useCardDeliveries, useRegisterChatFlush } from './main-chat-context'
 import { HOME_HANDOFF_REASONS, OPEN_HOME_THREAD_EVENT, fetchHomeThreadId, forgetHomeThreadId, parseOpenHomeThreadDetail } from '@/lib/chat/home-thread-client'
@@ -327,6 +328,10 @@ export const MainChatHost = memo(function MainChatHost({
       if (!detail) return
       void showHome().then((home) => (home ?? panelNow())?.askAboutList(detail))
     }
+    const onAskInChat = (e: Event) => {
+      const ask = parseAskInChat((e as CustomEvent).detail)
+      if (ask) void showHome().then((home) => (home ?? panelNow())?.askWithHint(ask))
+    }
     const onFindContactEmail = (e: Event) => {
       const detail = (e as CustomEvent).detail as FindContactEmailContext | undefined
       if (detail) panelNow()?.findContactEmail(detail)
@@ -419,6 +424,7 @@ export const MainChatHost = memo(function MainChatHost({
       ['ni:editor-selection', onEditorSelection],
       [PROSPECTING_START_EVENT, onProspectingStart],
       [PROSPECTING_ASK_EVENT, onProspectingAsk],
+      [ASK_IN_CHAT_EVENT, onAskInChat],
       [FIND_CONTACT_EMAIL_EVENT, onFindContactEmail],
       [EMAIL_REPLY_EVENT, onEmailReply],
       [CARD_REPLY_EVENT, onCardReply],
@@ -502,7 +508,7 @@ const MainChatPanel = memo(function MainChatPanel({
     editorSelectionRef.current = editorSelection
   }, [editorSelection])
 
-  // The name the user gave their assistant on this device (Settings → Preferences),
+  // The name the user gave their assistant on this device (Settings → Name and model),
   // once they saved one: every turn carries it (assistant-name-store.ts). And
   // while a call is on, its capture: the main agent hears one line about it
   // (chat-system-prompt.ts `call`), and can read its transcript with the

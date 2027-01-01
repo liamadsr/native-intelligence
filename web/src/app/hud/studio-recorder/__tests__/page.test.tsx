@@ -83,7 +83,7 @@ async function speak(text: string, sessionId = SESSION) {
   await act(async () => { for (const cb of desktop.words) { cb({ sessionId, seq: seq++, final: false, words: words.slice(0, 2) }); cb({ sessionId, seq: seq++, final: true, words }) } })
 }
 const current = () => document.querySelector('[aria-current="true"]')?.textContent ?? ''
-const checked = (text: string) => [...document.querySelectorAll('[role="checkbox"]')].find((b) => b.textContent?.includes(text))?.getAttribute('aria-checked')
+const checked = (text: string) => [...document.querySelectorAll<HTMLInputElement>('[aria-label="Checklist"] input')].find((box) => box.closest('li')?.textContent?.includes(text))?.checked
 
 describe('the control’s prompter', () => {
   it('opens into the panel with the copy the page left, and follows the words heard', async () => {
@@ -95,7 +95,7 @@ describe('the control’s prompter', () => {
     await speak('every column is a stage')
     await speak('and you can drag a deal')
     expect(current()).toContain('Every column is a stage')
-    expect(checked('Drag a deal')).toBe('true')
+    expect(checked('Drag a deal')).toBe(true)
     // Words for another take change nothing.
     await speak('when you drop a deal into won the forecast updates', '99999999-2222-4333-8444-555555555555')
     expect(current()).toContain('Every column is a stage')

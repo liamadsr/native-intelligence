@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Settings → Voice → Read anywhere: select text in any app on the Mac (a
+ * Settings → Voice → Read what you select (Read anywhere): select text in any app on the Mac (a
  * terminal, a browser, a PDF) and press a shortcut to hear it in the
  * read-aloud voice (desktop/src-tauri/src/read_selection.rs). Its own
  * page until 2026-10-22, when Liam folded it in here with no voice picker of
@@ -23,10 +23,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { useLocalModule } from '@/hooks/use-local-module'
 import { LOCAL_TTS_MODULE_ID, isLocalModuleUsable } from '@/lib/local-modules'
@@ -34,6 +31,7 @@ import { syncReadAnywhereVoice } from '@/lib/read-aloud/read-anywhere-voice'
 import { tauriBridge, type ReadSelectionStatus } from '@/lib/tauri-bridge'
 import { ShortcutField } from './shortcut-field'
 import { APP_IN_SYSTEM_SETTINGS } from '@/lib/desktop-app-name'
+import { SettingsGroup, SettingsRow } from '../settings-parts'
 
 /** How often the section re-checks the grant while it waits for the user to
  *  turn Native Intelligence on in System Settings. */
@@ -93,13 +91,7 @@ export function ReadAnywhereSection() {
 
   return (
     <div data-testid="read-anywhere-section">
-      <Separator className="my-6" />
-
-      <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
-        Read anywhere
-      </div>
-
-      <div className="mt-3 space-y-4 rounded-lg border border-border bg-muted/30 px-4 py-3">
+      <SettingsGroup title="Read what you select">
         <PermissionRow
           accessibility={status.accessibility}
           keystrokes={status.keystrokes}
@@ -107,25 +99,17 @@ export function ReadAnywhereSection() {
           busy={busy}
           onAllow={requestAccess}
         />
-
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <Label className="text-sm font-medium">Read selected text aloud</Label>
-            <p className="text-xs text-muted-foreground">
-              Select text in any app and press the shortcut to hear it, in the voice above.
-            </p>
-          </div>
+        <SettingsRow label="In any app" hint="Select text and press the shortcut to hear it, in the voice above.">
           <Switch
             aria-label="Read selected text aloud"
             checked={status.enabled}
             disabled={busy || (!status.enabled && (!voiceReady || !status.accessibility))}
             onCheckedChange={(on) => void run(() => tauriBridge.readSelectionSetEnabled(on))}
           />
-        </div>
-
+        </SettingsRow>
         {status.enabled && <ShortcutField status={status} busy={busy} onStatus={setStatus} run={run} />}
-        {error && <p className="text-[11px] text-red-700 dark:text-red-400">{error}</p>}
-      </div>
+      </SettingsGroup>
+      {error && <p role="alert" className="st-foot !text-destructive">{error}</p>}
     </div>
   )
 }
@@ -154,39 +138,37 @@ export function PermissionRow({
   const missingAll = !accessibility
   const title = missingAll ? 'Allow Native Intelligence to read your selection' : 'One more step for terminals'
   const body = missingAll
-    ? 'Read anywhere needs the Device Control and Data Access permission (called Accessibility before macOS 27). Native Intelligence uses it only to read the text you select when you press the shortcut.'
+    ? 'It needs the Device Control and Data Access permission (called Accessibility before macOS 27). Native Intelligence uses it only to read the text you select when you press the shortcut.'
     : 'Native Intelligence can read most apps now. To read terminals like Warp, it also needs to copy your selection with ⌘C.'
   const hint = missingAll
     ? `In System Settings, turn on ${APP_IN_SYSTEM_SETTINGS}. This page updates on its own.`
     : 'If nothing changes, relaunch Native Intelligence: macOS can apply the change only after a restart.'
 
   return (
-    <div className="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2.5">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-2">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <div className="min-w-0">
-            <p className="text-sm font-medium">{title}</p>
-            <p className="text-xs text-muted-foreground">{body}</p>
-            {asked && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
-          </div>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <Button size="sm" className="h-8" disabled={busy} onClick={onAllow}>
-            {missingAll ? (asked ? 'Open System Settings' : 'Allow access') : 'Finish setup'}
+    <SettingsRow
+      label={title}
+      hint={
+        <>
+          {body}
+          {asked && <span className="mt-1 block">{hint}</span>}
+        </>
+      }
+    >
+      <div className="flex flex-col items-end gap-1.5">
+        <Button size="sm" className="rounded-full" disabled={busy} onClick={onAllow}>
+          {missingAll ? (asked ? 'Open System Settings' : 'Allow access') : 'Finish setup'}
+        </Button>
+        {asked && !missingAll && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="rounded-full"
+            onClick={() => void tauriBridge.readSelectionRelaunch().catch(() => {})}
+          >
+            Relaunch Native Intelligence
           </Button>
-          {asked && !missingAll && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8"
-              onClick={() => void tauriBridge.readSelectionRelaunch().catch(() => {})}
-            >
-              Relaunch Native Intelligence
-            </Button>
-          )}
-        </div>
+        )}
       </div>
-    </div>
+    </SettingsRow>
   )
 }

@@ -139,7 +139,11 @@ export async function serveBlob(
   }
   const whole = range ?? (size ? { start: 0, end: size - 1 } : null)
   headers.set('content-length', String(whole ? whole.end - whole.start + 1 : 0))
-  if (range) headers.set('content-range', `bytes ${range.start}-${range.end}/${size}`)
+  if (range) {
+    headers.set('content-range', `bytes ${range.start}-${range.end}/${size}`)
+    // Next compresses a route's text, SVG and fonts; a range counts the file's own bytes, so it goes out as it is.
+    headers.set('cache-control', `${cacheControlFor(blob.key)}, no-transform`)
+  }
   const status = range ? 206 : 200
   if (request.method === 'HEAD' || !whole) return new Response(null, { status, headers })
 

@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
-import { Plus, TextQuote, Users } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -21,6 +21,7 @@ import { FILL_IN_LABELS, SNIPPET_FILL_INS } from '@/lib/snippets/fill-ins'
 import { filterSnippets } from '@/lib/snippets/match'
 import { normalizeShortcut, shortcutFromName, snippetPreview, type Snippet, type SnippetVisibility } from '@/lib/snippets/types'
 import { cn } from '@/lib/utils'
+import { SettingsGroup, SettingsPage } from '../settings-parts'
 
 /** The search box shows from this many. */
 const SEARCH_FROM = 8
@@ -107,68 +108,76 @@ export function SnippetsSettingsView() {
   }
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-8 py-8">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-lg font-semibold">Snippets</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Text you write again and again. Type <kbd className="rounded border bg-muted px-1 font-mono text-xs">;</kbd> and a few letters of its shortcut in any editor to put one in.
-            </p>
-          </div>
-          {draft === null && (
-            <Button size="sm" onClick={() => setDraft(NEW_DRAFT)} data-snippet-new="">
-              <Plus className="mr-1 size-4" />
-              New snippet
-            </Button>
-          )}
-        </div>
-
-        {draft && draft.id === null && (
+    <SettingsPage
+      title="Snippets"
+      line={
+        <>
+          Text you write again and again. Type <kbd className="rounded border bg-muted px-1 font-mono text-[13px]">;</kbd> and a few letters of its shortcut in any editor to put one in.
+        </>
+      }
+      action={
+        draft === null && (
+          <Button size="sm" onClick={() => setDraft(NEW_DRAFT)} data-snippet-new="">
+            <Plus className="size-4" />
+            New snippet
+          </Button>
+        )
+      }
+    >
+      {draft && draft.id === null && (
+        <SettingsGroup>
           <SnippetForm draft={draft} onChange={setDraft} onCancel={() => setDraft(null)} onSave={save} saving={saving} canShare />
-        )}
+        </SettingsGroup>
+      )}
 
-        {loadFailed && !loaded && <p className="mt-8 text-sm text-destructive">Could not load your snippets.</p>}
+      {loadFailed && !loaded && (
+        <SettingsGroup>
+          <p className="py-4 text-[15px] text-destructive">Could not load your snippets.</p>
+        </SettingsGroup>
+      )}
 
-        {!loaded && !loadFailed && (
-          <div className="mt-8 space-y-2" aria-label="Loading">
+      {!loaded && !loadFailed && (
+        <SettingsGroup>
+          <div className="space-y-2 py-4" aria-label="Loading">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-12 w-full" />
             ))}
           </div>
-        )}
+        </SettingsGroup>
+      )}
 
-        {loaded && snippets.length === 0 && !draft && (
-          <div className="mt-8 rounded-md border border-dashed p-6 text-sm text-muted-foreground">
+      {loaded && snippets.length === 0 && !draft && (
+        <SettingsGroup>
+          <p className="py-5 text-[15px] leading-[22px] text-muted-foreground">
             No snippets yet. Make one for a signature, a standard answer, or a message you send every week.
-          </div>
-        )}
+          </p>
+        </SettingsGroup>
+      )}
 
-        {loaded && snippets.length > 0 && (
-          <section className="mt-8">
-            {snippets.length >= SEARCH_FROM && (
-              <Input aria-label="Search snippets" placeholder={`Search ${snippets.length} snippets`} className="mb-3 h-8" value={query} onChange={(e) => setQuery(e.target.value)} />
-            )}
-            {shown.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No snippets match.</p>
-            ) : (
-              <ul className="divide-y rounded-md border" data-snippet-list="">
-                {shown.map((s) =>
-                  draft?.id === s.id ? (
-                    <li key={s.id} className="p-3">
-                      <SnippetForm draft={draft} onChange={setDraft} onCancel={() => setDraft(null)} onSave={save} saving={saving} canShare={s.mine} onDelete={() => setConfirmDelete(s)} />
-                    </li>
+      {loaded && snippets.length > 0 && (
+        <SettingsGroup>
+          {snippets.length >= SEARCH_FROM && (
+            <div className="py-4">
+              <Input aria-label="Search snippets" placeholder={`Search ${snippets.length} snippets`} className="h-9" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </div>
+          )}
+          {shown.length === 0 ? (
+            <p className="st-line py-4 text-[15px] text-muted-foreground">No snippets match.</p>
+          ) : (
+            <ul data-snippet-list="">
+              {shown.map((s, i) => (
+                <li key={s.id} className={cn((i > 0 || snippets.length >= SEARCH_FROM) && 'st-line')}>
+                  {draft?.id === s.id ? (
+                    <SnippetForm draft={draft} onChange={setDraft} onCancel={() => setDraft(null)} onSave={save} saving={saving} canShare={s.mine} onDelete={() => setConfirmDelete(s)} />
                   ) : (
-                    <li key={s.id}>
-                      <SnippetRow snippet={s} onEdit={s.canEdit ? () => setDraft(draftOf(s)) : undefined} onDelete={s.canEdit ? () => setConfirmDelete(s) : undefined} />
-                    </li>
-                  ),
-                )}
-              </ul>
-            )}
-          </section>
-        )}
-      </div>
+                    <SnippetRow snippet={s} onEdit={s.canEdit ? () => setDraft(draftOf(s)) : undefined} onDelete={s.canEdit ? () => setConfirmDelete(s) : undefined} />
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </SettingsGroup>
+      )}
       <ConfirmDialog
         open={!!confirmDelete}
         onOpenChange={(open) => !open && setConfirmDelete(null)}
@@ -181,24 +190,20 @@ export function SnippetsSettingsView() {
         busy={deleting}
         onConfirm={() => void remove()}
       />
-    </div>
+    </SettingsPage>
   )
 }
 
 function SnippetRow({ snippet, onEdit, onDelete }: { snippet: Snippet; onEdit?: () => void; onDelete?: () => void }) {
-  const Icon = snippet.visibility === 'workspace' ? Users : TextQuote
   return (
-    <div className="group flex items-center gap-3 px-3 py-2.5" data-snippet-row={snippet.shortcut}>
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-        <Icon className="size-4" strokeWidth={1.75} />
-      </span>
+    <div className="st-row group" data-snippet-row={snippet.shortcut}>
       <button type="button" className="min-w-0 flex-1 text-left disabled:cursor-default" onClick={onEdit} disabled={!onEdit}>
         <span className="flex items-baseline gap-2">
-          <span className="truncate text-sm font-medium">{snippet.name}</span>
-          <span className="shrink-0 font-mono text-xs text-muted-foreground">;{snippet.shortcut}</span>
-          {snippet.visibility === 'workspace' && <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">Shared</span>}
+          <span className="truncate text-base font-medium">{snippet.name}</span>
+          <span className="shrink-0 font-mono text-[13px] text-muted-foreground">;{snippet.shortcut}</span>
+          {snippet.visibility === 'workspace' && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Shared</span>}
         </span>
-        <span className="block truncate text-xs text-muted-foreground">{snippetPreview(snippet.body)}</span>
+        <span className="mt-0.5 block truncate text-sm text-muted-foreground">{snippetPreview(snippet.body)}</span>
       </button>
       {onEdit && (
         <Button variant="ghost" size="sm" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={onEdit}>
@@ -244,7 +249,7 @@ function SnippetForm({
   }
   return (
     <div
-      className={cn('rounded-md', draft.id === null && 'mt-6 border p-3')}
+      className="py-4"
       data-snippet-form=""
       onKeyDown={(e) => {
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ready && !saving) {

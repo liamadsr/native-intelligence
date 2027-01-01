@@ -22,6 +22,8 @@ const OUTCOMES: Record<string, { status: number; words: string }> = {
   NO_FORM: { status: 409, words: 'No form customers fill in was found on the site.' },
   ALREADY_WIRED: { status: 409, words: 'That form already sends requests to Native Intelligence.' },
   OPEN_CHANGE: { status: 409, words: 'A change to your website is already in progress. It needs to finish (or get your no) first.' },
+  NOTHING_TO_UNDO: { status: 409, words: 'That change isn’t on your website any more, so there’s nothing to undo.' },
+  REVERT_FAILED: { status: 409, words: 'GitHub can’t undo that by itself, because the same lines changed since. Tell your agent what to put back.' },
   START_FAILED: { status: 502, words: 'Couldn’t start that just now. Nothing on your site changed; try again in a moment.' },
   AGENT_PAUSED: { status: 409, words: 'Your agent is paused. Turn it back on, then try again.' },
   NO_TEAM: { status: 409, words: 'Your workspace needs a team before your agent can work on the website.' },
@@ -31,7 +33,7 @@ const OUTCOMES: Record<string, { status: number; words: string }> = {
 /** A coding run that couldn't start for a reason in the workspace's setup (its project, repo or cloud environment). */
 const SETUP_CODES = new Set(['ENVIRONMENT_NOT_ALLOWED', 'ONLY_ME_ENVIRONMENT', 'RUN_ENVIRONMENT_UNUSABLE', 'ENVIRONMENT_UNUSABLE', 'NEEDS_ENVIRONMENT', 'NO_CODING_AGENT', 'NOT_FOUND', 'NO_REPO', 'BAD_REPO', 'NOT_A_PROJECT_REPO', 'SEVERAL_PROJECTS', 'NOT_STARTED', 'REFUSED'])
 
-export function outcomeError(out: { code?: unknown }): Response {
+export function outcomeError(out: { code?: unknown; [k: string]: unknown }): Response {
   const code = typeof out.code === 'string' ? out.code : 'FAILED'
   const known = OUTCOMES[code] ?? (SETUP_CODES.has(code) ? OUTCOMES.SETUP_FAILED : undefined)
   return apiError(known?.words ?? 'That didn’t work. Try again in a moment.', { status: known?.status ?? 409, code })

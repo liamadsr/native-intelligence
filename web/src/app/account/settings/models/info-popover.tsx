@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * The small "i" beside a row's name on Settings › Model providers: the row's
+ * The small "i" beside a row's name on Settings › Models: the row's
  * explanation lives here instead of under the row (the owner's ask,
  * 2026-12-08: "everything is a bit too wordy").
  *

@@ -48,6 +48,20 @@ describe('deepLinkCard', () => {
     expect(deepLinkCard(new URLSearchParams(`document=${ID}`))).toMatchObject({ param: 'document', request: { from: 'link', spec: { kind: 'record', record: { type: 'document', id: ID } } } })
   })
 
+  it('?event=<id>&at=<start>: the calendar on that day with the meeting open (the menu bar’s meeting rows)', () => {
+    const at = '2026-12-30T14:00:00'
+    const link = deepLinkCard(new URLSearchParams({ event: 'abc_20261230T190000Z', at }))
+    expect(link).toMatchObject({
+      param: 'event',
+      also: ['at'],
+      request: { spec: { kind: 'calendar', calendar: { view: 'day', from: '2026-12-30' } }, seed: { open: { type: 'event', id: 'abc_20261230T190000Z' } } },
+    })
+    // No start: this week. Not an id: nothing.
+    expect(deepLinkCard(new URLSearchParams({ event: 'abc', at: 'soon' }))?.request.spec).toMatchObject({ calendar: { view: 'week' } })
+    expect(deepLinkCard(new URLSearchParams({ event: 'a b\n' }))).toBeNull()
+    expect(deepLinkCard(new URLSearchParams({ event: 'x'.repeat(1025) }))).toBeNull()
+  })
+
   it('no workspace, or one that isn’t an id: where the person is', () => {
     expect(deepLinkCard(new URLSearchParams(`team_chat_message=${MSG}`))?.request.workspaceId).toBeUndefined()
     expect(deepLinkCard(new URLSearchParams(`team_chat_message=${MSG}&workspace=nope`))?.request.workspaceId).toBeUndefined()

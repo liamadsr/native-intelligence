@@ -125,7 +125,7 @@ export function ownAgentRefusal(device: OwnAgentDevice | null, engine: OwnAgentE
     return { code: 'AGENT_NOT_ALLOWED', problem: codingAgentMissingWords(name, label, device.appVersion, worker) }
   }
   if (!device.backgroundAgents.includes(worker)) {
-    return { code: 'AGENT_NOT_ALLOWED', problem: `${name} hasn’t allowed ${label} to run background jobs. Add it under Configured providers; ${name} asks you to confirm.` }
+    return { code: 'AGENT_NOT_ALLOWED', problem: `${name} hasn’t allowed ${label} to run background jobs. Add it under Where work can run; ${name} asks you to confirm.` }
   }
   return null
 }

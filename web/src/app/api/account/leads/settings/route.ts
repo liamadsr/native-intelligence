@@ -1,6 +1,8 @@
+import { getServiceClient } from '@/lib/admin'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requireWorkspaceMember } from '@/lib/api-auth'
 import { badRequest, forbidden, serverError } from '@/lib/api-errors'
+import { readLeadWays } from '@/lib/leads/ways'
 import { leadSettingsFrom, parseLeadSettingsPatch } from '@/lib/leads/types'
 
 const isAdmin = (role: unknown) => role === 'owner' || role === 'admin'
@@ -11,7 +13,8 @@ export async function GET(): Promise<Response> {
   if (auth instanceof Response) return auth
   const { data, error } = await auth.supabase.from('workspace').select('settings').eq('id', auth.workspaceId).maybeSingle()
   if (error) return serverError(error.message)
-  return NextResponse.json({ settings: leadSettingsFrom(data?.settings), can_edit: isAdmin(auth.member.role) })
+  const ways = await readLeadWays(auth.supabase, getServiceClient(), auth.workspaceId, auth.user.id).catch(() => null)
+  return NextResponse.json({ settings: leadSettingsFrom(data?.settings), can_edit: isAdmin(auth.member.role), ways })
 }
 
 export async function PATCH(request: NextRequest): Promise<Response> {

@@ -1331,8 +1331,8 @@ Agents submenu is gone.
   native confirm before a coding agent works in a folder. A page alone can take
   a yes back; it can never add one.
 - **Taking it back.** Removing the agent under Configured providers forgets its
-  background yes and its folder yeses and stops its jobs. Switching Local Agents
-  off forgets every yes.
+  background yes and its folder yeses and stops its jobs. The app menu's
+  Turn Off Agents on This Mac forgets every yes.
 - **The page's reasons.** An agent a computer doesn't offer says one of two
   things: update the app (before 0.2.122), or it isn't installed there.
 - **Not changed.** A job in a folder is

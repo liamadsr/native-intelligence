@@ -29,7 +29,7 @@
     /* What the chat takes from the page: nothing while it is hidden. */
     --wide-chat-room: var(--wide-right-w);
     --wide-line: hsl(var(--foreground) / 0.09);
-    /* The outer columns and the middle one: see-through over the sky or a photo, solid on the plain background (below). */
+    /* The outer columns and the middle one: see-through over a photo or Glass, solid on the plain background (below). */
     --wide-outer: hsl(var(--background) / 0.8);
     --wide-main: hsl(var(--background) / 0.66);
     /* After the left column while it is open (--page-panel-w is 0 while it isn't). */
@@ -45,6 +45,7 @@
     --section-calendar: #d4502b;
     --section-contacts: #b26f08;
     --section-outreach: #c43c78;
+    --section-website: #9b3fb0;
     --section-seo: #0a7ea4;
     --section-agents: #5a55d2;
     /* What is selected, unread, and the person's own words: the logo's blue. */
@@ -63,6 +64,7 @@
     --section-calendar: #ff8a66;
     --section-contacts: #e8ac4e;
     --section-outreach: #f583b1;
+    --section-website: #cf8be0;
     --section-seo: #55bfe2;
     --section-agents: #a09cff;
     --wide-selected: #1c2f57;
@@ -140,7 +142,7 @@
     width: 124px;
   }
 
-  /* ── The left column: the app's sections, the open one's list unfolded under it (rail/app-rail.tsx) ── */
+  /* ── The left column: the app's sections, each one's list under it (rail/app-rail.tsx) ── */
   [data-section='home'] { --section: var(--section-home); }
   [data-section='mail'] { --section: var(--section-mail); }
   [data-section='drive'] { --section: var(--section-drive); }
@@ -150,6 +152,7 @@
   [data-section='calendar'] { --section: var(--section-calendar); }
   [data-section='contacts'] { --section: var(--section-contacts); }
   [data-section='outreach'] { --section: var(--section-outreach); }
+  [data-section='website'] { --section: var(--section-website); }
   [data-section='seo'] { --section: var(--section-seo); }
   [data-section='agents'] { --section: var(--section-agents); }
 
@@ -185,6 +188,70 @@
   }
   .ni-nav-heading {
     padding: 14px 10px 6px;
+  }
+
+  /* A list opens (page-panel/nav-fold.tsx): its height, and its rows one after the other; closing, all together.
+     Open, it says nothing of being visible: the column put away hides it with the rest. */
+  [data-nav-fold] {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 280ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  [data-nav-fold]:not([data-open]) {
+    grid-template-rows: 0fr;
+    visibility: hidden;
+    transition:
+      grid-template-rows 220ms cubic-bezier(0.4, 0, 0.2, 1),
+      visibility 0s linear 220ms;
+  }
+  /* Clipped, never scrolled: the focus going to a row half shown would scroll it. */
+  [data-nav-fold-clip] {
+    min-height: 0;
+    overflow: clip;
+  }
+  [data-nav-fold] [data-fold-row] {
+    transition:
+      opacity 200ms cubic-bezier(0.05, 0.7, 0.1, 1),
+      translate 200ms cubic-bezier(0.05, 0.7, 0.1, 1);
+    transition-delay: calc(min(var(--i, 0), 5) * 16ms);
+  }
+  [data-nav-fold]:not([data-open]) [data-fold-row] {
+    opacity: 0;
+    translate: 0 -6px;
+    transition-duration: 120ms;
+    transition-timing-function: cubic-bezier(0.3, 0, 1, 1);
+    transition-delay: 0s;
+  }
+  /* Show or Hide at a section's row. */
+  [data-nav-word] {
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 400;
+    color: hsl(var(--foreground) / 0.62);
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+  [data-nav-word]::before {
+    content: 'Show';
+  }
+  [aria-expanded='true'] > [data-nav-word]::before {
+    content: 'Hide';
+  }
+  .ni-nav-row:focus-visible > [data-nav-word] {
+    opacity: 1;
+  }
+  @media (hover: hover) {
+    .ni-nav-row:hover > [data-nav-word] {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-nav-fold],
+    [data-nav-fold]:not([data-open]),
+    [data-nav-fold] [data-fold-row],
+    [data-nav-word] {
+      transition: none;
+    }
   }
 
   /* A section's own list: its panel, without a card or a scroll of its own. */
@@ -244,32 +311,39 @@
     font-size: 12px;
   }
   [data-nav-slot] [data-mail-more] {
-    gap: 4px;
     color: hsl(var(--foreground) / 0.62);
   }
   [data-nav-slot] [data-team-chat-mode] {
     margin: 2px 0 0 29px;
   }
 
-  /* Hover and the selected row; under an unfolded list the row in it is the one selected. */
+  /* Hover and the selected row; with its list open the row in it is the one selected. */
   .ni-nav-row:hover,
   [data-nav-slot] :is(button, [role='option']):not([data-recents-more], [data-compact-verb], [data-for-you-more]):hover {
     background: hsl(var(--foreground) / 0.05);
   }
-  .ni-nav-row[aria-current],
-  .ni-nav-row[aria-current]:hover,
-  [data-nav-slot] button[aria-current='true'],
-  [data-nav-slot] :is(button, [role='option'])[aria-current='true']:not([data-recents-more]):hover {
+  .ni-nav-row:is([aria-current], [data-current]),
+  .ni-nav-row:is([aria-current], [data-current]):hover,
+  [data-nav-slot] button:is([aria-current='true'], [aria-current='page']),
+  [data-nav-slot] :is(button, [role='option']):is([aria-current='true'], [aria-current='page']):not([data-recents-more]):hover {
     background: var(--wide-selected);
     font-weight: 500;
   }
-  [data-nav-slot]:not([data-nav-slot='home']) button[aria-current='true'] .truncate {
+  [data-nav-slot]:not([data-nav-slot='home']) button[aria-current='page'] .truncate {
     color: var(--wide-selected-ink);
     font-weight: 500;
   }
+  /* A meeting's row is wider than its button: the row wears the blue. */
+  [data-nav-slot] [data-meeting-row]:has(> [aria-current='page']) {
+    background: var(--wide-selected);
+  }
+  [data-nav-slot] [data-meeting-open][aria-current='page'],
+  [data-nav-slot] [data-meeting-open][aria-current='page']:not([data-recents-more]):hover {
+    background: transparent;
+  }
   /* A capture's notes are what is open then, not the chat beside them. */
   html[data-capture-column]:not([data-card-front]) [data-nav-slot='home'] [data-recent-pinned][aria-current='true'],
-  .ni-nav-row[aria-current]:has(+ [data-nav-slot] [aria-current='true']) {
+  .ni-nav-row[data-current][aria-expanded='true']:has(+ [data-nav-slot] :is([aria-current='page'], [aria-current='true'])) {
     background: transparent;
   }
 
@@ -781,16 +855,6 @@
   /* What scrolls up under the header fades out. */
   html[data-app-layout='wide'] #ni-chat-strip-slot [data-chat-thread-stage] {
     mask-image: linear-gradient(to bottom, transparent var(--chat-top-inset, 0px), black calc(var(--chat-top-inset, 0px) + 28px));
-  }
-
-  /* On the plain background the chat's own lines (the date, a message's time) are written on the column, not on the sky. */
-  html[data-app-layout='wide'][data-app-bg='none'] #ni-chat-strip-slot {
-    --sky-ink: var(--foreground);
-  }
-
-  /* The greeting's halo is for reading it over the sky. */
-  html[data-app-layout='wide'][data-app-bg='none'] [data-sky-conditions] {
-    text-shadow: none;
   }
 
   /* On one flat surface the glass has nothing behind it: the composer and the messages take a tint of their own. */

@@ -47,7 +47,7 @@ export function formPageUrl(origin: string, keyOrInvite: string): string {
 }
 
 const FORM_COLUMNS =
-  'id, workspace_id, table_id, name, fields, access, allowed_origins, thanks, description, submit_label, bot_check, active, key_prefix, created_by, created_at, updated_at, last_submitted_at'
+  'id, workspace_id, table_id, name, fields, access, allowed_origins, thanks, description, submit_label, bot_check, brings_work, active, key_prefix, created_by, created_at, updated_at, last_submitted_at'
 
 interface FormRow {
   id: string
@@ -61,6 +61,7 @@ interface FormRow {
   description: string | null
   submit_label: string | null
   bot_check: boolean | null
+  brings_work?: boolean | null
   active: boolean
   key_prefix: string
   created_by: string | null
@@ -83,6 +84,7 @@ function toForm(row: FormRow): DataForm {
     description: row.description ?? null,
     submitLabel: row.submit_label ?? null,
     botCheck: row.bot_check === true,
+    bringsWork: row.brings_work === true,
     active: row.active,
     keyPrefix: row.key_prefix,
     createdBy: row.created_by,
@@ -128,6 +130,7 @@ export interface NewForm {
   description: string | null
   submitLabel: string | null
   botCheck: boolean
+  bringsWork?: boolean
 }
 
 /** Make a form. Answers it with its link's secret: shown once, never stored. */
@@ -146,6 +149,7 @@ export async function createForm(supabase: SupabaseClient, input: NewForm): Prom
       description: input.description,
       submit_label: input.submitLabel,
       bot_check: input.botCheck,
+      ...(input.bringsWork !== undefined ? { brings_work: input.bringsWork } : {}),
       key_hash: hashFormKey(key),
       key_prefix: key.slice(0, 9),
       created_by: input.userId,
@@ -165,6 +169,7 @@ export interface FormPatch {
   description?: string | null
   submitLabel?: string | null
   botCheck?: boolean
+  bringsWork?: boolean
   active?: boolean
   /** A new link: the old one stops at once. Its rows are then written as `userId`. */
   newLink?: { userId: string }
@@ -184,6 +189,7 @@ export async function updateForm(supabase: SupabaseClient, workspaceId: string, 
       ...(patch.description !== undefined ? { description: patch.description } : {}),
       ...(patch.submitLabel !== undefined ? { submit_label: patch.submitLabel } : {}),
       ...(patch.botCheck !== undefined ? { bot_check: patch.botCheck } : {}),
+      ...(patch.bringsWork !== undefined ? { brings_work: patch.bringsWork } : {}),
       ...(patch.active !== undefined ? { active: patch.active } : {}),
       ...(key && patch.newLink ? { key_hash: hashFormKey(key), key_prefix: key.slice(0, 9), created_by: patch.newLink.userId } : {}),
       updated_at: new Date().toISOString(),

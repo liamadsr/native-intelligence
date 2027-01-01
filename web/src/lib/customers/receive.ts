@@ -8,7 +8,9 @@
  *   3. for a NEW quote only, the owner's inbox gets one `quote.received`
  *      event (the router makes it a turn in their home thread, and the reach
  *      router texts it when they are away), and the workspace's
- *      quote_received loops fire.
+ *      quote_received loops fire. With Leads on, the quote is a lead
+ *      (src/lib/leads/door.ts) and its notice, with a reply ready, takes the
+ *      place of the inbox event: one enquiry is told once.
  *
  * The event's title is Native Intelligence's own words and numbers (who by the number's last
  * four digits, how many items, their sizes, the price); everything the
@@ -23,13 +25,16 @@ import { emitQuoteReceived } from '@/lib/flows/emit-quote-received'
 import { upsertCustomerContact, type CustomerContact, type CustomerContactInput } from './contacts'
 import type { ParsedQuote } from './intake'
 import { insertQuote, type InsertQuoteResult } from './store'
-import { formatCents, type CustomerQuote, type QuoteSource } from './types'
+import { arriveAtDoor } from '@/lib/leads/door'
+import { formatCents, quoteSummary, type CustomerQuote, type QuoteSource } from './types'
 
 export interface ReceiveQuoteDeps {
   upsertContact(args: { workspaceId: string; ownerUserId: string }, input: CustomerContactInput): Promise<CustomerContact | null>
   insertQuote(args: { workspaceId: string; source: QuoteSource; contactId: string | null }, quote: ParsedQuote): Promise<InsertQuoteResult>
   recordEvents(inputs: AgentEventInput[]): Promise<number>
   emitFlow(args: { workspaceId: string; quoteId: string }): Promise<boolean>
+  /** Puts the person on Leads: true when the lead tells the owner. */
+  takeLead?(args: { ownerUserId: string; quote: CustomerQuote; newContact: boolean }): Promise<boolean>
 }
 
 export type ReceiveQuoteResult =
@@ -74,7 +79,8 @@ export async function receiveQuote(
   if (!stored.ok) return { ok: false, error: stored.error }
   const { quote, created } = stored
   if (created) {
-    await deps.recordEvents([
+    const onLeads = args.source === 'sms' ? false : ((await deps.takeLead?.({ ownerUserId: args.ownerUserId, quote, newContact: contact?.created === true })) ?? false)
+    if (!onLeads) await deps.recordEvents([
       {
         workspaceId: args.workspaceId,
         userId: args.ownerUserId,
@@ -99,5 +105,19 @@ export function supabaseReceiveQuoteDeps(supabase: SupabaseClient): ReceiveQuote
     insertQuote: (args, quote) => insertQuote(supabase, args, quote),
     recordEvents: (inputs) => recordAgentEvents(inputs, supabase),
     emitFlow: (args) => emitQuoteReceived(args),
+    takeLead: async ({ ownerUserId, quote, newContact }) => {
+      const taken = await arriveAtDoor(supabase, {
+        workspaceId: quote.workspaceId,
+        userId: ownerUserId,
+        source: 'form',
+        at: quote.createdAt,
+        person: { contactId: quote.contactId, made: newContact, name: quote.customerName, email: quote.customerEmail, phone: quote.customerPhone },
+        request: [quote.notes, quoteSummary(quote)].filter(Boolean).join('. ') || null,
+        reach: { subject: 'Your quote' },
+        quoteId: quote.id,
+      })
+      // Someone already on the list is not told of again there: this quote is.
+      return taken?.outcome === 'new' || taken?.outcome === 'reopened'
+    },
   }
 }

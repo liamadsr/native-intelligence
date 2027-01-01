@@ -38,9 +38,9 @@
 //!   path now resolves elsewhere. It is for the path: a folder deleted and
 //!   made again at the same path keeps it. It covers reading and, once the
 //!   folder is shared for editing, changes (the confirm says so). Removing the
-//!   worker in Settings › Model providers (`local_agent_background_request
-//!   { allow: false }`) forgets all of its folders, and switching Local
-//!   Agents off forgets every worker's. Where there is no yes yet: no answer within
+//!   worker in Settings › Models (`local_agent_background_request
+//!   { allow: false }`) forgets all of its folders, and turning agents off
+//!   on this Mac forgets every worker's. Where there is no yes yet: no answer within
 //!   [`super::Timing::worker_confirm`] is a no, one confirm is up at a time
 //!   ([`ONE_CONFIRM`]), and after a no (or no answer) that folder's workers
 //!   aren't asked about again for [`super::Timing::worker_backoff`]
@@ -127,6 +127,17 @@ impl StartWindow {
         Err(Duration::from_millis(free_at.saturating_sub(now)))
     }
 
+    /// The hour's starts at `now` are used up: how many, and until when.
+    pub fn full(&self, stamps: &[StartStamp], now: u64) -> Option<super::StartsFull> {
+        let mut fresh = stamps.to_vec();
+        self.prune(&mut fresh, now);
+        let oldest = fresh.iter().map(|s| s.at).min()?;
+        (fresh.len() >= self.max).then(|| super::StartsFull {
+            started: fresh.len(),
+            until: oldest + self.window.as_millis() as u64,
+        })
+    }
+
     /// Count `job`'s start at `now`, once.
     pub fn record(stamps: &mut Vec<StartStamp>, job: &str, now: u64) {
         if !stamps.iter().any(|s| s.job_id == job) {
@@ -157,15 +168,15 @@ pub fn started_notice(label: &str, mode: GrantMode, resumed: bool, agent: Option
         None => (
             format!("Agent {verb} in {folder}"),
             format!(
-                "A Native Intelligence cloud agent or one of your loops {verb} it, {what}. You can stop it from the menu bar's Local Agents menu."
+                "A Native Intelligence cloud agent or one of your loops {verb} it, {what}. To stop it, click the Native Intelligence icon in the menu bar."
             ),
         ),
         Some(agent) => (
             format!("{agent} {verb} in {folder} for Native Intelligence"),
             format!(
                 "A Native Intelligence cloud agent or one of your loops {verb} your own {agent}, {what}, as you allowed for \
-                 this folder. You can stop it from the menu bar's Local Agents menu, or remove {agent} in Settings \u{203A} \
-                 Model providers."
+                 this folder. To stop it, click the Native Intelligence icon in the menu bar, or remove {agent} in Settings \u{203A} \
+                 Models."
             ),
         ),
     }
@@ -179,8 +190,8 @@ pub fn background_notice(agent: &str, resumed: bool) -> (String, String) {
     (
         format!("{agent} {verb} a background job for Native Intelligence"),
         format!(
-            "It runs with Native Intelligence's tools only, in an empty folder of its own, as you allowed. You can stop \
-             it from the menu bar's Local Agents menu, or remove {agent} in Settings \u{203A} Model providers."
+            "It runs with Native Intelligence's tools only, in an empty folder of its own, as you allowed. To stop it, \
+             click the Native Intelligence icon in the menu bar, or remove {agent} in Settings \u{203A} Models."
         ),
     )
 }
@@ -188,11 +199,11 @@ pub fn background_notice(agent: &str, resumed: bool) -> (String, String) {
 /// The banner when the hour's starts run out: (title, body).
 pub fn cap_notice(max: usize) -> (String, String) {
     (
-        "Refusing more local agents for now".into(),
+        "No more agents on this Mac for now".into(),
         format!(
-            "Cloud agents and loops started {max} local agents on this Mac in the last hour, the most Native Intelligence allows, \
-             so it refuses more until the hour is up. If you didn't expect this, turn Local Agents off in the menu \
-             bar."
+            "Cloud agents and loops started {max} here in the last hour, the most allowed, so new ones wait until the \
+             hour is up. If you didn't expect this, click the Native Intelligence icon in the menu bar and choose Turn \
+             Off Agents on This Mac."
         ),
     )
 }
@@ -200,7 +211,7 @@ pub fn cap_notice(max: usize) -> (String, String) {
 /// What a start past the cap answers (the server shows it).
 pub fn cap_refusal(max: usize, wait: Duration) -> String {
     format!(
-        "this Mac has started {max} local agents for cloud agents and loops in the last hour, the most it allows; \
+        "this Mac has started {max} agents for cloud agents and loops in the last hour, the most it allows; \
          it takes new ones again in {}",
         minutes(wait)
     )
@@ -252,6 +263,11 @@ mod tests {
             assert_eq!(stamps(&mut w, &mut list, at), Ok(()));
             StartWindow::record(&mut list, &format!("job-{at}"), at);
         }
+        // The menu bar says so meanwhile, until the first one ages out.
+        let full = w.full(&list, t0 + 20 * min).unwrap();
+        assert_eq!((full.started, full.until), (2, t0 + 60 * min));
+        assert_eq!(w.full(&list, full.until), None);
+        assert_eq!(w.full(&list[..1], t0 + 20 * min), None);
         // A job counted already needs no room, and isn't counted twice.
         assert_eq!(w.check(&mut list, &format!("job-{t0}"), t0 + 20 * min), Ok(()));
         StartWindow::record(&mut list, &format!("job-{t0}"), t0 + 20 * min);
@@ -313,8 +329,8 @@ mod tests {
         assert_eq!(title, "Agent started in native-intelligence");
         assert_eq!(
             body,
-            "A Native Intelligence cloud agent or one of your loops started it, to read this folder. You can stop it from \
-             the menu bar's Local Agents menu."
+            "A Native Intelligence cloud agent or one of your loops started it, to read this folder. To stop it, click \
+             the Native Intelligence icon in the menu bar."
         );
         let (title, body) = started_notice("site", GrantMode::Edit, true, None);
         assert_eq!(title, "Agent resumed in site");
@@ -329,19 +345,19 @@ mod tests {
         assert_eq!(
             body,
             "A Native Intelligence cloud agent or one of your loops started your own Claude Code, to read this folder, \
-             as you allowed for this folder. You can stop it from the menu bar's Local Agents menu, or remove Claude \
-             Code in Settings \u{203A} Model providers."
+             as you allowed for this folder. To stop it, click the Native Intelligence icon in the menu bar, or remove Claude \
+             Code in Settings \u{203A} Models."
         );
         let (long, _) = started_notice("site", GrantMode::Read, false, Some(&"n".repeat(200)));
         assert!(long.chars().count() < 110 && long.contains("\u{2026} started in site"), "{long}");
 
         let (title, body) = cap_notice(20);
-        assert_eq!(title, "Refusing more local agents for now");
-        assert!(body.contains("started 20 local agents on this Mac in the last hour"), "{body}");
-        assert!(body.contains("turn Local Agents off"), "{body}");
+        assert_eq!(title, "No more agents on this Mac for now");
+        assert!(body.contains("started 20 here in the last hour"), "{body}");
+        assert!(body.contains("choose Turn Off Agents on This Mac"), "{body}");
         assert_eq!(
             cap_refusal(20, Duration::from_secs(61)),
-            "this Mac has started 20 local agents for cloud agents and loops in the last hour, the most it \
+            "this Mac has started 20 agents for cloud agents and loops in the last hour, the most it \
              allows; it takes new ones again in 2 min"
         );
         assert!(cap_refusal(20, Duration::from_millis(10)).ends_with("in 1 min"));

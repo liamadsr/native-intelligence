@@ -21,7 +21,7 @@ import {
 import { isOutsideCardPress } from '@/components/chat-cards/outside-card-press'
 import { followWindowDragPress, isWindowDragPress } from '@/components/chat-cards/window-drag-press'
 import { WindowDragStrip } from '@/components/desktop/window-drag-strip'
-import { useOnSkyAttr } from '@/components/sky/on-sky'
+import { useOnBackdropAttr } from '@/lib/chat/on-backdrop'
 import { replyDocumentSize } from '@/lib/chat/split-long-reply'
 import { hasTrafficLights } from '@/lib/platform'
 import { cn } from '@/lib/utils'
@@ -35,8 +35,8 @@ export function ReplyDocument({ title, body, arriving = false }: { title: string
   const [open, setOpen] = React.useState(false)
   const size = React.useMemo(() => (arriving ? 'Still writing' : replyDocumentSize(body)), [arriving, body])
   const sizeId = React.useId()
-  // In the main chat the foot's words sit on the sky through the box: ink by its tone.
-  const onSky = 'data-on-sky' in useOnSkyAttr()
+  // In the main chat the foot's words sit on the app's background through the box: the chat's ink.
+  const onBackdrop = 'data-on-backdrop' in useOnBackdropAttr()
   return (
     <>
       {/* A div acting as the button: the preview's markdown draws buttons of
@@ -67,10 +67,10 @@ export function ReplyDocument({ title, body, arriving = false }: { title: string
         </div>
         <div
           data-reply-foot=""
-          className={cn('flex items-center justify-between gap-3 px-3 pb-0.5 pt-2 text-[13px] leading-5', onSky ? 'text-[hsl(var(--sky-ink))]' : 'text-muted-foreground')}
+          className={cn('flex items-center justify-between gap-3 px-3 pb-0.5 pt-2 text-[13px] leading-5', onBackdrop ? 'text-[hsl(var(--chat-ink))]' : 'text-muted-foreground')}
         >
           <span id={sizeId}>{size}</span>
-          <span className={cn('inline-flex items-center gap-[7px] font-medium', !onSky && 'text-foreground')}>
+          <span className={cn('inline-flex items-center gap-[7px] font-medium', !onBackdrop && 'text-foreground')}>
             Read it all
             <Maximize2 className="size-3.5" strokeWidth={2} />
           </span>

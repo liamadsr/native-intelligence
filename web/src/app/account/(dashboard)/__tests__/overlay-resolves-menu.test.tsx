@@ -22,19 +22,34 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), usePathname: ()
 vi.mock('@/lib/navigation-events', () => ({ onOpenAppPage: () => () => {}, onOAuthCallback: () => () => {}, onSoftNavigate: () => () => {} }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/desktop-titlebar', () => ({ useIsDesktop: () => false }))
+vi.mock('@/hooks/use-meeting-agent-on', () => ({ useMeetingAgentOn: () => false }))
+vi.mock('@/components/agent-orb/agent-orb', () => ({ AgentOrb: () => null }))
+vi.mock('../../settings/settings-area-page', async () => {
+  const { useContext } = await import('react')
+  const { SettingsShellContext } = await import('../../settings/settings-context')
+  const { SettingsAnchor } = await import('../../settings/settings-parts')
+  return {
+    SettingsAreaPage: ({ id }: { id: string }) => {
+      const area = useContext(SettingsShellContext)!.areas.find((a) => a.id === id)!
+      return <div>AREA_{id}{area.pages.map((p) => <SettingsAnchor key={p.href} href={p.href}>{p.label}</SettingsAnchor>)}</div>
+    },
+  }
+})
+vi.mock('../../settings/workspace/workspace-settings-view', () => ({ WorkspaceSettingsView: ({ part }: { part: string }) => <div>WORKSPACE_{part}</div> }))
 vi.mock('../../settings/preferences-view', () => ({ PreferencesView: () => <div>PREFERENCES_VIEW</div> }))
 vi.mock('../../settings/snippets/snippets-settings-view', () => ({ SnippetsSettingsView: () => <div>SNIPPETS_VIEW</div> }))
 vi.mock('../../settings/import/import-settings-view', () => ({ ImportSettingsView: () => <div>IMPORT_VIEW</div> }))
 vi.mock('../../settings/models/models-view', () => ({ ModelsView: () => <div>MODELS_VIEW</div> }))
 
-import { navSections, withMeetingsItem, type NavSection } from '../../settings/settings-shell'
+import { settingsAreas, type SettingsHref } from '../../settings/settings-areas'
 import { SettingsOverlayProvider, movedSettingsPage, resolveView, useSettingsOverlay } from '../settings-overlay'
 
 const subPathOf = (href: string) => href.replace(/^\/account\/settings\/?/, '')
 const typeOf = (node: React.ReactNode) => (isValidElement(node) ? node.type : null)
-const PREFERENCES = typeOf(resolveView(''))
+const YOU = typeOf(resolveView(''))
 
-const menu = withMeetingsItem(navSections, true, null as never).flatMap((s) => s.items)
+const areas = settingsAreas('Robin')
+const menu = [...areas.map((a) => ({ label: a.label, href: a.href })), ...areas.flatMap((a) => a.pages.map((p) => ({ label: p.label, href: p.href })))]
 
 /** settings/**\/page.tsx as sub-paths; a dynamic page ([id]) has its cases in overlay-resolves-catalog. */
 const SETTINGS_DIR = path.join(process.cwd(), 'src/app/account/settings')
@@ -46,19 +61,19 @@ const pageFiles = readdirSync(SETTINGS_DIR, { recursive: true, encoding: 'utf8' 
 
 // Checked by `npm run typecheck`: the menu refuses a page the overlay doesn't have.
 // @ts-expect-error '/account/settings/not-registered' is not in settingsPages
-export const REFUSED: NavSection['items'][number]['href'] = '/account/settings/not-registered'
+export const REFUSED: SettingsHref = '/account/settings/not-registered'
 
 describe('every settings page opens in the overlay', () => {
   it('has a menu and page files to go through', () => {
-    expect(menu.length).toBeGreaterThan(15)
+    expect(menu.length).toBeGreaterThan(25)
     expect(pageFiles).toEqual(expect.arrayContaining(['', 'snippets', 'import']))
-    expect(PREFERENCES).not.toBeNull()
+    expect(YOU).not.toBeNull()
   })
 
   it.each(menu.map((i) => [i.label, subPathOf(i.href)]))('menu item %s opens its own page', (label, subPath) => {
     const type = typeOf(resolveView(subPath))
     expect(type, `add '${subPath}' to settingsPages in settings-overlay.tsx`).not.toBeNull()
-    if (label !== 'Preferences') expect(type).not.toBe(PREFERENCES)
+    if (label !== 'You') expect(type).not.toBe(YOU)
   })
 
   it.each(pageFiles.map((p) => [p]))('settings/%s has a page in the overlay, or moved to a page of its own', (subPath) => {
@@ -90,15 +105,15 @@ describe('in the overlay itself, with the real menu', () => {
     container.remove()
   })
 
-  it.each([['Snippets', 'SNIPPETS_VIEW'], ['Import', 'IMPORT_VIEW']])('clicking %s shows it, not Preferences', async (label, view) => {
-    act(() => api!.openSettings())
+  it.each([['Snippets', 'SNIPPETS_VIEW'], ['Import', 'IMPORT_VIEW']])('clicking %s shows it', async (label, view) => {
+    act(() => api!.openSettings(label === 'Import' ? 'apps' : undefined))
     await settle()
-    expect(text()).toContain('PREFERENCES_VIEW')
-    const link = [...document.querySelectorAll('nav a')].find((a) => a.textContent === label) as HTMLElement
+    expect(text()).toContain(label === 'Import' ? 'AREA_apps' : 'AREA_you')
+    const link = [...document.querySelectorAll('a')].find((a) => a.textContent === label) as HTMLElement
     act(() => link.click())
     await settle()
     expect(text()).toContain(view)
-    expect(text()).not.toContain('PREFERENCES_VIEW')
+    expect(text()).not.toContain('AREA_')
   })
 
   it('a link with a query opens its page', async () => {
@@ -107,10 +122,22 @@ describe('in the overlay itself, with the real menu', () => {
     expect(text()).toContain('MODELS_VIEW')
   })
 
-  it.each(['not-registered', 'constructor'])('an unknown page (%s) says so instead of showing Preferences', async (subPath) => {
+  it.each([['workspace', 'general'], ['workspace#features', 'features'], ['features', 'features'], ['people', 'people']])('%s opens the workspace’s %s', async (path, part) => {
+    act(() => api!.openSettings(path))
+    await settle()
+    expect(text()).toContain(`WORKSPACE_${part}`)
+  })
+
+  it('Preferences is a page of its own now', async () => {
+    act(() => api!.openSettings('preferences'))
+    await settle()
+    expect(text()).toContain('PREFERENCES_VIEW')
+  })
+
+  it.each(['not-registered', 'constructor'])('an unknown page (%s) says so instead of showing another page', async (subPath) => {
     act(() => api!.openSettings(subPath))
     await settle()
-    expect(text()).not.toContain('PREFERENCES_VIEW')
+    expect(text()).not.toContain('AREA_')
     const notice = document.querySelector('[data-settings-unknown]')!
     act(() => notice.querySelector('button')!.click())
     expect(push).toHaveBeenCalledWith(`/account/settings/${subPath}`)

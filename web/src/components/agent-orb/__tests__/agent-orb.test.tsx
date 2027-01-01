@@ -27,7 +27,7 @@ vi.mock('../ni-orb', async (original) => ({
 import { DEFAULT_ORB_LOOK } from '@/lib/agent-orb/orb-look'
 import { __resetOrbLookForTests } from '@/lib/agent-orb/orb-look-store'
 import { AgentOrb, AgentThinking } from '../agent-orb'
-import { EYES_FROM, STATES } from '../ni-orb'
+import { EYES_FROM, HAT_FROM, STATES } from '../ni-orb'
 import { botOrbState, interactiveOrbState, localAgentOrbState, runOrbState, talkOrbState, voiceOrbState } from '../orb-state'
 
 let host: HTMLDivElement
@@ -156,9 +156,9 @@ describe('its look', () => {
 })
 
 describe('the states', () => {
-  it('has the eight, with eyes from 28px', () => {
+  it('has the eight, with eyes from 14px and a hat from 28', () => {
     expect(STATES).toEqual(['resting', 'working', 'listening', 'speaking', 'needs', 'done', 'failed', 'paused'])
-    expect(EYES_FROM).toBe(28)
+    expect([EYES_FROM, HAT_FROM]).toEqual([14, 28])
   })
 
   it('shows a cloud run', () => {

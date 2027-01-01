@@ -1,9 +1,9 @@
 'use client'
 
 /**
- * "Configured providers", at the top of Settings › Model providers (the
+ * "Where work can run", at the top of Settings › Models (the
  * owner's ask, 2026-12-08, after GitHub Copilot's model providers page):
- * where the person's jobs can run, one bordered row each, and an Add
+ * where the person's jobs can run, one row each, and an Add
  * provider menu for what isn't there yet. Built from GET
  * /api/account/ai-jobs/engines (src/lib/ai/jobs/engines.ts), which the page
  * reads beside the jobs (./models-view.tsx) and never waits on: while it
@@ -69,6 +69,7 @@ import {
   ServerDetail,
   serverModels,
   serverOfferedToJobs,
+  useLocalModelAsk,
 } from './provider-details'
 import { useComputerAsk, type AskBody } from './use-computer-ask'
 
@@ -87,6 +88,22 @@ export function configuredServers(computer: EngineComputer): LocalModelServerVie
   const lm = computer.localModels
   if (!lm) return []
   return lm.servers.filter((s) => s.allowed || lm.chosen?.server === s.id || s.addedByYou)
+}
+
+/**
+ * What a computer's agent is set to when no server row here can say it: the
+ * model's app is gone from it, or the choice can't be read. Its agent can't
+ * start until that changes, so it gets a row with "Use our models". Null: a
+ * listed server shows it, it uses our models, or the computer says nothing.
+ */
+export function strandedModel(computer: EngineComputer): string | null {
+  const lm = computer.localModels
+  if (!lm?.canRunLocal) return null
+  if (!lm.chosen) return 'The model its agent uses can’t be read any more'
+  const { server, model } = lm.chosen
+  if (!server || !model || lm.servers.some((s) => s.id === server)) return null
+  const app = server === 'ollama' ? 'Ollama' : server === 'lmstudio' ? 'LM Studio' : null
+  return `Its agent uses ${model}, and ${app ? `${app} isn’t on` : `the server at ${server} isn’t set up on`} this Mac any more`
 }
 
 function modelsWords(n: number): string {
@@ -266,30 +283,30 @@ export function ProvidersSection({ load, onChanged }: { load: EnginesLoad; onCha
   const addingComputer = data && adding ? data.computers.find((c) => c.deviceId === adding) : undefined
 
   return (
-    <section data-providers="" aria-labelledby="providers-heading">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h2 id="providers-heading" className="text-sm font-medium">
-            Configured providers
-          </h2>
-          <p className="mt-0.5 text-[13px] text-muted-foreground">Where a job can run. Your computers’ models and plans stay yours.</p>
+    <section className="st-sec" data-providers="" aria-labelledby="providers-heading">
+      <div className="st-sh">
+        <div>
+          <h2 id="providers-heading">Where work can run</h2>
+          <p>Your computers’ models and plans stay yours.</p>
         </div>
         {load.kind !== 'failed' && <AddProviderMenu entries={entries} disabled={!data || busy} onPick={pick} />}
       </div>
 
-      <div className="mt-3">
+      <div className="st-rows">
         {load.kind === 'loading' ? (
-          <Skeleton aria-label="Loading" className="h-14 w-full rounded-xl" />
+          <div className="py-4">
+            <Skeleton aria-label="Loading" className="h-10 w-full rounded-xl" />
+          </div>
         ) : load.kind === 'failed' ? (
-          <p data-providers-note="failed" className="text-xs text-muted-foreground">
+          <p data-providers-note="failed" className="py-4 text-[15px] text-muted-foreground">
             Your providers can’t be shown right now.
           </p>
         ) : (
-          <ul data-providers-list="" className="divide-y divide-border rounded-xl border border-border bg-card">
+          <ul data-providers-list="" className="divide-y divide-[color:var(--st-line)]">
             <ProviderRows data={load.data} onChanged={onChanged} />
             {addingComputer && (
-              <li data-provider-adding={addingComputer.deviceId} className="px-4 py-3">
-                <p className="mb-2 text-sm font-medium">A model server on {addingComputer.name}</p>
+              <li data-provider-adding={addingComputer.deviceId} className="py-3.5">
+                <p className="mb-2 text-base font-medium">A model server on {addingComputer.name}</p>
                 <AddServerForm
                   disabled={busy}
                   onCancel={() => setAdding(null)}
@@ -302,10 +319,10 @@ export function ProvidersSection({ load, onChanged }: { load: EnginesLoad; onCha
               </li>
             )}
             {pending && ask && (
-              <li data-provider-pending="" className="flex items-center gap-3 px-4 py-3">
+              <li data-provider-pending="" className="flex items-center gap-3 py-3.5">
                 <ProviderIcon icon={pending.icon} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{pending.label}</p>
+                  <p className="truncate text-base font-medium">{pending.label}</p>
                   <AskLine ask={ask} name={pending.computer} waiting={pending.waiting} />
                 </div>
                 {!busy && (
@@ -377,8 +394,10 @@ function ProviderRows({ data, onChanged }: { data: EnginesResponse; onChanged: (
 function ComputerRows({ computer, onChanged }: { computer: EngineComputer; onChanged: () => void }) {
   const seen = seenLine(computer)
   const agents = (computer.backgroundAgents ?? []).filter((a) => a.state === 'on')
+  const stranded = strandedModel(computer)
   return (
     <>
+      {stranded && <StrandedModelRow computer={computer} line={stranded} onChanged={onChanged} />}
       {configuredServers(computer).map((s) => {
         const n = serverModels(s).length
         const what = s.refused ?? (n > 0 ? modelsWords(n) : s.running ? 'No models' : 'Not running')
@@ -411,10 +430,33 @@ function ComputerRows({ computer, onChanged }: { computer: EngineComputer; onCha
   )
 }
 
+/** A computer whose agent's model is gone or unreadable ({@link strandedModel}), and the way back: our models, asked of it as any change. */
+function StrandedModelRow({ computer, line, onChanged }: { computer: EngineComputer; line: string; onChanged: () => void }) {
+  const { ask, send } = useLocalModelAsk(computer.deviceId, onChanged)
+  const busy = ask?.kind === 'asking' || ask?.kind === 'waiting'
+  return (
+    <li data-provider="stranded" data-provider-device={computer.deviceId} className="flex items-center gap-3 py-3.5">
+      <ProviderIcon icon={Monitor} />
+      <div className="min-w-0 flex-1">
+        <p data-provider-name="" className="truncate text-base font-medium">
+          {computer.name}
+        </p>
+        <p data-provider-line="" className="text-sm text-muted-foreground">
+          {line}
+        </p>
+        <AskLine ask={ask} name={computer.name} />
+      </div>
+      <button type="button" data-engine-use-ours="" disabled={busy || !canAskComputer(computer)} onClick={() => void send('relay', null)} className={HEADER_BUTTON}>
+        Use our models
+      </button>
+    </li>
+  )
+}
+
 function ProviderIcon({ icon: Icon }: { icon: LucideIcon }) {
   return (
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background" aria-hidden>
-      <Icon className="size-4" />
+    <span className="flex size-6 shrink-0 items-center justify-center text-muted-foreground" aria-hidden>
+      <Icon className="size-[18px]" />
     </span>
   )
 }
@@ -442,13 +484,13 @@ function ProviderRow({
   const id = `provider-${Object.values(marker).join('-').replace(/[^a-zA-Z0-9-]/g, '-')}`
   return (
     <li {...marker}>
-      <div className="flex items-center gap-3 px-4 py-3">
+      <div className="flex items-center gap-3 py-3.5">
         <ProviderIcon icon={icon} />
         <div className="min-w-0 flex-1">
-          <p data-provider-name="" className="truncate text-sm font-medium">
+          <p data-provider-name="" className="truncate text-base font-medium">
             {name}
           </p>
-          <p data-provider-line="" className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
+          <p data-provider-line="" className="flex min-w-0 items-center gap-1.5 truncate text-sm text-muted-foreground">
             {online !== undefined && <span className={cn('size-1.5 shrink-0 rounded-full', online ? 'bg-emerald-500' : 'bg-muted-foreground/40')} aria-hidden />}
             <span className="truncate">{line}</span>
           </p>
@@ -470,7 +512,7 @@ function ProviderRow({
         )}
       </div>
       {detail && (
-        <div id={id} data-provider-detail="" hidden={!open} className="border-t border-dashed border-border px-4 py-3 sm:pl-15">
+        <div id={id} data-provider-detail="" hidden={!open} className="st-line pb-5 pt-4">
           {detail}
         </div>
       )}

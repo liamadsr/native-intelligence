@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { apiError, badRequest } from '@/lib/api-errors'
 import { getStripe, safeCheckoutOrigin } from '@/lib/stripe'
 import { classifyBillingAccess } from '@/lib/billing/access'
+import { checkoutBranding } from '@/lib/billing/checkout-branding'
 import { customerForCheckout, sellablePrice } from '@/lib/billing/change-plan.server'
 import { readMyFreeAccount } from '@/lib/billing/free-account.server'
 import { billingFailure, billingUser } from '@/lib/billing/route'
@@ -55,6 +56,7 @@ export async function POST(request: Request) {
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
       customer,
+      branding_settings: checkoutBranding(),
       line_items: [{ price: price.stripePriceId, quantity: 1 }],
       success_url: `${origin}${back}?${back.endsWith('billing') ? 'upgraded=1&' : ''}session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}${back}`,
