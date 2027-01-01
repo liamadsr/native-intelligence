@@ -1,14 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { memoryDb } from '@/test/memory-db'
 import { SMS_CONSENT_VERSION, verificationText } from '../consent'
-import { CODES_PER_PHONE_WINDOW, CODES_PER_IP_HOUR, checkWebCode, createOverOld, emailKnown, signInKnown, startOver, startWebCode, type WebCodeDeps } from '../phone-web-code'
+import { checkWebCode, oldHolder, emailKnown, signInKnown, startOver, startWebCode, type WebCodeDeps } from '../phone-web-code'
 
 /** A code on a page for somebody who isn't signed in: what it opens, and what it never does. */
 const PHONE = '+18455550142'
 const ORIGIN = 'https://nativeintelligence.dev'
 const T0 = Date.parse('2026-12-31T15:00:00Z')
-
-vi.mock('../signup-account', async (real) => ({ ...(await real<typeof import('../signup-account')>()), createPhoneAccount: vi.fn(async () => ({ ok: false, error: 'down' })) }))
 
 function bench(over: { linked?: boolean; address?: { email: string; google: boolean } | null; open?: boolean } = {}) {
   vi.stubEnv('RUN_SKILL_INTERNAL_SECRET', 'test-key')
@@ -18,10 +16,16 @@ function bench(over: { linked?: boolean; address?: { email: string; google: bool
     sms_message: [] as Record<string, unknown>[],
     text_signup_limits: [{ id: true, accounts_per_day: 50, day_cap_usd: 30, home_open: over.open ?? true }],
     text_signup_day: [],
+    connected_account: [] as Record<string, unknown>[],
   }
-  const spend = { ok: true }
-  const db = Object.assign(memoryDb(tables), { rpc: vi.fn(async () => ({ data: spend.ok, error: null })) }) as never
+  const spend = { ok: true, limit: '' }
   let now = T0
+  const db = Object.assign(memoryDb(tables), { rpc: vi.fn(async (name: string, a: Record<string, unknown>) => {
+      if (name !== 'take_phone_web_code') return { data: spend.ok, error: null }
+      if (spend.limit) return { data: spend.limit, error: null }
+      tables.phone_web_code.push({ id: `c${tables.phone_web_code.length}`, phone_e164: a.p_phone, intent: a.p_intent, challenge_hash: a.p_challenge_hash, code_hash: a.p_code_hash, consent_version: a.p_consent_version, ip_hash: a.p_ip_hash, attempts: 0, expires_at: new Date(now + 600_000).toISOString(), verified_at: null, consumed_at: null })
+      return { data: tables.phone_web_code.length === 1 ? 'first' : 'ok', error: null }
+    }) }) as never
   const send = vi.fn(async (_to: string, _text: string) => ({ ok: true as const, sid: 'SM' }))
   const session = vi.fn(async (_userId: string) => true)
   const make = vi.fn(async () => ({ ok: true as const, account: { userId: 'new', workspaceId: 'ws2', phone: PHONE } }))
@@ -30,7 +34,6 @@ function bench(over: { linked?: boolean; address?: { email: string; google: bool
   const deps: WebCodeDeps = { now: () => now, send: send as never, code: () => '482913', cannotText: async () => false, configured: () => true, session, make: make as never, welcome: welcome as never, address: (async () => over.address ?? null) as never, link: link as never }
   const start = async (intent: 'signup' | 'signin' = 'signup', more: Record<string, unknown> = {}) => {
     const r = await startWebCode(db, { phone: '(845) 555-0142', intent, consent: true, consentVersion: SMS_CONSENT_VERSION, ip: '192.0.2.1', ...more }, deps)
-    for (const row of tables.phone_web_code) if (!row.stamped) Object.assign(row, { created_at: new Date(now).toISOString(), attempts: 0, stamped: true })
     return r
   }
   const challenge = async (intent: 'signup' | 'signin' = 'signup') => {
@@ -80,13 +83,19 @@ describe('the code', () => {
     for (const b of [broke, land, stopped]) expect(b.send).not.toHaveBeenCalled()
   })
 
-  it('is limited per number and per address', async () => {
+  it('isn’t sent past a limit (the counting is the database’s: migration-764.pglite.test.ts)', async () => {
     const b = bench()
-    for (let i = 0; i < CODES_PER_PHONE_WINDOW; i++) expect((await b.start()).ok).toBe(true)
+    b.spend.limit = 'number_full'
     expect(await b.start()).toEqual({ ok: false, reason: 'limited' })
-    const ip = bench()
-    for (let i = 0; i < CODES_PER_IP_HOUR; i++) expect((await ip.start('signup', { phone: `845555010${i}` })).ok).toBe(true)
-    expect(await ip.start('signup', { phone: '8455550199' })).toEqual({ ok: false, reason: 'limited' })
+    expect(b.send).not.toHaveBeenCalled()
+  })
+
+  it('a full day says the same to a number with an account', async () => {
+    for (const linked of [true, false]) {
+      const b = bench({ linked })
+      b.tables.text_signup_limits[0].accounts_per_day = 0
+      expect(await b.start()).toEqual({ ok: false, reason: 'full' })
+    }
   })
 
   it('gives five tries and ten minutes, and works only in the browser that asked', async () => {
@@ -167,8 +176,30 @@ describe('what it opens', () => {
     const c = await b.challenge()
     expect(await b.check(c)).toEqual({ next: 'full' })
     expect(b.tables.phone_web_code[0].consumed_at).toBeNull()
-    const old = bench({ linked: true })
-    expect((await createOverOld(old.db, { phone: PHONE } as never)).ok).toBe(false)
-    expect(old.tables.user_phone).toHaveLength(1)
+  })
+
+  it('somebody who said stop after the code was sent gets no account and no text', async () => {
+    const b = bench()
+    const c = await b.challenge()
+    b.tables.sms_message.push({ direction: 'in', kind: 'stop', phone_e164: PHONE, created_at: '2026-12-31T15:01:00Z' })
+    expect(await b.check(c)).toEqual({ next: 'stopped' })
+    expect(b.make).not.toHaveBeenCalled()
+  })
+
+  it('when the new account isn’t made, the old one gets its number and connections back', async () => {
+    const b = bench({ linked: true })
+    b.tables.connected_account.push({ id: 'on', user_id: 'alex', is_enabled: true }, { id: 'off', user_id: 'alex', is_enabled: false })
+    const updateUserById = vi.fn(async () => ({ error: null }))
+    Object.assign(b.db, { auth: { admin: { getUserById: async () => ({ data: { user: { id: 'alex' } } }), updateUserById } } })
+    const old = oldHolder(b.db, async () => {
+      for (const c of b.tables.connected_account) c.is_enabled = false
+      return { ok: false, error: 'down' }
+    })
+    await old.create(b.db, { phone: PHONE } as never)
+    expect(b.tables.user_phone).toHaveLength(0)
+    await old.putBack()
+    expect(b.tables.user_phone).toMatchObject([{ user_id: 'alex', phone_e164: PHONE }])
+    expect(updateUserById).toHaveBeenCalledWith('alex', { phone: PHONE, phone_confirm: true })
+    expect(b.tables.connected_account.map((c) => c.is_enabled)).toEqual([true, false])
   })
 })

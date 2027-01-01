@@ -577,6 +577,8 @@ export function LoginForm({
     if (why === 'lost') document.cookie = `account_redirect=${encodeURIComponent('/account/new-number')};path=/;max-age=600;samesite=lax${window.location.protocol === 'https:' ? ';secure' : ''}`
     void handleGoogleSignIn()
   }
+  // Where the other sign-ins go: an invite, a shared page or an app that asked (never before the page is hydrated).
+  const phoneNext = hydrated ? resolvePostAuthRedirect(redirectPath, window.location.origin) : '/account'
   const withPhone = mode === 'signin' && phoneNumber !== null
   const inPhone = withPhone && phoneStage !== 'number'
 
@@ -795,7 +797,7 @@ export function LoginForm({
               <PhoneEntry
                 intent="signin"
                 number={phoneNumber}
-                next={(redirectPath && accountRedirectTarget(redirectPath)) || '/account'}
+                next={phoneNext}
                 onStage={setPhoneStage}
                 onGoogle={googleFromPhone}
                 onSignup={() => {

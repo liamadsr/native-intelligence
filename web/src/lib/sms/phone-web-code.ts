@@ -25,22 +25,15 @@ import { twilioConfig } from '@/lib/twilio/config'
 import { cannotGetTexts } from '@/lib/twilio/number-type'
 import { isNanpNumber, normalizeE164 } from '@/lib/twilio/phone'
 import { SMS_CONSENT_VERSION, verificationText } from './consent'
-import { PHONE_CODE_MAX_ATTEMPTS, PHONE_CODE_TTL_MS, codeKey, generatePhoneCode, hashPhoneCode, hashesMatch } from './phone-verification'
+import { PHONE_CODE_MAX_ATTEMPTS, codeKey, generatePhoneCode, hashPhoneCode, hashesMatch } from './phone-verification'
 import { makeTextAccount, welcomeTextAccount } from './setup/account'
 import { NUMBER_CHECK_USD, SEGMENT_USD, spendTextSignup } from './setup/store'
 import { createPhoneAccount } from './signup-account'
 import { placesLeft } from './signup'
-import { findLinkedPhone, recordOutbound, unlinkedNumberOptedOut } from './store'
+import { findLinkedPhone, recordOutbound, unlinkedNumberOptedOut, type LinkedPhone } from './store'
 
 const MINUTE = 60_000
-const DAY_MS = 24 * 60 * MINUTE
-/** Codes to one number, and from one address, whoever asks. */
-export const CODES_PER_PHONE_WINDOW = 3
-export const CODES_PER_PHONE_DAY = 10
-export const CODES_PER_IP_HOUR = 10
-export const CODES_PER_IP_DAY = 30
-/** Sign-in codes a day across all numbers: a ceiling on what texts a stranger can make us send. */
-export const SIGN_IN_CODES_PER_DAY = 500
+// How many codes one number, one address and everybody get is in take_phone_web_code (migration 764).
 /** After the right code, this long to answer what it asks. */
 export const PROVED_MS = 15 * MINUTE
 
@@ -58,7 +51,7 @@ export type Proved =
   | { next: 'second'; google: boolean }
   /** Signing in, and nobody has the number. */
   | { next: 'none' }
-  | { next: 'full' | 'recent' | 'failed' }
+  | { next: 'full' | 'recent' | 'stopped' | 'failed' }
 export type CheckWebCode = Proved | { next: 'wrong'; left: number } | { next: 'expired' | 'tries' }
 
 interface Row {
@@ -101,14 +94,6 @@ export async function homeSignupOpen(db: SupabaseClient): Promise<boolean> {
   }
 }
 
-async function countCodes(db: SupabaseClient, match: Partial<Record<'phone_e164' | 'ip_hash' | 'intent', string>>, sinceMs: number): Promise<number> {
-  let query = db.from('phone_web_code').select('id', { count: 'exact', head: true })
-  for (const [column, value] of Object.entries(match)) query = query.eq(column, value)
-  const { count, error } = await query.gte('created_at', new Date(sinceMs).toISOString())
-  if (error) throw new Error(`phone_web_code count failed: ${error.message}`)
-  return count ?? 0
-}
-
 /** Text a code. Never throws. */
 export async function startWebCode(
   db: SupabaseClient,
@@ -126,43 +111,34 @@ export async function startWebCode(
   const ipHash = args.ip ? createHmac('sha256', key).update(`phone-web-ip:${args.ip}`).digest('hex') : null
 
   try {
-    const [window, day, ipHour, ipDay, all] = await Promise.all([
-      countCodes(db, { phone_e164: phone }, now - PHONE_CODE_TTL_MS),
-      countCodes(db, { phone_e164: phone }, now - DAY_MS),
-      ipHash ? countCodes(db, { ip_hash: ipHash }, now - 60 * MINUTE) : 0,
-      ipHash ? countCodes(db, { ip_hash: ipHash }, now - DAY_MS) : 0,
-      signup ? 0 : countCodes(db, { intent: 'signin' }, now - DAY_MS),
-    ])
-    if (window >= CODES_PER_PHONE_WINDOW || day >= CODES_PER_PHONE_DAY || ipHour >= CODES_PER_IP_HOUR || ipDay >= CODES_PER_IP_DAY || all >= SIGN_IN_CODES_PER_DAY) {
-      if (all >= SIGN_IN_CODES_PER_DAY) console.error('[phone-web-code] ALERT the day’s sign-in codes are used up')
-      return { ok: false, reason: 'limited' }
-    }
     const linked = await findLinkedPhone(db, phone)
-    if (linked?.optedOut || (!linked && (await unlinkedNumberOptedOut(db, phone)))) return { ok: false, reason: 'stopped' }
+    if (await hasStopped(db, phone, linked)) return { ok: false, reason: 'stopped' }
+    // The same answer whether or not the number has an account.
+    if (signup && !(await homeOpen(db))) return { ok: false, reason: 'off' }
+    if (signup && !(await placesLeft(db, now))) return { ok: false, reason: 'full' }
+
+    const challenge = randomBytes(24).toString('base64url')
+    const code = (deps.code ?? generatePhoneCode)()
+    // Counted and written in one step, so a burst of requests can't pass the limits together.
+    const { data: took, error } = await db.rpc('take_phone_web_code', {
+      p_phone: phone,
+      p_intent: args.intent,
+      p_challenge_hash: challengeHash(challenge),
+      p_code_hash: codeHash(code, challenge, phone, key),
+      p_consent_version: signup ? SMS_CONSENT_VERSION : null,
+      p_ip_hash: ipHash,
+    })
+    if (error) throw new Error(`no code taken: ${error.message}`)
+    if (took === 'day_full') console.error('[phone-web-code] ALERT the day’s sign-in codes are used up')
+    if (took !== 'first' && took !== 'ok') return { ok: false, reason: 'limited' }
     if (signup) {
-      const { data: limits } = await db.from('text_signup_limits').select('home_open').maybeSingle<{ home_open: boolean }>()
-      if (limits?.home_open !== true) return { ok: false, reason: 'off' }
-      if (!linked && !(await placesLeft(db, now))) return { ok: false, reason: 'full' }
-      // The first code of the day asks what kind of number it is.
-      if (day === 0) {
+      // The number's first code of the day asks what kind of number it is.
+      if (took === 'first') {
         if (!(await spendTextSignup(db, null, 'check', NUMBER_CHECK_USD))) return { ok: false, reason: 'full' }
         if (await (deps.cannotText ?? cannotGetTexts)(phone)) return { ok: false, reason: 'cannot_text' }
       }
       if (!(await spendTextSignup(db, null, 'text', SEGMENT_USD))) return { ok: false, reason: 'full' }
     }
-
-    const challenge = randomBytes(24).toString('base64url')
-    const code = (deps.code ?? generatePhoneCode)()
-    const { error } = await db.from('phone_web_code').insert({
-      phone_e164: phone,
-      intent: args.intent,
-      challenge_hash: challengeHash(challenge),
-      code_hash: codeHash(code, challenge, phone, key),
-      consent_version: signup ? SMS_CONSENT_VERSION : null,
-      ip_hash: ipHash,
-      expires_at: new Date(now + PHONE_CODE_TTL_MS).toISOString(),
-    })
-    if (error) throw new Error(`phone_web_code insert failed: ${error.message}`)
     const sent = await (deps.send ?? sendSms)(phone, verificationText(code))
     if (!sent.ok) return { ok: false, reason: sent.reason === 'unsubscribed' ? 'stopped' : sent.reason === 'refused' ? 'cannot_text' : 'failed' }
     await recordOutbound(db, { phone, kind: 'verification', sid: sent.sid })
@@ -172,6 +148,14 @@ export async function startWebCode(
     return { ok: false, reason: 'failed' }
   }
 }
+
+const homeOpen = async (db: SupabaseClient) => {
+  const { data, error } = await db.from('text_signup_limits').select('home_open').maybeSingle<{ home_open: boolean }>()
+  return !error && data?.home_open === true
+}
+
+/** They told this number to stop. A link that is there says so itself; without one, their texts do. */
+const hasStopped = async (db: SupabaseClient, phone: string, linked: LinkedPhone | null) => linked?.optedOut === true || (!linked && (await unlinkedNumberOptedOut(db, phone)))
 
 async function rowOf(db: SupabaseClient, challenge: unknown): Promise<Row | null> {
   if (typeof challenge !== 'string' || !/^[A-Za-z0-9_-]{32}$/.test(challenge)) return null
@@ -267,13 +251,17 @@ async function openTheirs(db: SupabaseClient, row: Row, userId: string, now: num
 }
 
 async function makeNew(db: SupabaseClient, row: Row, origin: string, now: number, deps: WebCodeDeps): Promise<Proved> {
+  // They may have said stop since the code was sent.
+  if (await hasStopped(db, row.phone_e164, await findLinkedPhone(db, row.phone_e164))) return { next: 'stopped' }
   if (!row.consent_version || !(await takeRow(db, row, now))) return { next: 'failed' }
+  const old = oldHolder(db)
   const made = await (deps.make ?? makeTextAccount)(
     db,
     { phone: row.phone_e164, source: 'home', consentVersion: row.consent_version, ownerName: null, businessName: null, said: null, nowMs: now },
-    { create: createOverOld },
+    { create: old.create },
   )
   if (!made.ok) {
+    await old.putBack()
     // Theirs to try again with the same code.
     await db.from('phone_web_code').update({ consumed_at: null }).eq('id', row.id)
     return { next: made.reason === 'full' || made.reason === 'recent' ? made.reason : 'failed' }
@@ -286,17 +274,43 @@ async function makeNew(db: SupabaseClient, row: Row, origin: string, now: number
 /**
  * createPhoneAccount for a number another account still holds: the code has
  * just shown who has the phone now, so the old link goes first (nothing of that
- * account is opened or shown), and comes back if the new account isn't made.
+ * account is opened or shown). When the new account isn't made, whatever the
+ * step that failed, `putBack` gives the old one its number and its connections
+ * back (createPhoneAccount switches a phone-only account's off).
  */
-export const createOverOld: typeof createPhoneAccount = async (db, args) => {
-  const { data: held, error } = await db.from('user_phone').delete().eq('phone_e164', args.phone).select('*')
-  if (error) return { ok: false, error: `old link not removed: ${error.message}` }
-  const created = await createPhoneAccount(db, args)
-  if (!created.ok && held?.length) {
-    const { error: backError } = await db.from('user_phone').insert(held)
-    if (backError) console.error('[phone-web-code] ALERT old link not put back:', backError.message)
+export function oldHolder(db: SupabaseClient, make: typeof createPhoneAccount = createPhoneAccount) {
+  let held: Array<Record<string, unknown> & { user_id: string; phone_e164: string }> = []
+  let connections: string[] = []
+  const create: typeof createPhoneAccount = async (client, args) => {
+    const { data: links, error: readError } = await db.from('user_phone').select('user_id').eq('phone_e164', args.phone)
+    if (readError) return { ok: false, error: `old link not read: ${readError.message}` }
+    const users = ((links ?? []) as Array<{ user_id: string }>).map((l) => l.user_id)
+    if (users.length) {
+      const { data: on, error: onError } = await db.from('connected_account').select('id').in('user_id', users).eq('is_enabled', true)
+      if (onError) return { ok: false, error: `old connections not read: ${onError.message}` }
+      connections = ((on ?? []) as Array<{ id: string }>).map((c) => c.id)
+    }
+    const { data, error } = await db.from('user_phone').delete().eq('phone_e164', args.phone).select('*')
+    if (error) return { ok: false, error: `old link not removed: ${error.message}` }
+    held = (data ?? []) as typeof held
+    return make(client, args)
   }
-  return created
+  const putBack = async () => {
+    if (!held.length) return
+    try {
+      const { error } = await db.from('user_phone').insert(held)
+      if (error) throw new Error(error.message)
+      for (const link of held) {
+        const { data } = await db.auth.admin.getUserById(link.user_id)
+        // The number it signed up with, when that was taken off its sign-in too.
+        if (data.user && !data.user.email && !data.user.phone) await db.auth.admin.updateUserById(link.user_id, { phone: link.phone_e164, phone_confirm: true })
+      }
+      if (connections.length) await db.from('connected_account').update({ is_enabled: true }).in('id', connections)
+    } catch (err) {
+      console.error('[phone-web-code] ALERT the old account not put back whole:', err instanceof Error ? err.message : err)
+    }
+  }
+  return { create, putBack }
 }
 
 /** For a page: signs the browser in to a phone-only account. */

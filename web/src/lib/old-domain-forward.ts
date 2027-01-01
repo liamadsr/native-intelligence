@@ -88,6 +88,7 @@ export const ROUTES: Readonly<Record<string, RouteRule>> = {
   '': page('The home page.'),
   about: page('Marketing page.'),
   account: page('The app itself. Its API is under api/account, never forwarded.', {
+    'new-number': flow('account/new-number: where a Google sign-in returns for somebody replacing a lost number; it only passes on to /new-number.'),
     'enter-demo': flow('account/enter-demo: sets the active-workspace cookie of the domain it is called on, for a demo workspace\'s visitor.'),
   }),
   b: page('A guest\'s page for a meeting they booked; its buttons post to the API of the domain it was loaded from.'),
@@ -116,7 +117,7 @@ export const ROUTES: Readonly<Record<string, RouteRule>> = {
   mail: page('An email share link (/mail/s/<token>): the person opening it is read from the session of the domain it is on; its page reads the link through the API there.'),
   'meeting-notes': page('Marketing page.'),
   'new-number': page('Adding a new phone number to an account (a session cookie of that domain).'),
-  plan: page('The plan link our texts carry: it reads the session of the domain it was opened on.'),
+  plan: flow('The plan link our texts carry: it reads the session of the domain it was opened on.'),
   payments: page('A customer\'s payment and payment-setup pages, and where the payment provider returns; none of them reads a cookie.'),
   pricing: page('Marketing page.'),
   'release-notes': page('Marketing page.'),

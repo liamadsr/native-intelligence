@@ -6,7 +6,7 @@ import type { SetupFind, SetupStep } from '../store'
 export const PHONE = '+18455550142'
 export const LINKED = { userId: 'alex', workspaceId: 'ws', phone: PHONE } as never
 export const ORIGIN = 'https://nativeintelligence.dev'
-export const FIND: SetupFind = { accountId: 'mail-1', provider: 'google', threadId: 't1', messageId: 'm1', to: 'dana@example.com', subject: 'Arch for Saturday', who: 'Dana', reply: 'Hi Dana, yes, Saturday works.' }
+export const FIND: SetupFind = { accountId: 'mail-1', provider: 'google', threadId: 't1', messageId: 'm1', to: 'dana@example.com', subject: 'Arch for Saturday', who: 'Dana', reply: 'Hi Dana, yes, Saturday works.', shown: true, turn: 'SM1' }
 
 export function setupDb(step: SetupStep, over: Record<string, unknown> = {}) {
   const row: Record<string, unknown> = { id: 's1', phone_e164: PHONE, source: 'home', user_id: 'alex', workspace_id: 'ws', step, step_at: new Date().toISOString(), owner_name: 'Alex', asked_again: false, reminded_at: null, find: null, ...over }

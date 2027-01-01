@@ -29,6 +29,10 @@ export interface SetupFind {
   who?: string | null
   reply?: string
   rewords?: number
+  /** This very reply went out to them in a text: only then can a yes send it. */
+  shown?: boolean
+  /** The answer being worked on (its text's id): a job for any other one does nothing. */
+  turn?: string
   /** The sent mail's own id, kept before it is sent, so its fate can be asked. */
   ref?: string
 }
@@ -89,8 +93,10 @@ export async function moveSetup(
   from: readonly SetupStep[],
   to: SetupStep,
   patch: { ownerName?: string | null; askedAgain?: boolean; find?: SetupFind | null } = {},
+  /** Only while the row is on this answer. */
+  turn?: string,
 ): Promise<boolean> {
-  const { data, error } = await db
+  let query = db
     .from('text_signup')
     .update({
       step: to,
@@ -101,9 +107,17 @@ export async function moveSetup(
     })
     .eq('id', id)
     .in('step', [...from])
-    .select('id')
+  if (turn !== undefined) query = query.eq('find->>turn', turn)
+  const { data, error } = await query.select('id')
   if (error) throw new Error(`text_signup update failed: ${error.message}`)
   return Array.isArray(data) && data.length > 0
+}
+
+/** Note that the reply on show has reached them, when `text` held it. Throws on a failed write. */
+export async function markShown(db: SupabaseClient, userId: string, text: string): Promise<void> {
+  const now = await textSignupOf(db, userId)
+  if (now?.step !== 'reply' || !now.find.reply || now.find.shown || !text.includes(plainLetters(now.find.reply))) return
+  await moveSetup(db, now.id, ['reply'], 'reply', { find: { ...now.find, shown: true } })
 }
 
 /** Take the one reminder, once. */

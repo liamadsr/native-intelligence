@@ -26,7 +26,7 @@ export const SIGN_IN_LINKS_PER_HOUR = 3
 export const SIGN_IN_LINKS_PER_DAY = 10
 const HOUR_MS = 60 * 60_000
 
-/** Where an account's link may go: its sign-in address, or else the mailbox it connected. */
+/** Where an account's link may go: its sign-in address, or else the mailbox it connected (one that is switched off counts too: the code alone mustn't open that account). */
 export async function signInAddress(db: SupabaseClient, userId: string): Promise<{ email: string; google: boolean } | null> {
   const { data, error } = await db.auth.admin.getUserById(userId)
   if (error) throw new Error(`account read failed: ${error.message}`)
@@ -37,7 +37,6 @@ export async function signInAddress(db: SupabaseClient, userId: string): Promise
     .select('account_email')
     .eq('user_id', userId)
     .eq('capability', 'email')
-    .eq('is_enabled', true)
     .order('created_at', { ascending: false })
     .limit(1)
   if (mailError) throw new Error(`connected_account read failed: ${mailError.message}`)

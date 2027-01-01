@@ -43,6 +43,7 @@ const START_ERRORS: Record<string, string> = {
   failed: 'That didn’t work. Try again in a moment.',
 }
 const CHECK_ERRORS: Record<string, string> = {
+  stopped: 'That number asked us to stop texting. From that phone, text START to us, then try again.',
   expired: 'That code ran out. They last 10 minutes.',
   tries: 'That’s five tries. Wait 10 minutes for a new code, or sign up on the website.',
   full: START_ERRORS.full,

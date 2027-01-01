@@ -15,7 +15,7 @@ import { plainTextToHtml } from '@/lib/email/plain-text-to-html'
 import { DEFAULT_ASSISTANT_NAME } from '@/lib/voice/assistant-name'
 import { firstLook, rewordReply } from './first-look'
 import { firstName } from './read'
-import { claimReminder, moveSetup, sendSetupText, textSignupOf, type SetupFind, type TextSignup } from './store'
+import { claimReminder, markShown, moveSetup, plainLetters, sendSetupText, textSignupOf, type SetupFind, type TextSignup } from './store'
 import * as words from './words'
 
 export interface SetupJobDeps {
@@ -53,7 +53,8 @@ export async function runLook(db: SupabaseClient, userId: string, deps: SetupJob
   const look = account ? await (deps.look ?? firstLook)(db, signup, account.id) : ({ kind: 'unreadable' } as const)
   if (look.kind === 'found') {
     if (!(await moveSetup(db, signup.id, ['looking'], 'reply', { find: look.find }))) return 'moved'
-    await tell(deps)(db, signup, words.findText(look.words, look.find.reply!), `find-${signup.id}`)
+    const text = words.findText(look.words, look.find.reply!, look.find.to!)
+    if (await tell(deps)(db, signup, text, `find-${signup.id}`)) await markShown(db, userId, plainLetters(text))
     return 'found'
   }
   if (!(await moveSetup(db, signup.id, ['looking'], 'today'))) return 'moved'
@@ -63,18 +64,21 @@ export async function runLook(db: SupabaseClient, userId: string, deps: SetupJob
 
 /** The reply is settled: on to their customers, with what became of it. */
 async function settle(db: SupabaseClient, signup: TextSignup, said: string, deps: SetupJobDeps): Promise<void> {
-  if (await moveSetup(db, signup.id, ['working'], 'customers')) await tell(deps)(db, signup, `${said}\n\n${words.ASK_CUSTOMERS}`, `settled-${signup.id}`)
+  if (await moveSetup(db, signup.id, ['working'], 'customers', {}, signup.find.turn)) await tell(deps)(db, signup, `${said}\n\n${words.ASK_CUSTOMERS}`, `settled-${signup.id}`)
 }
 
 /** Back on show, to answer again. */
 async function showAgain(db: SupabaseClient, signup: TextSignup, find: SetupFind, said: string, key: string, deps: SetupJobDeps): Promise<void> {
-  if (await moveSetup(db, signup.id, ['working'], 'reply', { find })) await tell(deps)(db, signup, said, key)
+  // A new wording counts as shown once its text went out; an old one stays shown.
+  const shown = find.shown && find.reply === signup.find.reply
+  if (!(await moveSetup(db, signup.id, ['working'], 'reply', { find: { ...find, turn: undefined, shown } }, signup.find.turn))) return
+  if (await tell(deps)(db, signup, said, key)) await markShown(db, signup.userId, plainLetters(said))
 }
 
 /** Send the reply on show. Only ever after their SEND (conversation.ts moved the step). */
-export async function runSend(db: SupabaseClient, userId: string, deps: SetupJobDeps = {}): Promise<string> {
+export async function runSend(db: SupabaseClient, userId: string, turn: string, deps: SetupJobDeps = {}): Promise<string> {
   const signup = await textSignupOf(db, userId)
-  if (signup?.step !== 'working') return 'not_working'
+  if (signup?.step !== 'working' || signup.find.turn !== turn) return 'not_working'
   const { find } = signup
   if (!find.reply || !find.threadId || !find.to || !find.accountId) {
     await settle(db, signup, words.NOT_SENT, deps)
@@ -105,7 +109,7 @@ export async function runSend(db: SupabaseClient, userId: string, deps: SetupJob
 
   const account = await mailAccount(db, userId)
   const ref = makeRfcMessageId(account?.id === find.accountId ? account.email : null)
-  if (!(await moveSetup(db, signup.id, ['working'], 'working', { find: { ...find, ref } }))) return 'moved'
+  if (!(await moveSetup(db, signup.id, ['working'], 'working', { find: { ...find, ref } }, turn))) return 'moved'
   const subject = find.subject ?? ''
   try {
     await (deps.send ?? sendEmail)(userId, signup.workspaceId, {
@@ -135,9 +139,9 @@ export async function runSend(db: SupabaseClient, userId: string, deps: SetupJob
 }
 
 /** They said no: the reply goes to their own Drafts, and nowhere else. */
-export async function runLeave(db: SupabaseClient, userId: string, deps: SetupJobDeps = {}): Promise<string> {
+export async function runLeave(db: SupabaseClient, userId: string, turn: string, deps: SetupJobDeps = {}): Promise<string> {
   const signup = await textSignupOf(db, userId)
-  if (signup?.step !== 'working') return 'not_working'
+  if (signup?.step !== 'working' || signup.find.turn !== turn) return 'not_working'
   const { find } = signup
   let drafted = false
   try {
@@ -153,12 +157,12 @@ export async function runLeave(db: SupabaseClient, userId: string, deps: SetupJo
   return drafted ? 'drafted' : 'left'
 }
 
-export async function runReword(db: SupabaseClient, userId: string, change: string, deps: SetupJobDeps = {}): Promise<string> {
+export async function runReword(db: SupabaseClient, userId: string, turn: string, change: string, deps: SetupJobDeps = {}): Promise<string> {
   const signup = await textSignupOf(db, userId)
-  if (signup?.step !== 'working') return 'not_working'
+  if (signup?.step !== 'working' || signup.find.turn !== turn) return 'not_working'
   const reply = await (deps.reword ?? rewordReply)(db, signup, change)
   const rewords = (signup.find.rewords ?? 0) + 1
-  await showAgain(db, signup, { ...signup.find, rewords, ...(reply ? { reply } : {}) }, reply ? words.rewordedText(reply) : words.cantRewordText(signup.find.reply ?? ''), `reword-${signup.id}-${rewords}`, deps)
+  await showAgain(db, signup, { ...signup.find, rewords, ...(reply ? { reply } : {}) }, reply ? words.rewordedText(reply, signup.find.to ?? '') : words.cantRewordText(signup.find.reply ?? '', signup.find.to ?? ''), `reword-${signup.id}-${rewords}`, deps)
   return reply ? 'reworded' : 'kept'
 }
 

@@ -24,6 +24,7 @@
 --   claim_first_look             the one free look, once per account and mailbox.
 --   start_free_account           (746) also for an account with a confirmed phone
 --                                and no email, when it came through the door above.
+--   take_phone_web_code          counts and writes one code, in one step.
 --   account_for_sign_in_link     whose account an email opens.
 --   clear_phone_session_email    takes away the address a phone-only account is
 --                                lent for the moment its session is made.
@@ -348,6 +349,44 @@ begin
 end;
 $$;
 
+-- One code for a page: counted and written under one lock, so requests sent
+-- together can't pass the limits together. 'first' is the number's first code in
+-- a day, 'ok' another one; anything else says which limit was reached and writes
+-- nothing. Three per number in ten minutes and ten a day; ten an hour and thirty
+-- a day from one address; five hundred sign-in codes a day from everybody.
+create or replace function public.take_phone_web_code(
+  p_phone text, p_intent text, p_challenge_hash text, p_code_hash text, p_consent_version text, p_ip_hash text
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_day integer;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('phone_web_code'));
+  select count(*) into v_day from public.phone_web_code c where c.phone_e164 = p_phone and c.created_at > now() - interval '1 day';
+  if v_day >= 10 or (select count(*) from public.phone_web_code c where c.phone_e164 = p_phone and c.created_at > now() - interval '10 minutes') >= 3 then
+    return 'number_full';
+  end if;
+  if p_ip_hash is not null and (
+    (select count(*) from public.phone_web_code c where c.ip_hash = p_ip_hash and c.created_at > now() - interval '1 hour') >= 10
+    or (select count(*) from public.phone_web_code c where c.ip_hash = p_ip_hash and c.created_at > now() - interval '1 day') >= 30
+  ) then
+    return 'address_full';
+  end if;
+  if p_intent = 'signin' and (select count(*) from public.phone_web_code c where c.intent = 'signin' and c.created_at > now() - interval '1 day') >= 500 then
+    return 'day_full';
+  end if;
+  insert into public.phone_web_code (phone_e164, intent, challenge_hash, code_hash, consent_version, ip_hash, expires_at)
+  values (p_phone, p_intent, p_challenge_hash, p_code_hash, p_consent_version, p_ip_hash, now() + interval '10 minutes');
+  return case when v_day = 0 then 'first' else 'ok' end;
+end;
+$$;
+revoke execute on function public.take_phone_web_code(text, text, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.take_phone_web_code(text, text, text, text, text, text) to service_role;
+
 -- Whose account an email opens: the address they sign in with, or, for somebody
 -- who signed up with a phone, the mailbox they connected. The link goes to that
 -- address and nowhere else.
@@ -366,7 +405,7 @@ as $$
       from public.text_signup t
       join public.connected_account c on c.user_id = t.user_id
       join auth.users u on u.id = t.user_id
-     where lower(c.account_email) = lower(btrim(p_email)) and c.capability = 'email' and c.is_enabled and u.email is null
+     where lower(c.account_email) = lower(btrim(p_email)) and c.capability = 'email' and u.email is null
   ) found
   order by way, created_at desc
   limit 1;

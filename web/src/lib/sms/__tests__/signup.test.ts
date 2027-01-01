@@ -28,10 +28,10 @@ const ORIGIN = 'https://nativeintelligence.dev'
 const T0 = Date.parse('2026-12-29T23:12:00Z')
 const iso = (ms: number) => new Date(ms).toISOString()
 
-function harness(over: { capReached?: boolean } = {}) {
+function harness(over: { capReached?: boolean; broke?: boolean } = {}) {
   const tables = { phone_signup_code: [] as Record<string, unknown>[], user_phone: [] as Record<string, unknown>[], sms_message: [] as Record<string, unknown>[], text_signup_limits: [{ id: true, accounts_per_day: 50, day_cap_usd: 30, home_open: false }] as Record<string, unknown>[], text_signup_day: [] as Record<string, unknown>[], text_signup: [] as Record<string, unknown>[] }
   // 457's partial unique index: one pending row per number.
-  const db = memoryDb(tables, { unique: { phone_signup_code: (a: Record<string, unknown>, b: Record<string, unknown>) => a.phone_e164 === b.phone_e164 && !a.consumed_at && !b.consumed_at } } as never)
+  const db = Object.assign(memoryDb(tables, { unique: { phone_signup_code: (a: Record<string, unknown>, b: Record<string, unknown>) => a.phone_e164 === b.phone_e164 && !a.consumed_at && !b.consumed_at } } as never), { rpc: async () => ({ data: over.broke !== true, error: null }) }) as ReturnType<typeof memoryDb>
   let now = T0
   const text = (body: string, phone = PHONE) =>
     handleSignupText(
@@ -180,6 +180,8 @@ describe('the texts', () => {
     const day = harness()
     day.tables.text_signup_day.push({ day: iso(T0).slice(0, 10), accounts: 50, spent_usd: 0 })
     expect((await day.text('hi')).outcome).toBe('signup_limited')
+
+    expect((await harness({ broke: true }).text('hi')).reply).toBeNull()
 
     const global = harness({ capReached: true })
     expect(await global.text('hi')).toEqual({ outcome: 'signup_limited', reply: null })

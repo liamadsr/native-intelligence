@@ -77,8 +77,18 @@ describe.skipIf(!PGlite)('migration 764 on Postgres', () => {
     await db.exec(`insert into public.connected_account values ('${ANN}', 'ann@example.com', 'email', true), ('${BEN}', 'ben@example.com', 'email', true), ('${ANN}', 'off@example.com', 'email', false), ('${ANN}', 'jo@example.com', 'email', true)`)
     expect(await whose(' Ann@Example.com ')).toBe(ANN)
     expect(await whose('ben@example.com')).toBeNull()
-    expect(await whose('off@example.com')).toBeNull()
+    // Switched off, it is still theirs: the code alone mustn't be enough, and the link must work.
+    expect(await whose('off@example.com')).toBe(ANN)
     expect(await whose('jo@example.com')).toBe(MAIL)
+  })
+
+  it('counts and writes a code in one step: three a number, ten an address, and nothing past a limit', async () => {
+    let n = 0
+    const take = async (p: string, ip: string, intent = 'signup') => (await one<{ r: string }>(`select public.take_phone_web_code('${p}', '${intent}', '${String(++n).padStart(64, 'a')}', '${'b'.repeat(64)}', ${intent === 'signup' ? "'v'" : 'null'}, '${ip}') r`)).r
+    expect([await take(phone(1), 'i1'), await take(phone(1), 'i2'), await take(phone(1), 'i3'), await take(phone(1), 'i4')]).toEqual(['first', 'ok', 'ok', 'number_full'])
+    for (let k = 10; k < 20; k++) expect(await take(phone(k), 'same')).toBe('first')
+    expect(await take(phone(30), 'same')).toBe('address_full')
+    expect((await one<{ c: number }>('select count(*)::int c from public.phone_web_code')).c).toBe(13)
   })
 
   it('gives a place back only while no account was made with it', async () => {

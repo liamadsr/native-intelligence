@@ -6,8 +6,9 @@ export const TEXT_SETUP_REMIND_EVENT = 'text-setup/remind'
 
 export type SetupJob = { kind: 'look' } | { kind: 'send' } | { kind: 'leave' } | { kind: 'reword'; change: string }
 
+/** `key` names the answer the job is for: the row keeps the same one (SetupFind.turn), so a late job can't act for a newer answer. */
 export async function requestSetupJob(userId: string, job: SetupJob, key: string): Promise<void> {
-  await inngest.send({ name: TEXT_SETUP_JOB_EVENT, id: `text-setup-${job.kind}-${key}`, data: { userId, ...job } })
+  await inngest.send({ name: TEXT_SETUP_JOB_EVENT, id: `text-setup-${job.kind}-${key}`, data: { userId, turn: key, ...job } })
 }
 
 /** Guam and the Northern Marianas: ten hours ahead of UTC. Everywhere else +1 reaches is between UTC-10 and UTC-2:30. */

@@ -42,6 +42,7 @@ import { SMS_TEXT_SIGNUP_CONSENT_VERSION, SIGNUP_QUESTION_AGAIN_TEXT, SIGNUP_QUE
 import { countOutboundKindsSince, unlinkedNumberOptedOut } from './store'
 import { nameAndBusinessIn } from './setup/read'
 import { makeTextAccount, welcomeTextAccount } from './setup/account'
+import { SEGMENT_USD, segmentsOf, spendTextSignup } from './setup/store'
 
 /** How long the question waits for its answer, and how long a link works. */
 export const SIGNUP_TTL_MS = 24 * 60 * 60_000
@@ -86,6 +87,8 @@ export interface SignupDeps {
   countAllTextsSince(sinceMs: number): Promise<number>
   /** Whether the day still has a place for a new account. */
   placesLeft(): Promise<boolean>
+  /** Reserve what the reply costs from the day's money, before it is sent. */
+  reserve(text: string): Promise<boolean>
   pending(phone: string): Promise<PendingSignup | null>
   /** Store the number's pending sign-up in place of the one just read (`replaces`). False when a parallel text got there first. */
   store(row: { phone: string; tokenHash: string; ownerName: string | null; businessName: string | null; said: string | null; expiresAt: string; replaces: string | null }, nowMs: number): Promise<boolean>
@@ -199,7 +202,9 @@ export async function handleSignupText(input: { phone: string; text: string }, d
   const named = both?.name && both.business && both.business.length <= BUSINESS_NAME_MAX ? both.business : null
   const name = pending ? (corrected ?? pending.businessName ?? named ?? businessNameIn(input.text, pending.said !== null)) : null
   const token = (deps.token ?? newToken)()
-  const reply = await deps.autoReply('signup_code', name ? signupLinkText(`${deps.origin.replace(/\/$/, '')}/start/${token}`) : pending ? SIGNUP_QUESTION_AGAIN_TEXT : SIGNUP_QUESTION_TEXT)
+  const text = name ? signupLinkText(`${deps.origin.replace(/\/$/, '')}/start/${token}`) : pending ? SIGNUP_QUESTION_AGAIN_TEXT : SIGNUP_QUESTION_TEXT
+  if (!(await deps.reserve(text))) return { outcome: 'signup_limited', reply: null }
+  const reply = await deps.autoReply('signup_code', text)
   if (!reply) return { outcome: 'signup_limited', reply: null }
   const kept = !pending ? null : words([pending.said, said].filter(Boolean).join(' ')) || null
   // The question's row holds a token nobody was sent. Two texts at once: the first one's link stands, and this one is read again after it.
@@ -227,6 +232,7 @@ export function supabaseSignupDeps(supabase: SupabaseClient, args: { autoReply: 
     },
     countAllTextsSince: (sinceMs) => countOutboundKindsSince(supabase, ['signup_code'], sinceMs),
     placesLeft: () => placesLeft(supabase, args.now),
+    reserve: (text) => spendTextSignup(supabase, null, 'text', segmentsOf(text) * SEGMENT_USD),
     pending: async (phone) => {
       const { data, error } = await supabase
         .from('phone_signup_code')

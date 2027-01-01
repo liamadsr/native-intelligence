@@ -32,7 +32,7 @@ import { hasOutbound, recordOutbound, type LinkedPhone } from '../store'
 import { saveNames } from './account'
 import { requestSetupJob, scheduleReminder, type SetupJob } from './events'
 import { firstName, nameAndBusinessIn, readConnectAnswer, readCustomerSource, readDraftAnswer, readPlanAnswer } from './read'
-import { SEGMENT_USD, keepInThread, moveSetup, plainLetters, segmentsOf, spendTextSignup, textSignupOf, type TextSignup } from './store'
+import { SEGMENT_USD, keepInThread, markShown, moveSetup, plainLetters, segmentsOf, spendTextSignup, textSignupOf, type TextSignup } from './store'
 import * as words from './words'
 
 /** A job that hasn't come back by now is asked for again. */
@@ -117,6 +117,7 @@ export async function handleSetupText(db: SupabaseClient, input: { linked: Linke
   }
   await keepInThread(db, signup, reply, `re-${input.sid}`)
   await recordOutbound(db, { phone: input.linked.phone, kind: 'setup', userId: signup.userId })
+  await markShown(db, signup.userId, reply)
   return { handled: true, reply }
 }
 
@@ -170,12 +171,15 @@ async function answer(db: SupabaseClient, signup: TextSignup, input: { linked: L
 
     case 'reply': {
       const said = readDraftAnswer(text)
-      if (said === 'change' && (signup.find.rewords ?? 0) >= MAX_REWORDS) return words.cantRewordText(signup.find.reply ?? '')
-      if (!(await moveSetup(db, signup.id, ['reply'], 'working'))) return null
+      if (said === 'change' && (signup.find.rewords ?? 0) >= MAX_REWORDS) return words.cantRewordText(signup.find.reply ?? '', signup.find.to ?? '')
+      // The text that showed it never went out: show it before anything is done with it.
+      if (!signup.find.shown) return words.rewordedText(signup.find.reply ?? '', signup.find.to ?? '')
+      if (!(await moveSetup(db, signup.id, ['reply'], 'working', { find: { ...signup.find, turn: sid } }))) return null
       try {
         await job(said === 'send' ? { kind: 'send' } : said === 'no' ? { kind: 'leave' } : { kind: 'reword', change: text.slice(0, 600) })
       } catch (err) {
-        await moveSetup(db, signup.id, ['working'], 'reply')
+        // It may have been taken all the same: without its turn, it does nothing.
+        await moveSetup(db, signup.id, ['working'], 'reply', { find: { ...signup.find, turn: undefined } }, sid)
         throw err
       }
       return null
@@ -185,10 +189,10 @@ async function answer(db: SupabaseClient, signup: TextSignup, input: { linked: L
       if (!stale) return words.WORKING_TEXT
       // It was on its way out: the job asks the mailbox before anything else, and never sends twice.
       if (signup.find.ref) {
-        await job({ kind: 'send' }, staleKey)
+        if (await moveSetup(db, signup.id, ['working'], 'working', { find: { ...signup.find, turn: staleKey } })) await job({ kind: 'send' }, staleKey)
         return words.WORKING_TEXT
       }
-      return (await moveSetup(db, signup.id, ['working'], 'reply')) ? words.rewordedText(signup.find.reply ?? '') : null
+      return (await moveSetup(db, signup.id, ['working'], 'reply', { find: { ...signup.find, turn: undefined } }, signup.find.turn)) ? words.rewordedText(signup.find.reply ?? '', signup.find.to ?? '') : null
 
     case 'today': {
       if (readPlanAnswer(text) === 'later') return (await moveSetup(db, signup.id, ['today'], 'customers')) ? words.ASK_CUSTOMERS : null

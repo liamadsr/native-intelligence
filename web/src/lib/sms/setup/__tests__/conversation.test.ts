@@ -60,6 +60,23 @@ describe('the scripted conversation', () => {
     expect(t.row.step).toBe('working')
   })
 
+  it('a reply whose text never went out is shown first, not sent', async () => {
+    const t = talk('reply', { find: { ...FIND, shown: false } })
+    const again = await t.say('yes')
+    expect(again).toContain(FIND.reply)
+    expect(again).toContain('dana@example.com')
+    expect(t.job).not.toHaveBeenCalled()
+    await t.say('yes')
+    expect(t.job).toHaveBeenCalledTimes(1)
+  })
+
+  it('a job that may or may not have been taken loses its turn', async () => {
+    const t = talk('reply', { find: FIND }, { job: async () => Promise.reject(new Error('down')) })
+    await expect(t.say('SEND')).rejects.toThrow('down')
+    expect(t.row.step).toBe('reply')
+    expect((t.row.find as { turn?: string }).turn).toBeUndefined()
+  })
+
   it('a second SEND while the first is on its way starts nothing', async () => {
     const t = talk('reply', { find: FIND })
     await t.say('SEND')

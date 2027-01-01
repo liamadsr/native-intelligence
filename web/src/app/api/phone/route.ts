@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers'
+import { after } from 'next/server'
 import { badRequest, serverError } from '@/lib/api-errors'
 import { sendLostNumberLink } from '@/lib/auth/sign-in-link'
 import { isSameOriginPost } from '@/lib/links/same-origin'
@@ -61,7 +62,11 @@ export async function POST(req: Request) {
       return Response.json({ ok: await emailKnown(db, { challenge, origin, ...(typeof body.next === 'string' ? { next: body.next } : {}) }) })
     case 'lost':
       if (typeof body.email !== 'string') return badRequest('Enter your email')
-      if (allowed(`lost:${ip ?? '-'}`, 10)) await sendLostNumberLink(db, { email: body.email, origin })
+      {
+        // After the answer, so how long it takes says nothing about the address.
+        const email = body.email
+        if (allowed(`lost:${ip ?? '-'}`, 10)) after(() => sendLostNumberLink(db, { email, origin }))
+      }
       return Response.json({ ok: true })
     case 'again': {
       const { data, error } = await (await createClient()).auth.getUser()
