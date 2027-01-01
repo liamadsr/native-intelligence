@@ -58,6 +58,12 @@ import Foundation
         typing()
         files()
         pushPayloads()
+        list()
+        newLine()
+        readers()
+        searchWords()
+        narrowing()
+        recentSearches()
         pushTaps()
         presentation()
         permission()
@@ -331,6 +337,118 @@ extension TeamChatTests {
         for bad in ["javascript:alert(1)", "tel:5550100", "sms:5550100", "file:///etc/hosts", "dial8://capture", "https://", "not a link"] {
             check(TeamChatLinks.safeURL(bad) == nil, "\(bad) never opens")
         }
+    }
+}
+
+extension TeamChatTests {
+    static func list() {
+        let quiet = channel("a"), new = channel("b", unread: 2, threadUnread: 1), loud = channel("c", mentions: 1, notify: .muted), muted = channel("d", notify: .muted)
+        let all = [quiet, new, loud, muted]
+        equal(all.map(TeamChatList.count), [0, 2, 1, 0], "a row counts its own messages; a muted one only what mentions the person")
+        equal(TeamChatList.unread(all), 3, "the Unread card adds the rows up")
+        equal(TeamChatList.visible(all, folded: false).map(\.id), ["a", "b", "c", "d"], "open: every row")
+        equal(TeamChatList.visible(all, folded: true).map(\.id), ["b", "c"], "folded: what is new stays in view")
+        func thread(_ id: String, _ channel: String, unread: Int = 1, mentions: Int = 0) -> TeamChatThreadUnread { TeamChatThreadUnread(rootId: id, channelId: channel, unread: unread, mentions: mentions) }
+        equal(TeamChatList.threads([thread("1", "b"), thread("2", "d"), thread("3", "d", mentions: 1), thread("4", "gone"), thread("5", "a", unread: 0)], in: all).map(\.rootId), ["1", "3"],
+              "threads with something new, a muted channel's only when it mentions the person")
+        let once = TeamChatList.toggling(.people, in: "")
+        equal(TeamChatList.folded(once), [.people], "folding is kept")
+        equal(TeamChatList.folded(TeamChatList.toggling(.channels, in: once)), [.people, .channels], "both folded")
+        equal(TeamChatList.toggling(.people, in: once), "", "and opened again")
+        equal(TeamChatList.folded("people,nonsense"), [.people], "an unknown name is left out")
+
+        let answer = """
+        {"threads": [], "memberId": "M1", "channels": [
+          {"id": "1", "kind": "channel", "name": "launch", "unread": 0, "mentions": 0, "thread_unread": 0, "thread_mentions": 0, "notify": "all", "can_manage": true},
+          {"id": "2", "kind": "support", "name": null, "support": {"who": "x"}}, {"id": "3", "kind": "meeting", "name": "Monday"},
+          {"id": "4", "kind": "dm", "unread": 1, "mentions": 0, "thread_unread": 0, "thread_mentions": 0, "notify": "all"}]}
+        """
+        let read = try? JSONDecoder().decode(TeamChatChannelsResponse.self, from: Data(answer.utf8))
+        equal(read?.channels.map(\.id), ["1", "4"], "a kind the phone doesn't know never stops the list")
+        equal(read?.channels.map(\.canManage), [true, nil], "who may change the name and topic")
+    }
+
+    static func newLine() {
+        let gone = TeamChatMessage(id: "4", channelId: ch, authorMemberId: ana, body: "", createdAt: "2026-11-11T10:04:00Z", deletedAt: "2026-11-11T10:05:00Z")
+        let agent = TeamChatMessage(id: "5", channelId: ch, authorKind: "agent", authorMemberId: nil, agentForMemberId: me, body: "Done", mentions: [me], createdAt: "2026-11-11T10:05:00Z")
+        let rows = [row("1", at: "2026-11-11T10:01:00Z"), row("2", at: "2026-11-11T10:02:00Z"), row("3", at: "2026-11-11T10:03:00Z", by: me), gone, agent]
+        equal(TeamChatNew.first(in: rows, count: 2, me: me), "2", "the line skips the person's own and the deleted, and counts the agent's")
+        equal(TeamChatNew.first(in: rows, count: 0, me: me), nil, "nothing new, no line")
+        equal(TeamChatNew.first(in: rows, count: 9, me: me), nil, "further up than what is loaded: no line in the wrong place")
+        let two = TeamChatNew.messages(rows, of: channel(unread: 2), me: me)
+        equal(two.shown.map(\.id), ["2", "5"], "Unread shows what is new")
+        equal(two.more, 0, "and nothing more")
+        let many = TeamChatNew.messages(rows, of: channel(unread: 30), me: me, limit: 2)
+        equal(many.shown.map(\.id), ["2", "5"], "the newest of many")
+        equal(many.more, 28, "and how many more")
+        equal(TeamChatNew.messages(rows, of: channel(mentions: 1, notify: .muted), me: me).shown.map(\.id), ["5"], "a muted channel: only what mentions the person")
+        let replies = (1...6).map { row("r\($0)", at: "2026-11-11T11:0\($0):00Z") }
+        equal(TeamChatNew.replies(Array(replies.prefix(3)), unread: 1).hidden, 1, "three replies, the last two shown")
+        equal(TeamChatNew.replies(replies, unread: 3).shown.map(\.id), ["r4", "r5", "r6"], "every new reply")
+        equal(TeamChatNew.replies(replies, unread: 9).shown.count, 4, "four at most")
+        equal(TeamChatNew.replies(Array(replies.prefix(1)), unread: 1).hidden, 0, "one reply")
+    }
+
+    static func readers() {
+        let people = [me, ana].map { TeamChatMember(id: $0, userId: nil, displayName: $0 == me ? "Alex Rivera" : "Ana Ruiz", avatarUrl: nil) }
+        let team = TeamChatChannel(id: ch, kind: .channel, name: "x", topic: nil, teamId: "T1", dmMemberId: nil, lastMessageAt: nil, archivedAt: nil, unread: 0, mentions: 0, threadUnread: 0, threadMentions: 0, notify: .all)
+        equal(TeamChatPeople.readers(of: channel(), members: people, teams: [:])?.count, 2, "a channel for everyone")
+        equal(TeamChatPeople.readers(of: team, members: people, teams: ["t1": [ana]])?.map(\.id), [ana], "a team's channel: that team")
+        equal(TeamChatPeople.readers(of: team, members: people, teams: [:])?.count, nil, "a team not read yet is not everyone")
+        equal(TeamChatPeople.line(3, agent: "Joseph"), "3 people and Joseph", "under the name")
+        equal(TeamChatPeople.line(1, agent: "Joseph"), "1 person and Joseph", "one person")
+        equal(TeamChatPeople.line(nil, agent: "Joseph"), "One team and Joseph", "a team")
+        equal(TeamChatPeople.first("Theo Park"), "Theo", "a first name")
+    }
+
+    static func searchWords() {
+        func marked(_ text: String, _ query: String) -> [String] { TeamChatSearch.marks(in: text, for: query).map { String(text[$0]) } }
+        check(!TeamChatSearch.ready("v"), "one letter is too few")
+        check(!TeamChatSearch.ready(" # v "), "signs are no letters")
+        check(TeamChatSearch.ready("va"), "two are enough")
+        equal(TeamChatSearch.words("Big-van, 7!"), ["big", "van", "7"], "words as the server splits them")
+        equal(marked("Van, vans and a caravan", "van"), ["Van", "van"], "the start of a word, never its middle")
+        equal(marked("The big van is big", "van big"), ["big", "van", "big"], "every word typed")
+        equal(marked("Café on elm-street", "cafe str"), ["Café", "str"], "accents don't matter, and a dash starts a word")
+        equal(marked("vanilla", "van vani"), ["vani"], "the longer of two")
+        equal(marked("deliveries", ""), [], "nothing typed, nothing lit")
+        equal(marked("🚚 van 🌷", "van"), ["van"], "past an emoji")
+        check(TeamChatSearch.matches(["deliveries", "Vans and routes"], "del van"), "a word in the name, a word in the topic")
+        check(!TeamChatSearch.matches(["deliveries", nil], "del van"), "every word has to be there")
+        check(!TeamChatSearch.matches(["deliveries"], " "), "no words match nothing")
+    }
+
+    static func narrowing() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = TeamChatTime.date("2026-12-30T15:00:00Z")!
+        func found(_ id: String, _ at: String, by member: String? = ana, name: String = "Ana Ruiz", agent: Bool = false, in place: String = ch) -> TeamChatFound {
+            TeamChatFound(messageId: id, channelId: place, threadRootId: nil, text: "van", author: name, authorMemberId: member, isAgent: agent, createdAt: at, place: "#launch")
+        }
+        let all = [found("1", "2026-12-30T08:00:00Z"), found("2", "2026-12-28T08:00:00Z", in: "other"), found("3", "2026-12-24T00:00:00Z"),
+                   found("4", "2026-12-23T23:59:00Z", by: nil, name: "Juniper", agent: true), found("5", "2026-11-02T08:00:00Z", by: nil)]
+        func kept(_ narrow: TeamChatNarrow) -> [String] { all.filter { narrow.keeps($0, names: [ana: "Ana Ruiz", me: "Alex Rivera"], now: now, calendar: calendar) }.map(\.messageId) }
+        equal(kept(TeamChatNarrow()), ["1", "2", "3", "4", "5"], "nothing picked keeps everything")
+        check(!TeamChatNarrow().isOn, "nothing picked is not narrowed")
+        equal(kept(TeamChatNarrow(from: .member(ana))), ["1", "2", "3", "5"], "by who, by name where the message isn't read")
+        equal(kept(TeamChatNarrow(from: .member(me))), [], "nobody else's")
+        equal(kept(TeamChatNarrow(from: .agent)), ["4"], "the agent's")
+        equal(kept(TeamChatNarrow(place: "other")), ["2"], "by where")
+        equal(kept(TeamChatNarrow(when: .today)), ["1"], "today")
+        equal(kept(TeamChatNarrow(when: .week)), ["1", "2", "3"], "seven days, today one of them")
+        equal(kept(TeamChatNarrow(when: .older)), ["4", "5"], "before that")
+        equal(kept(TeamChatNarrow(from: .member(ana), place: ch, when: .older)), ["5"], "all three at once")
+    }
+
+    static func recentSearches() {
+        var kept: [String] = []
+        for words in ["van", "ribbon", "  Theo   Park ", "VAN", "x"] { kept = TeamChatRecent.adding(words, to: kept) }
+        equal(kept, ["VAN", "Theo Park", "ribbon"], "newest first, the same words once, one letter never")
+        for n in 1...9 { kept = TeamChatRecent.adding("order \(n)", to: kept) }
+        equal(kept.count, TeamChatRecent.limit, "only the last few")
+        equal(kept.first, "order 9", "the newest stays")
+        check(TeamChatRecent.key(person: "P1", workspace: "W1") != TeamChatRecent.key(person: "p1", workspace: "w2"), "another workspace has its own")
+        equal(TeamChatRecent.key(person: "P1", workspace: "W1"), "p1|w1", "one person in one workspace")
     }
 }
 

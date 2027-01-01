@@ -58,9 +58,12 @@ struct TeamChatChannel: Codable, Identifiable, Equatable {
     var threadUnread: Int
     var threadMentions: Int
     var notify: TeamChatNotifyLevel
+    /// Whether the person may change its name and topic (migration 714): who made it, an owner, an admin.
+    var canManage: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, kind, name, topic, unread, mentions, notify
+        case canManage = "can_manage"
         case teamId = "team_id"
         case dmMemberId = "dm_member_id"
         case lastMessageAt = "last_message_at"
@@ -305,6 +308,25 @@ struct TeamChatChannelsResponse: Decodable {
     let channels: [TeamChatChannel]
     let threads: [TeamChatThreadUnread]
     let memberId: String?
+
+    private enum CodingKeys: String, CodingKey { case channels, threads, memberId }
+    private struct Kind: Decodable { let kind: String }
+
+    /// The list also holds kinds the phone has no page for (a meeting's chat, support): those are left
+    /// out, and the rest still opens.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let kinds = try c.decode([Kind].self, forKey: .channels)
+        var rows = try c.nestedUnkeyedContainer(forKey: .channels)
+        var known: [TeamChatChannel] = []
+        for one in kinds {
+            if TeamChatChannelKind(rawValue: one.kind) == nil { _ = try rows.decode(Kind.self) }
+            else { known.append(try rows.decode(TeamChatChannel.self)) }
+        }
+        channels = known
+        threads = try c.decode([TeamChatThreadUnread].self, forKey: .threads)
+        memberId = try c.decodeIfPresent(String.self, forKey: .memberId)
+    }
 }
 
 struct TeamChatMessagesResponse: Decodable {
