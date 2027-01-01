@@ -2,6 +2,8 @@
 
 import { Link } from '@/components/link'
 import { accountRedirectTarget, formRedirectTarget, isInviteRedirectPath, isJoinLinkPath, isMcpTarget, mcpRedirectTarget, resolvePostAuthRedirect, signInReturnUrl } from '@/lib/auth/login-redirect'
+import { GoogleMark } from '@/components/google-mark'
+import { PhoneEntry, type PhoneStage } from '@/components/phone-entry/phone-entry'
 import { Logo } from '@/components/logo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -92,6 +94,7 @@ export function LoginForm({
   chatGptSignIn = false,
   googleOnNi = false,
   openSignup = false,
+  phoneNumber = null,
 }: {
   /** Address an admin signup invite was issued for (resolved by the page). */
   invitedEmail?: string | null
@@ -102,6 +105,8 @@ export function LoginForm({
   googleOnNi?: boolean
   /** Any address may sign up, with no card (lib/billing/free-account, decided by the page). */
   openSignup?: boolean
+  /** Our number, when texting is set up: signing in with a phone number. */
+  phoneNumber?: string | null
 } = {}) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -142,6 +147,8 @@ export function LoginForm({
   const [email, setEmail] = useState(invitedEmail ?? '')
   const [password, setPassword] = useState('')
   const [isDesktop, setIsDesktop] = useState(false)
+  // Past the number, the phone's own steps are all the card shows.
+  const [phoneStage, setPhoneStage] = useState<PhoneStage>('number')
   // False in the SSR HTML, true only once React has hydrated and attached
   // the form's onSubmit. E2E waits on the resulting data-hydrated attribute:
   // the inputs and the submit button are interactive-looking in the server
@@ -565,6 +572,16 @@ export function LoginForm({
     setEmailLoading(false)
   }
 
+  /** Somebody replacing a lost number comes back from Google to the page that adds the new one. */
+  function googleFromPhone(why: 'second' | 'lost') {
+    if (why === 'lost') document.cookie = `account_redirect=${encodeURIComponent('/account/new-number')};path=/;max-age=600;samesite=lax${window.location.protocol === 'https:' ? ';secure' : ''}`
+    void handleGoogleSignIn()
+  }
+  // Where the other sign-ins go: an invite, a shared page or an app that asked (never before the page is hydrated).
+  const phoneNext = hydrated ? resolvePostAuthRedirect(redirectPath, window.location.origin) : '/account'
+  const withPhone = mode === 'signin' && phoneNumber !== null
+  const inPhone = withPhone && phoneStage !== 'number'
+
   const isPasswordMode = mode === 'signin' || mode === 'signup'
   // Open sign-up, not an invite: the account they get is the free one.
   const freeSignup = mode === 'signup' && openSignup && !viaInvite
@@ -642,10 +659,10 @@ export function LoginForm({
           </div>
         ) : (
           <>
-        <h1 className={TITLE}>
+        <h1 className={cn(TITLE, inPhone && 'sr-only')}>
           {mode === 'signup' ? 'Create your account' : 'Sign In'}
         </h1>
-        <p className="mt-2.5 text-center text-base/6 text-balance">
+        <p className={cn('mt-2.5 text-center text-base/6 text-balance', inPhone && 'hidden')}>
           {freeSignup
             ? FREE_ACCOUNT_LINE
             : mode === 'signup'
@@ -674,7 +691,7 @@ export function LoginForm({
             </div>
           )}
 
-          <div className="space-y-3">
+          <div className={cn('space-y-3', inPhone && 'hidden')}>
             <Button
               type="button"
               variant="secondary"
@@ -682,24 +699,7 @@ export function LoginForm({
               disabled={oauthLoading !== null || emailLoading}
               onClick={handleGoogleSignIn}
             >
-              <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
-                  fill="#4285F4"
-                />
-                <path
-                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                  fill="#34A853"
-                />
-                <path
-                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                  fill="#FBBC05"
-                />
-                <path
-                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                  fill="#EA4335"
-                />
-              </svg>
+              <GoogleMark />
               {oauthLoading === 'google' ? oauthBusyLabel : freeSignup ? 'Continue with Google' : 'Sign in with Google'}
             </Button>
 
@@ -721,14 +721,14 @@ export function LoginForm({
             )}
           </div>
 
-          <p className="my-4 text-center text-sm text-muted-foreground">or</p>
+          <p className={cn('my-4 text-center text-sm text-muted-foreground', inPhone && 'hidden')}>or</p>
 
           <form
             onSubmit={submitHandler}
             data-hydrated={hydrated ? 'true' : undefined}
             // Until it can check for itself, the browser does.
             noValidate={hydrated}
-            className="space-y-3.5"
+            className={cn('space-y-3.5', inPhone && 'hidden')}
           >
             <div className="grid gap-1.5">
               <Label htmlFor="email">Email</Label>
@@ -791,7 +791,24 @@ export function LoginForm({
             </Button>
           </form>
 
-          <div className="mt-5 space-y-3 text-center text-sm text-muted-foreground">
+          {withPhone && (
+            <div className={cn(!inPhone && 'mt-5')}>
+              {!inPhone && <p className="mb-4 text-center text-sm text-muted-foreground">or with your phone</p>}
+              <PhoneEntry
+                intent="signin"
+                number={phoneNumber}
+                next={phoneNext}
+                onStage={setPhoneStage}
+                onGoogle={googleFromPhone}
+                onSignup={() => {
+                  setPhoneStage('number')
+                  switchMode('signup')
+                }}
+              />
+            </div>
+          )}
+
+          <div className={cn('mt-5 space-y-3 text-center text-sm text-muted-foreground', inPhone && 'hidden')}>
             {freeSignup && <p className="text-balance">{FREE_ACCOUNT_NO_CLAUDE_LINE}</p>}
             {mode === 'signin' && (
               <>

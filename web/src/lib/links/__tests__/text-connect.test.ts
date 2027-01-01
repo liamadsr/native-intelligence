@@ -54,11 +54,13 @@ describe('the link starts the provider sign-in', () => {
     expect(startConnectFromLink({ ...LINK, payload: { provider: 'google' } })).toEqual({ ok: false, error: 'bad_link' })
   })
 
-  it("the page's copy names the provider and says the password stays on its page", () => {
+  it("the page's copy says what it is for, that nothing is sent, and how to undo it", () => {
     expect(LINK_PURPOSES.oauth_connect.view(LINK)).toEqual({
-      title: 'Connect Google',
-      body: "Your Native Intelligence agent will be able to read your email and calendar. You sign in on Google's own page: Native Intelligence never sees your password.",
-      button: 'Continue to Google',
+      title: 'Let Joseph read your Gmail and calendar',
+      body: 'Finds who’s waiting on you and writes a reply.',
+      facts: ['Sends nothing until you say so.', 'You can disconnect it in Settings whenever you like.'],
+      button: 'Continue with Google',
+      google: true,
     })
     const started = LINK_PURPOSES.oauth_connect.start(LINK)
     expect(started.ok && started.oauthNonce).toBeTruthy()
@@ -104,7 +106,7 @@ describe('the callback for a texted link', () => {
     expect(second.nonce).toBe(one.nonce)
     expect(new URL(one.redirect).searchParams.get('login_hint')).toBe('jane@brightweave.com')
     const two = await handleTextConnectCallback({ provider: 'google', code: 'c2', error: null, state: second, cookieNonce: one.nonce! }, d)
-    expect(two).toEqual({ redirect: '/l/done?status=connected', nonce: null, status: 'connected' })
+    expect(two).toEqual({ redirect: '/l/done?status=connected&mail=google', nonce: null, status: 'connected' })
     expect(confirmed[1]).toEqual({ userId: 'user-1', workspaceId: 'ws-1', provider: 'google', capabilities: ['calendar'], email: 'jane@brightweave.com', messageKey: second.nonce, first: false, pending: [] })
   })
 

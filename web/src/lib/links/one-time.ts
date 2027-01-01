@@ -27,13 +27,14 @@ export const ONE_TIME_LINK_TTL_MS = 15 * 60_000
 /** The longest a caller may ask a link to live. */
 export const ONE_TIME_LINK_MAX_TTL_MS = 24 * 60 * 60_000
 
-/** What a link may do (migration 457's check). */
-export const ONE_TIME_LINK_PURPOSES = ['oauth_connect'] as const
+/** What a link may do (the check of migrations 457 and 764). */
+export const ONE_TIME_LINK_PURPOSES = ['oauth_connect', 'customer_list', 'sign_in'] as const
 export type OneTimeLinkPurpose = (typeof ONE_TIME_LINK_PURPOSES)[number]
 
-/** The token's bytes: 18 → 24 base64url characters. */
+/** The token's bytes: 18 → 24 base64url characters. A sign-in's has 24 → 32, which the edge's log rule blanks (deploy/edge/Caddyfile). */
 const TOKEN_BYTES = 18
-const TOKEN_SHAPE = /^[A-Za-z0-9_-]{24}$/
+const SIGN_IN_TOKEN_BYTES = 24
+const TOKEN_SHAPE = /^(?:[A-Za-z0-9_-]{24}|[A-Za-z0-9_-]{32})$/
 
 /** A link, as its purpose reads it. */
 export interface OneTimeLink {
@@ -100,7 +101,7 @@ export async function createOneTimeLink(
   if (!isOneTimeLinkPurpose(args.purpose)) return { ok: false, error: 'unknown purpose' }
   const ttl = Math.min(Math.max(args.ttlMs ?? ONE_TIME_LINK_TTL_MS, 60_000), ONE_TIME_LINK_MAX_TTL_MS)
   const now = (deps.now ?? Date.now)()
-  const token = (deps.token ?? (() => randomBytes(TOKEN_BYTES).toString('base64url')))()
+  const token = (deps.token ?? (() => randomBytes(args.purpose === 'sign_in' ? SIGN_IN_TOKEN_BYTES : TOKEN_BYTES).toString('base64url')))()
   if (!isLinkToken(token)) return { ok: false, error: 'bad token' }
   const expiresAt = new Date(now + ttl).toISOString()
   try {

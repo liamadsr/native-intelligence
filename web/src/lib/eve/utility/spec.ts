@@ -74,6 +74,8 @@ import {
   draftReviewInstructions,
   emailDraftReplyInstructions,
   leadReplyInstructions,
+  setupFirstLookInstructions,
+  setupRewordInstructions,
   meetingCondenseInstructions,
   outreachDraftInstructions,
 } from './prompts'
@@ -520,6 +522,30 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     systemPrompt: (p) => leadReplyInstructions(p.userName, p.channel),
     maxSteps: TEXT_MAX_STEPS,
     maxOutputTokens: 600,
+    timeoutMs: 45_000,
+    privateRouting: true,
+  },
+  // Signing up by text (src/lib/sms/setup/first-look.ts): a few waiting email
+  // threads to the one that matters most and a reply; then that reply changed
+  // as its owner asked. Other people's mail, so private hosts only. Their price
+  // is reserved before each call (TEXT_SETUP_AI_USD): keep the limits here in step.
+  setup_first_look: {
+    surface: 'drafting',
+    feature: 'setup_first_look',
+    requiredParams: ['userName'],
+    systemPrompt: (p) => setupFirstLookInstructions(p.userName, p.business),
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 700,
+    timeoutMs: 60_000,
+    privateRouting: true,
+  },
+  setup_reword: {
+    surface: 'drafting',
+    feature: 'setup_reword',
+    requiredParams: ['userName'],
+    systemPrompt: (p) => setupRewordInstructions(p.userName),
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 500,
     timeoutMs: 45_000,
     privateRouting: true,
   },

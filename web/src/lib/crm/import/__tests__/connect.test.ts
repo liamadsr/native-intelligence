@@ -37,7 +37,7 @@ describe('texted links for the places customers are kept', () => {
     ])
     expect(db.rows.every((r) => r.purpose === 'oauth_connect')).toBe(true)
     expect(LINK_PURPOSES.oauth_connect.view(link({ provider: 'google', capabilities: ['contacts'] }))?.title).toBe('Connect Google Contacts')
-    expect(LINK_PURPOSES.oauth_connect.view(link({ provider: 'google', capabilities: ['email', 'calendar'] }))?.title).toBe('Connect Google')
+    expect(LINK_PURPOSES.oauth_connect.view(link({ provider: 'google', capabilities: ['email', 'calendar'] }))?.title).toBe('Let Joseph read your Gmail and calendar')
   })
 
   it('a HubSpot link starts HubSpot\'s sign-in for the CRM, and its page says it only reads', () => {

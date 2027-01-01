@@ -33,6 +33,11 @@ export default function robots(): MetadataRoute.Robots {
           '/join/',
           // A time offer's page and a guest's manage page: one person's link each.
           '/t/',
+          // A sign-up by text: one person's link (noindex too).
+          '/start/',
+          // Somebody's own way to add a new number, and the plan link our texts carry.
+          '/new-number',
+          '/plan',
           '/b/',
           // A meeting link's page (each is noindex and no-referrer too).
           '/m/',

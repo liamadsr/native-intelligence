@@ -26,7 +26,7 @@ import { tellScreens } from './store'
 import type { LeadRow } from './types'
 
 /** Failures that say the mail did not go out: before the send itself, or the mail server refused it. */
-const NOT_SENT = /^(No email integration connected|Connected email account unavailable|Outlook (createReply|reply patch|draft create|attachment) error|(Gmail|Outlook|Outlook reply) send error: 4\d\d)/
+export const NOT_SENT = /^(No email integration connected|Connected email account unavailable|Outlook (createReply|reply patch|draft create|attachment) error|(Gmail|Outlook|Outlook reply) send error: 4\d\d)/
 
 const NOT_KNOWN = 'We couldn’t tell if that went out. Look in your sent mail before you send it again'
 

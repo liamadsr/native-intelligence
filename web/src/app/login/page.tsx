@@ -4,6 +4,7 @@ import { resolveSignupInvite } from '@/lib/admin/signup-invites'
 import { isGoogleSignInEnabled } from '@/lib/auth/google-sign-in'
 import { isChatGptSignInEnabled } from '@/lib/chatgpt/config'
 import { openSignupOn } from '@/lib/billing/free-account.server'
+import { twilioConfig, twilioPhoneNumber } from '@/lib/twilio/config'
 import { redirect } from 'next/navigation'
 import { accountRedirectTarget } from '@/lib/auth/login-redirect'
 import { LoginForm } from './login-form'
@@ -54,6 +55,7 @@ export default async function AccountLoginPage({
       chatGptSignIn={isChatGptSignInEnabled()}
       googleOnNi={isGoogleSignInEnabled()}
       openSignup={await openSignupOn()}
+      phoneNumber={twilioConfig() ? twilioPhoneNumber() : null}
     />
   )
 }

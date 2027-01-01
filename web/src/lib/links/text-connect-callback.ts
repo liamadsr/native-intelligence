@@ -59,8 +59,8 @@ export interface TextConnectCallbackResult {
 }
 
 /** The flow's end: /l/done, the cookie cleared (or left alone, for a browser that didn't start this flow). */
-function done(status: 'connected' | 'partial' | 'failed', opts: { keepCookie?: boolean } = {}): TextConnectCallbackResult {
-  return { redirect: `${TEXT_CONNECT_DONE_PATH}?status=${status}`, nonce: opts.keepCookie ? undefined : null, status }
+function done(status: 'connected' | 'partial' | 'failed', opts: { keepCookie?: boolean; mail?: string | null } = {}): TextConnectCallbackResult {
+  return { redirect: `${TEXT_CONNECT_DONE_PATH}?status=${status}${opts.mail ? `&mail=${opts.mail}` : ''}`, nonce: opts.keepCookie ? undefined : null, status }
 }
 
 export async function handleTextConnectCallback(input: TextConnectCallbackInput, deps: TextConnectCallbackDeps): Promise<TextConnectCallbackResult> {
@@ -97,5 +97,5 @@ export async function handleTextConnectCallback(input: TextConnectCallbackInput,
     pending: next ? state.then.filter((c) => isValidCapability(c) && c !== capability) : [],
   })
   if (next) return { redirect: next.authUrl, nonce: next.nonce, status: 'next' }
-  return done('connected')
+  return done('connected', { mail: [...state.done, capability].includes('email') ? provider : null })
 }

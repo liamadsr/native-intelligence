@@ -19,7 +19,8 @@
  *   3. the compliance keywords, before anything else the text could mean
  *      (../twilio/keywords.ts): STOP sets the opt-out and says nothing back
  *      (the carrier and Twilio send the mandated confirmation, and nothing
- *      may follow it); START / UNSTOP clear it and say so (YES too, but only
+ *      may follow it; "stop texting me" in plain words is a stop too, and
+ *      is confirmed here, once, because they don't answer that); START / UNSTOP clear it and say so (YES too, but only
  *      for a sender that is opted out, as Twilio does; any other YES is a
  *      message for the agent); HELP answers. Per number, as the carrier
  *      enforces it (Twilio's opt-out is per sending number): to the Native Intelligence
@@ -43,8 +44,8 @@
  *   6. a number no one linked may be a guest's (guest access,
  *      src/lib/guests/texting.ts): an active guest's text goes to their own
  *      agent, an invite code activates them, a JOIN asks an owner. Otherwise
- *      it is someone signing up (./signup.ts): their text gets a sign-up
- *      code, and the code texted back makes their account. (Without the
+ *      it is someone signing up (./signup.ts): they are asked what their
+ *      business is called, and the answer gets the link that makes their account. (Without the
  *      `signupText` dep: ONE reply pointing to Settings → Phone, ever, then
  *      silence.);
  *   7. a reply saying yes or no to one of the sender's pending approvals by
@@ -53,6 +54,8 @@
  *   8. a person no longer in their number's workspace (on a business's
  *      number: that business's) gets one notice a day;
  *   9. a text with no words (a picture alone) gets a short note;
+ *  9b. somebody who signed up with their phone and has no plan yet is in the
+ *      scripted setup (./setup/conversation.ts), which answers;
  *  10. otherwise the text is delivered: written into the person's home thread
  *      as their message and a text turn is requested (`deliverText`). The turn
  *      never runs inside the webhook.
@@ -66,13 +69,15 @@
  * {@link supabaseInboundDeps} is the real store.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { classifySmsKeyword } from '@/lib/twilio/keywords'
+import { classifySmsKeyword, isPlainStop } from '@/lib/twilio/keywords'
 import { isE164, isNanpNumber, normalizeE164 } from '@/lib/twilio/phone'
 import { twilioPhoneNumber } from '@/lib/twilio/config'
 import { TEXT_MAX_CHARS } from '@/lib/chat/text-turn'
 import { answerApprovalByText, supabaseTextApprovalDeps, textApprovalHandled, type TextApprovalResult } from './approvals'
 import { HELP_REPLY } from './consent'
 import type { SignupOutcome, SignupResult } from './signup'
+import type { SetupTextResult } from './setup/conversation'
+import { STOPPED_TEXT } from './setup/words'
 import { handleGuestText, supabaseGuestTextDeps, type GuestTextDeps, type GuestTextOutcome, type GuestTextResult } from '@/lib/guests/texting'
 import { setGuestOptOut } from '@/lib/guests/store'
 import { findBusinessNumber, type BusinessNumber } from '@/lib/customers/numbers'
@@ -203,6 +208,11 @@ export interface InboundDeps {
     input: { number: BusinessNumber; phone: string; text: string; sid: string | null; numMedia: number },
     tools: Pick<BusinessTextDeps, 'autoReply' | 'noticedSince'>,
   ): Promise<BusinessTextResult | null>
+  /**
+   * A text from somebody whose setup by text is still running, or whose free
+   * part is over (./setup/conversation.ts). `handled: false`: it is for their agent.
+   */
+  setupText?(args: { linked: LinkedPhone; text: string; sid: string }): Promise<SetupTextResult>
   /** Write the text into the person's home thread and request its turn. */
   deliverText(args: { linked: LinkedPhone; text: string; sid: string }): Promise<void>
   /** The app's origin, for the links in the replies. */
@@ -231,6 +241,7 @@ export type InboundOutcome =
   | 'codes_paused'
   | 'code_needed'
   | 'queued'
+  | 'setup'
   | GuestTextOutcome
   | BusinessTextOutcome
 
@@ -311,6 +322,9 @@ export async function handleInboundSms(input: InboundSms, deps: InboundDeps): Pr
     const optedOut = linked ? linked.optedOut : await deps.unlinkedNumberOptedOut(phone)
     keyword = optedOut ? 'start' : null
   }
+  // "Stop texting me": a stop too, on the Native Intelligence number, which says so itself (no carrier does for these words).
+  const plainStop = keyword === null && !business && isPlainStop(input.body)
+  if (plainStop) keyword = 'stop'
   const recorded = await deps.recordInbound({ phone, kind: keyword ?? 'text', sid: input.sid })
   if (recorded === 'duplicate') return { outcome: 'duplicate', reply: null }
 
@@ -326,7 +340,7 @@ export async function handleInboundSms(input: InboundSms, deps: InboundDeps): Pr
     }
     await deps.setGuestOptOut?.(phone, optedOut).catch(() => {})
     if (optedOut && business && !linked) await deps.customerStopped?.(business, phone).catch(() => {})
-    if (optedOut) return { outcome: 'stop', reply: null }
+    if (optedOut) return { outcome: 'stop', reply: plainStop ? await autoReply(deps, phone, 'auto_reply', STOPPED_TEXT, now) : null }
     return { outcome: 'start', reply: answeredByTwilio ? null : await autoReply(deps, phone, 'auto_reply', business ? businessStartReply(business.name) : START_REPLY, now) }
   }
   if (keyword === 'help') {
@@ -426,6 +440,16 @@ export async function handleInboundSms(input: InboundSms, deps: InboundDeps): Pr
     return input.numMedia > 0 ? { outcome: 'no_text', reply: NO_TEXT_REPLY } : { outcome: 'no_text', reply: null }
   }
 
+  if (deps.setupText && !business) {
+    try {
+      const setup = await deps.setupText({ linked, text, sid: input.sid })
+      if (setup.handled) return { outcome: 'setup', reply: setup.reply }
+    } catch (err) {
+      await deps.forgetInbound(input.sid).catch(() => {})
+      throw err
+    }
+  }
+
   try {
     await deps.deliverText({ linked, text, sid: input.sid })
   } catch (err) {
@@ -441,11 +465,12 @@ export async function handleInboundSms(input: InboundSms, deps: InboundDeps): Pr
 /** The real store behind {@link handleInboundSms}, on the service client. */
 export function supabaseInboundDeps(
   supabase: SupabaseClient,
-  args: { origin: string; deliverText: InboundDeps['deliverText']; signupText?: InboundDeps['signupText'] },
+  args: { origin: string; deliverText: InboundDeps['deliverText']; signupText?: InboundDeps['signupText']; setupText?: InboundDeps['setupText'] },
 ): InboundDeps {
   return {
     saveTextedFiles: ({ linked, media }) => saveTextedFiles(supabase, { userId: linked.userId, media }),
     ...(args.signupText ? { signupText: args.signupText } : {}),
+    ...(args.setupText ? { setupText: args.setupText } : {}),
     recordInbound: (row) => recordInbound(supabase, row),
     forgetInbound: (sid) => forgetInbound(supabase, sid),
     findLinkedPhone: (phone) => findLinkedPhone(supabase, phone),

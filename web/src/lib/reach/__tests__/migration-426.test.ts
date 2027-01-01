@@ -18,10 +18,10 @@ const BODY = SQL.split('\n')
 
 // The kinds as of 426. 428 adds the guests' (guest_*): src/lib/guests/__tests__/guest-plumbing.test.ts pins those;
 // 454 adds 'away' (src/lib/presence/__tests__/migration-454.test.ts); 457 the sign-up kinds
-// (src/lib/sms/__tests__/migration-457.test.ts).
+// (src/lib/sms/__tests__/migration-457.test.ts); 764 'setup'.
 type GuestKind = `guest_${string}`
 const INBOUND: Record<Exclude<SmsInboundKind, GuestKind | 'signup_code_miss'>, true> = { text: true, stop: true, start: true, help: true, unknown: true, limited: true, approval: true, code_miss: true }
-const OUTBOUND: Record<Exclude<SmsOutboundKind, GuestKind | 'away' | 'signup_code' | 'connected'>, true> = {
+const OUTBOUND: Record<Exclude<SmsOutboundKind, GuestKind | 'away' | 'signup_code' | 'connected' | 'setup'>, true> = {
   verification: true,
   welcome: true,
   reply: true,
