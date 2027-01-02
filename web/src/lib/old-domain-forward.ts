@@ -143,6 +143,7 @@ export const ROUTES: Readonly<Record<string, RouteRule>> = {
 
   // Programs.
   in: program('A connected form\'s own link (/in/<code>): form tools and websites post entries to it.'),
+  'site-chat': program('The chat inside a frame on a business\'s own website (/site-chat/<key>): its frame is named by the line on that website, on the domain the line was copied from.'),
   api: program('Every family in API_FAMILIES.'),
   hud: program('The desktop app\'s own windows (meeting, agent and dictation HUDs), loaded by the desktop app only.'),
   '.well-known': program('OAuth metadata for MCP clients, named after the host they connected to.'),
@@ -206,6 +207,8 @@ export const API_FAMILIES: Readonly<Record<string, string>> = {
   twilio: 'The text-message service\'s webhooks, signed over the address it called.',
   version: 'Open windows and the desktop app, to notice a new deployment.',
   website: 'A business\'s own WordPress site handing back the login its owner approved (api/website/wordpress/callback, migration 724): a redirect to the app\'s address the connect link named, with the person\'s session cookie of that domain.',
+  widget: 'The iPhone\'s Home Screen widget, with a key of its own (Bearer, no session; src/lib/widget).',
+  'site-chat': 'The chat on businesses\' own websites: their pages and the chat\'s frame, no session, a signed pass.',
   webhooks: 'Outside services\' webhooks (mail push, payments, issue trackers, code hosts), signed or registered per address.',
 }
 

@@ -32,6 +32,7 @@
 25 * * * * node /app/deploy/app/cron/call.mjs /api/cron/approval-expiry
 */5 * * * * node /app/deploy/app/cron/call.mjs /api/cron/lead-nudge
 */5 * * * * node /app/deploy/app/cron/call.mjs /api/cron/website-forms
+*/5 * * * * node /app/deploy/app/cron/call.mjs /api/cron/site-chat
 20 3 * * * node /app/deploy/app/cron/call.mjs /api/cron/notification-purge
 40 3 * * * node /app/deploy/app/cron/call.mjs /api/cron/local-agent-purge
 15 * * * * node /app/deploy/app/cron/call.mjs /api/cron/studio-sweep

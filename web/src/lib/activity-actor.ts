@@ -11,3 +11,14 @@
 export function agentActivityHeaders(userId: string): Record<string, string> {
   return { 'x-activity-actor': 'agent', 'x-activity-user': userId }
 }
+
+/**
+ * The same, for a change that is the person's own, made by the server for them
+ * without their session (the iPhone widget's check-off, src/lib/widget): the
+ * log credits `userId` as it would from the app. Read since migration 765; a
+ * database without it credits the system. Only for what that person pressed
+ * themselves, never for anything an agent or a job does.
+ */
+export function memberActivityHeaders(userId: string): Record<string, string> {
+  return { 'x-activity-actor': 'member', 'x-activity-user': userId }
+}

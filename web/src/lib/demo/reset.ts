@@ -176,6 +176,7 @@ export const NEVER_WIPED: readonly string[] = [
   'subscriptions',
   'device_token',
   'push_token',
+  'widget_key',
   'notification_preference',
 ]
 

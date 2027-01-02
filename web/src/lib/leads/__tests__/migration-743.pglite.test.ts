@@ -34,8 +34,9 @@ describe('migration 743 (text checks)', () => {
   it('takes every notification type the code sends, and every source', () => {
     const list = /notification_type_check check \(type = any \(array\[([^\]]*)\]/.exec(FLAT)![1]
     const types = [...list.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
-    for (const type of NOTIFICATION_TYPES) expect(types).toContain(type)
-    for (const source of LEAD_SOURCES) expect(FLAT).toContain(`'${source}'`)
+    // 766 adds the website chat's two, and its source.
+    for (const type of NOTIFICATION_TYPES.filter((t) => !t.startsWith('site_chat_'))) expect(types).toContain(type)
+    for (const source of LEAD_SOURCES.filter((s) => s !== 'chat')) expect(FLAT).toContain(`'${source}'`)
   })
 })
 

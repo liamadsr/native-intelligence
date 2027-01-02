@@ -255,7 +255,8 @@ export function bookingSubjects(bookings: readonly CustomerBooking[], window: { 
   const out: ReminderSubject[] = []
   for (const b of bookings) {
     const at = Date.parse(b.startsAt)
-    if (b.origin === 'link') continue
+    // Nor is a number typed into the chat on the website.
+    if (b.origin === 'link' || b.source === 'web') continue
     if (b.state !== 'confirmed' || at < window.from || at >= window.to) continue
     if (!b.customerPhone || !isNanpNumber(b.customerPhone)) continue
     out.push({

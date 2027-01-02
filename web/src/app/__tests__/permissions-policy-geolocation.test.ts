@@ -14,6 +14,6 @@ async function policyFor(source: string): Promise<string | undefined> {
 
 describe('geolocation in the Permissions-Policy', () => {
   it('no page may ask', async () => {
-    for (const source of ['/(.*)', '/m/:path*', '/account/:path*']) expect(await policyFor(source), source).toContain('geolocation=()')
+    for (const source of ['/((?!site-chat/).*)', '/m/:path*', '/account/:path*']) expect(await policyFor(source), source).toContain('geolocation=()')
   })
 })

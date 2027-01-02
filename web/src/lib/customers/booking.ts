@@ -104,7 +104,7 @@ export interface BookingDeps {
 /** Requests one business may have waiting on its owner at once (keeps a flood off the owner's approvals). */
 export const BOOKING_LIVE_REQUESTS_MAX = 10
 /** Requests one customer may have waiting at once: by text (their own number) and on the booking page (a typed one). */
-export const BOOKING_REQUESTS_PER_CUSTOMER: Record<BookingSource, number> = { sms: 2, link: 1, phone: 2, owner: 10 }
+export const BOOKING_REQUESTS_PER_CUSTOMER: Record<BookingSource, number> = { sms: 2, link: 1, phone: 2, owner: 10, web: 2 }
 
 const realBookingDeps = (supabase: SupabaseClient): BookingDeps => ({
   openSlotAt,
@@ -130,11 +130,11 @@ export function bookingCard(input: {
   const kind = input.kind.charAt(0).toUpperCase() + input.kind.slice(1)
   const price = input.quote ? formatCents(input.quote.totalCents, input.quote.currency) : null
   const title = [`${kind} for ${input.customerName.slice(0, 40)}`, input.label, input.address?.slice(0, 60), price].filter(Boolean).join(', ')
-  const how = input.source === 'link' ? 'on your booking page' : 'by text'
+  const how = input.source === 'link' ? 'on your booking page' : input.source === 'web' ? 'in the chat on your website' : 'by text'
   const what = input.quote ? ` Their quote: ${quoteSummary(input.quote)}.` : ''
   return {
     title,
-    why: `${input.customerName.slice(0, 40)} picked this time ${how}.${what} Yes puts it on your calendar and texts them a confirmation.`,
+    why: `${input.customerName.slice(0, 40)} picked this time ${how}.${what} Yes puts it on your calendar and ${input.source === 'web' ? 'tells them it’s booked' : 'texts them a confirmation'}.`,
   }
 }
 
@@ -297,6 +297,15 @@ export async function textBookingCustomer(
   }
 }
 
+/** The same words to a customer who asked on the website's chat: there, and by email. A number typed on a website is never texted. */
+export async function tellBookingCustomer(supabase: SupabaseClient, booking: CustomerBooking, body: string): Promise<boolean> {
+  if (booking.source !== 'web') return textBookingCustomer(supabase, booking, body)
+  const { tellWebCustomer } = await import('@/lib/site-chat/booking')
+  // It reaches them by email and in the chat: "reply here" is true in both, "text us" isn't.
+  const words = body.replace(/ Text us here and we'll find another time\.$/, ' Tell us another time that suits you.')
+  return tellWebCustomer(supabase, booking, words).catch(() => false)
+}
+
 export interface ConfirmDeps {
   createEvent?: typeof createCalendarEvent
   hasCalendar?: (userId: string) => Promise<boolean>
@@ -335,7 +344,7 @@ export async function confirmBooking(
     if (booking.state !== 'requested') return { success: false, error: `That booking was already ${booking.state}.` }
     const business = { workspaceId: booking.workspaceId, ownerUserId: booking.ownerUserId }
     const name = await businessName(supabase, booking.workspaceId)
-    const text = deps.textCustomer ?? ((b: CustomerBooking, body: string) => textBookingCustomer(supabase, b, body))
+    const text = deps.textCustomer ?? ((b: CustomerBooking, body: string) => tellBookingCustomer(supabase, b, body))
     const hasCalendar = deps.hasCalendar ?? (async (userId: string) => ['google', 'microsoft'].includes((await getCalendarProvider(userId)) ?? ''))
     const label = slotLabel(booking.startsAt, await (deps.timeZone ?? ((b) => businessZone(supabase, b)))(business))
     // Anything that stops the yes from booking releases the slot and tells the customer: never a hold left waiting.
@@ -404,7 +413,7 @@ export async function confirmBooking(
       when: label,
       calendar_event_id: event?.id ?? null,
       customer_texted: texted,
-      message: `Booked: ${confirmed.customerName}, ${label}. ${texted ? 'They got a confirmation text.' : "They couldn't be texted a confirmation: tell them yourself."}`,
+      message: `Booked: ${confirmed.customerName}, ${label}. ${texted ? (confirmed.source === 'web' ? 'They got a confirmation email.' : 'They got a confirmation text.') : confirmed.source === 'web' ? "They couldn't be emailed a confirmation: tell them yourself." : "They couldn't be texted a confirmation: tell them yourself."}`,
     }
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) }
@@ -457,7 +466,7 @@ export async function expireOrDecline(
   if (moved.source === 'link') return
   const name = await businessName(supabase, moved.workspaceId)
   const zone = await businessZone(supabase, { workspaceId: moved.workspaceId, ownerUserId: moved.ownerUserId })
-  await (deps.textCustomer ?? ((b, body) => textBookingCustomer(supabase, b, body)))(moved, bookingDeclinedText(name, moved, slotLabel(moved.startsAt, zone)))
+  await (deps.textCustomer ?? ((b, body) => tellBookingCustomer(supabase, b, body)))(moved, bookingDeclinedText(name, moved, slotLabel(moved.startsAt, zone)))
 }
 
 /**

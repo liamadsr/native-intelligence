@@ -52,6 +52,7 @@ import { teamChatTurn } from '@/lib/inngest/team-chat-turn'
 import { teamChatLinkPreview } from '@/lib/inngest/team-chat-link-preview'
 import { teamChatEmail, teamChatNotify } from '@/lib/inngest/team-chat-reach'
 import { meetingLinksPrune, teamCallMissed, teamCallRingTimer, teamCallsEject, teamCallsSweep } from '@/lib/inngest/team-calls'
+import { widgetPush } from '@/lib/inngest/widget-push'
 import { teamCallNotesFile, teamCallNotesFinish, teamCallNotesRetention, teamCallNotesStop } from '@/lib/inngest/team-call-notes'
 import { teamCallLiveTurn } from '@/lib/inngest/team-call-live-turns'
 import { textTurn } from '@/lib/inngest/text-turn'
@@ -92,6 +93,7 @@ import { sequenceStepSend } from '@/lib/inngest/sequence-functions'
 import { campaignRollingPass, reviewRequestOnJob } from '@/lib/inngest/outreach-functions'
 import { dailyJobsPass, dailyJobsSend } from '@/lib/inngest/daily-jobs'
 import { customerRemindersPass, customerRemindersSend } from '@/lib/inngest/customer-reminders'
+import { siteChatWaiting } from '@/lib/inngest/site-chat-functions'
 import { timeOffersSweep } from '@/lib/inngest/time-offers'
 import { emailScheduledSend } from '@/lib/inngest/email-scheduled-send'
 import { prospectingRunExecute } from '@/lib/inngest/prospecting-functions'
@@ -133,6 +135,7 @@ export const { GET, POST, PUT } = serve({
     emailWriteFollowUp,
     emailHoldExpiry,
     websiteFormEntry,
+    siteChatWaiting,
     leadMailArrived,
     leadArrived, leadWriteReply,
     attachmentIndex,
@@ -185,6 +188,7 @@ export const { GET, POST, PUT } = serve({
     teamCallsSweep,
     teamCallMissed,
     teamCallsEject,
+    widgetPush,
     meetingLinksPrune,
     teamCallNotesFile,
     teamCallNotesFinish,
