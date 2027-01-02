@@ -10,9 +10,10 @@
  * panel. /meeting-notes and /company-brain serve their own pitches.
  *
  * THE ORDER: what it is and what it costs, how you talk to it (a text thread),
- * a day of its work (components/landing/hero-day.tsx), what it takes off your
- * hands, call notes on a Mac, the bill, how to start, the questions, what is
- * being built, and the ask.
+ * the app in eight kinds of business (components/landing/shop-tabs.tsx), a day
+ * of its work across them (components/landing/hero-day.tsx), what it takes off
+ * your hands, call notes on a Mac, the bill, how to start, the questions, what
+ * is being built, and the ask.
  *
  * One column down the middle, with one motion personality
  * (components/landing/motion.ts); each scene runs only while it is on screen.
@@ -54,6 +55,7 @@ import { ThemePicture } from '@/components/site/theme-picture'
 import { AppScreen } from '@/components/demo/app-screen'
 import { HeroDay } from '@/components/landing/hero-day'
 import { AgentTextThread } from '@/components/landing/agent-text-thread'
+import { ShopTabs } from '@/components/landing/shop-tabs'
 import { StackCalculator, type CalculatorWords } from '@/components/site/stack-calculator'
 import { AgentOrb } from '@/components/agent-orb/agent-orb'
 import { DEFAULT_ORB_LOOK } from '@/lib/agent-orb/orb-look'
@@ -71,6 +73,7 @@ import { ArrowRight, Building2, Calendar, Mail, MailCheck, Phone, ShieldCheck, S
 export const sections: Section[] = [
   { id: 'hero', label: 'Native Intelligence' },
   { id: 'always-on', label: 'Call or Text It' },
+  { id: 'shops', label: 'Your Kind of Business' },
   { id: 'day', label: 'One Day' },
   { id: 'memory', label: 'What It Does' },
   { id: 'desktop', label: 'Call Notes' },
@@ -190,18 +193,18 @@ function DownloadCta({ location, primary = false }: { location: string; primary?
   )
 }
 
-/** The hero's second button: down to the agent's day at the flower shop. */
-function DayCta() {
+/** The hero's second button: down to the eight kinds of business. */
+function ShopsCta() {
   const posthog = usePostHog()
   return (
     <a
-      href="#day"
+      href="#shops"
       onClick={() => {
-        posthog?.capture('cta_clicked', { location: 'home_hero', type: 'see_day' })
+        posthog?.capture('cta_clicked', { location: 'home_hero', type: 'see_shops' })
       }}
       className="inline-flex items-center justify-center gap-2 py-3 px-7 text-base rounded-full whitespace-nowrap font-medium transition-colors border border-border bg-background shadow-sm text-foreground hover:bg-accent"
     >
-      See a day at a flower shop
+      See a business like yours
     </a>
   )
 }
@@ -374,7 +377,7 @@ function Hero() {
           className="mt-9 flex flex-col sm:flex-row items-center gap-3"
         >
           <PrimaryCta location="home_hero" />
-          <DayCta />
+          <ShopsCta />
         </motion.div>
 
         <motion.p
@@ -421,7 +424,7 @@ const ALWAYS_ON_POINTS = [
   },
   {
     title: 'Learns how you like things',
-    body: 'It writes down what it picks up, like how you word a quote or which mornings a customer takes deliveries. You can read that list and delete anything that’s wrong.',
+    body: 'It writes down what it picks up, like how you word a quote or which mornings suit a customer. You can read that list and delete anything that’s wrong.',
   },
 ]
 
@@ -449,25 +452,32 @@ function AlwaysOnSection() {
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: '-100px' }}
         transition={{ duration: 0.5, delay: 0.1 }}
-        className="mt-16"
+        className="mx-auto mt-12 grid max-w-[908px] items-center gap-12 min-[900px]:mt-16 min-[900px]:grid-cols-[380px_minmax(0,1fr)] xl:gap-16"
       >
         <AgentTextThread />
-        <motion.ul
-          variants={GROUP}
-          initial="hidden"
-          whileInView="shown"
-          viewport={{ once: true, margin: '-100px' }}
-          className="mx-auto mt-20 grid max-w-4xl gap-x-14 gap-y-10 text-left sm:grid-cols-2"
-        >
+        <motion.ul variants={GROUP} initial="hidden" whileInView="shown" viewport={{ once: true, margin: '-100px' }} className="grid gap-[26px] text-left">
           {ALWAYS_ON_POINTS.map((point) => (
             <motion.li key={point.title} variants={MEMBER}>
-              <h3 className="text-xl font-medium text-foreground">{point.title}</h3>
-              <p className="mt-2 text-lg text-muted-foreground text-pretty">{point.body}</p>
+              <h3 className="text-[19px]/[26px] font-medium text-foreground">{point.title}</h3>
+              <p className="mt-[5px] text-base/6 text-muted-foreground text-pretty min-[900px]:text-[17px]/[26px]">{point.body}</p>
             </motion.li>
           ))}
         </motion.ul>
       </motion.div>
       <MoreLink href="/features/agents">More about the agent</MoreLink>
+    </SectionContainer>
+  )
+}
+
+/** The same app with the work of eight kinds of business in it. */
+function ShopsSection() {
+  return (
+    <SectionContainer id="shops">
+      <SectionIntro
+        title="Pick the business closest to yours"
+        lead="See the app with that kind of work in it. All eight are made up, and the work is what the agent does today."
+      />
+      <ShopTabs />
     </SectionContainer>
   )
 }
@@ -481,8 +491,8 @@ function DaySection() {
       <HeroDay
         intro={
           <div className="text-center">
-            <h2 className="text-[1.75rem]/[1.1] font-heading font-light tracking-[-0.02em] text-foreground sm:text-[2.75rem]/[1.08] text-balance">One day at a flower shop</h2>
-            <p className="mt-2 mx-auto max-w-2xl text-sm text-muted-foreground sm:mt-3 sm:text-lg text-pretty">Fernhill Flowers is made up. The work is what the agent does today.</p>
+            <h2 className="text-[1.75rem]/[1.1] font-heading font-light tracking-[-0.02em] text-foreground sm:text-[2.75rem]/[1.08] text-balance">One day, eight businesses</h2>
+            <p className="mt-2 mx-auto max-w-2xl text-sm text-muted-foreground sm:mt-3 sm:text-lg text-pretty">Scroll from the first email to the night shift. Each stop is one of the eight.</p>
           </div>
         }
       />
@@ -499,23 +509,23 @@ function DoesSection() {
       />
       <div className="mt-20 space-y-28 lg:space-y-36">
         <FeatureStage
-          title="Ask it what you quoted the Hendersons"
-          description="Or what Dana said about parking. You get the answer and the email or call it came from."
-          visual={<AppScreen screen="chat" />}
+          title="Ask it what you quoted last week"
+          description="Or what a customer said about parking. You get the answer and the email or call it came from."
+          visual={<AppScreen screen="autoChat" />}
           links={[{ label: 'More about the agent', href: '/features/agents' }]}
         />
         <FeatureStage
           title="Your customer list fills itself in"
           description="The first time someone emails you, they’re added. After an email or a recorded call, it updates their notes and where the sale stands. If it gets one wrong, you can undo it."
           ask={{ name: 'Marco', text: 'I’m covering Harbor Hotel this week. What do I need to know?' }}
-          visual={<AppScreen screen="contact" />}
+          visual={<AppScreen screen="cleanerContact" />}
           links={[{ label: 'More about customers', href: '/features/crm' }]}
         />
         <FeatureStage
           title="What you promise goes on the list"
           description="Say “I’ll have it by Tuesday” in an email, in team chat or on a call you’re recording. It becomes a to-do with that person’s name and the date."
-          ask={{ name: 'Rosa', text: 'I’ll have two boxes of vases at Elm Street by Tuesday.' }}
-          visual={<AppScreen screen="list" />}
+          ask={{ name: 'Rosa', text: 'I’ll have both rugs back at Elm Street by Tuesday.' }}
+          visual={<AppScreen screen="rugList" />}
           links={[{ label: 'More about to-dos', href: '/features/tasks' }]}
         />
       </div>
@@ -524,11 +534,11 @@ function DoesSection() {
         points={[
           {
             title: 'Give it a regular job',
-            body: 'Tell it what should happen and when, like a list of the week’s deliveries every Monday morning.',
+            body: 'Tell it what should happen and when, like a list of the week’s bookings every Monday morning.',
           },
           {
             title: 'Show it your way once',
-            body: 'Write down how you do something, like a wedding quote, and it does it that way from then on.',
+            body: 'Write down how you do something, like an estimate, and it does it that way from then on.',
           },
         ]}
       />
@@ -774,6 +784,7 @@ export default function WorkspacePage({ roadmap }: { roadmap?: React.ReactNode }
         <Hero />
         <main>
           <AlwaysOnSection />
+          <ShopsSection />
           <DaySection />
           <DoesSection />
           <CallsSection />

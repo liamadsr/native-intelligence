@@ -14,16 +14,25 @@ import { ProductShowcase } from '../product-showcase'
 import { IN, MOVE, OUT } from '../motion'
 
 describe('the agent’s text thread', () => {
-  it('is the whole conversation, with the yes and no typing dots', () => {
-    const markup = renderToStaticMarkup(createElement(AgentTextThread))
+  const markup = renderToStaticMarkup(createElement(AgentTextThread))
+
+  it('is one plain card with the whole conversation, the yes, and no typing dots', () => {
+    expect(markup).toContain('>Your agent</p>')
+    expect(markup.match(/<li/g)).toHaveLength(5)
     expect(markup).toContain('Reply yes or no.')
     expect(markup).toContain('>yes<')
-    expect(markup).toContain('Text Message')
-    expect(markup).toContain('Sent. Friday is on your calendar.')
-    expect(markup).toContain('The Henderson wedding quote by Thursday')
-    // Under the last text the person sent, as a phone does it.
-    expect(markup.split('Delivered')).toHaveLength(2)
+    expect(markup).toContain('Sent. Priya is at 4:30 on Saturday now.')
+    expect(markup).toContain('who’s in tomorrow')
+    expect(markup).toContain('Amira’s color at 2:30 is last.')
+    for (const time of ['9:12 AM', '4:40 PM']) expect(markup).toContain(`>${time}<`)
+    expect(markup).not.toContain('data-waiting="')
     expect(markup).not.toContain('ni-thread-dot block')
+  })
+
+  it('has no phone around it and nothing floating beside it', () => {
+    // The phone's own words, its picture and its icons, and the cards that stood around it.
+    expect(markup).not.toMatch(/Text Message|Delivered|Today|Harbor Hotel|Your calendar|Reply sent|Your to-dos/)
+    expect(markup).not.toMatch(/<img|<svg/)
   })
 })
 

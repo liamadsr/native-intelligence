@@ -94,7 +94,7 @@ const CSS = `
 .ni-day-stop[data-now] .ni-day-disc { background: hsl(var(--foreground)); color: hsl(var(--background)); border-color: hsl(var(--foreground)); scale: 1.12; }
 .ni-day-hour { font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); font-variant-numeric: tabular-nums; }
 .ni-day-hours { display: none; }
-.ni-day-card { width: min(312px, 100% - 28px); border: 1px solid hsl(var(--foreground) / .14); border-radius: 18px; background: hsl(var(--card)); box-shadow: 0 2px 5px -1px rgb(0 0 0 / .03), 0 12px 28px -8px rgb(0 0 0 / .09), 0 32px 60px -20px rgb(0 0 0 / .12); text-align: left; opacity: 0; overflow: hidden; contain: layout paint style; will-change: transform; }
+.ni-day-card { width: min(318px, 100% - 28px); border: 1px solid hsl(var(--foreground) / .14); border-radius: 18px; background: hsl(var(--card)); box-shadow: 0 2px 5px -1px rgb(0 0 0 / .03), 0 12px 28px -8px rgb(0 0 0 / .09), 0 32px 60px -20px rgb(0 0 0 / .12); text-align: left; opacity: 0; overflow: hidden; contain: layout paint style; will-change: transform; }
 .ni-day-pane { position: absolute; left: 0; top: 0; width: 100%; padding: 13px 16px 12px; will-change: transform; }
 .dark .ni-day-card { box-shadow: 0 2px 5px -1px rgb(0 0 0 / .3), 0 18px 40px -10px rgb(0 0 0 / .5); }
 .ni-day-still { left: 0; right: 0; top: 50%; translate: 0 -50%; aspect-ratio: var(--shape); }
@@ -149,8 +149,11 @@ const DOT_SPOT = {
 /** "7:50 AM" as the small print under an icon: the icons stand too close for more, and the clock and the card say which half of the day. */
 const hourOnly = (time: string) => time.replace(/ [AP]M$/, '')
 
+/** Whose moment it is and what it was: "Hair salon: it texted you". */
+const whose = ({ business, label }: DayEvent) => `${business}: ${label}`
+
 /** A task in one breath, for a screen reader. */
-const inWords = (event: DayEvent) => `${event.time}, ${event.label}. ${event.did}. ${event.result.join('. ')}`
+const inWords = (event: DayEvent) => `${event.time}, ${whose(event)}. ${event.did}. ${event.result.join('. ')}`
 
 /** The finished day: a picture of the line in the page's theme, with the icons and the dot laid over it. */
 function StillDay() {
@@ -516,8 +519,8 @@ export function HeroDay({ intro }: { intro?: React.ReactNode }) {
                   ))}
                 </div>
                 <p className="mt-2.5 flex gap-2 border-t border-foreground/[0.08] pt-[9px] text-xs/4 tabular-nums text-muted-foreground">
-                  {event.time}
-                  <span>{event.label}</span>
+                  <span className="whitespace-nowrap">{event.time}</span>
+                  <span>{whose(event)}</span>
                 </p>
               </div>
             ))}

@@ -210,9 +210,9 @@ new UI in **Full width** first, then once in **Floating**. A phone (under `md`) 
   `components/theme-script.tsx` picks its layout, and its crops (`demo-screens.ts`) and pictures
   (`public/screens/demo`) are measured for that one: change them together.
   Every picture exists twice, `<name>.webp` dark and `<name>-light.webp` light, and the page shows
-  the one of its theme (`components/site/theme-picture.tsx`), the live agent and the iPhone on the
-  homepage included. Screens the demo workspace can't answer (mail, team chat, calendar, a filled
+  the one of its theme (`components/site/theme-picture.tsx`), the live agent included. Screens the demo workspace can't answer (mail, team chat, calendar, a filled
   customer record…) are written in `scripts/build-demo-screens.ts`, made-up people only;
+  the home page's eight businesses are in `scripts/build-shop-screens.ts`;
   `scripts/shoot-demo-screens.ts` takes all the pictures and needs no database.
 - **Logo:** `src/components/logo.tsx` and `public/brand/`, and no other drawing of it: an N that
   starts in color and fades toward a white orb. `Logo` and `Mark` are the small drawing, for 48 px and

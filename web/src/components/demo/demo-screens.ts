@@ -4,13 +4,27 @@
  * (components/demo/demo-frame.tsx) loads none of it.
  */
 export const DEMO_SCREENS = ['ask', 'tasks', 'meeting', 'knowledge', 'contact', 'chat', 'list', 'notes', 'transcript',
-  'mail', 'teamchat', 'doc', 'calendar', 'table', 'folders', 'deals', 'flows', 'skills', 'booking', 'rankings'] as const
+  'mail', 'teamchat', 'doc', 'calendar', 'table', 'folders', 'deals', 'flows', 'skills', 'booking', 'rankings',
+  // The home page's eight kinds of business, each its own workspace (scripts/build-shop-screens.ts), and the three screens below them.
+  'salonCalendar', 'autoJobs', 'gymBooking', 'plumberMail', 'restaurantChat', 'flowerDoc', 'cleanerTickets', 'rugFlows',
+  'autoChat', 'cleanerContact', 'rugList'] as const
 export type DemoScreen = (typeof DEMO_SCREENS)[number]
+
+/**
+ * The day the eight businesses' dates are written for, a Monday, and the day their pictures are
+ * taken on: a flow that runs on Mondays ran today in them, whenever somebody takes them again.
+ */
+export const SHOPS_DAY = '2027-01-04'
+const SHOP_SCREENS: readonly DemoScreen[] = DEMO_SCREENS.slice(DEMO_SCREENS.indexOf('salonCalendar'))
+export const isShopScreen = (screen: DemoScreen) => SHOP_SCREENS.includes(screen)
 
 /** What the page around the frame sends to change the screen without loading the app again. */
 export const DEMO_SCREEN_MESSAGE = 'ni-demo-screen'
 /** What the demo tells the page around the frame once the screen it was asked for is drawn. */
 export const DEMO_READY_MESSAGE = 'ni-demo-ready'
+
+/** Room for four stages, or a table's every column, in the same shape as WIDE_COLUMN_WINDOW: the home page's tabs keep one height. */
+const SHOP_WIDE_WINDOW = { width: 1464, height: 918 }
 
 /**
  * The window each screen was recorded in, which is the shape of its picture (public/screens/demo).
@@ -44,6 +58,17 @@ export const DEMO_WINDOWS: Record<DemoScreen, { width: number; height: number }>
   skills: WIDE_COLUMN_WINDOW,
   booking: WIDE_COLUMN_WINDOW,
   rankings: WIDE_COLUMN_WINDOW,
+  salonCalendar: WIDE_COLUMN_WINDOW,
+  autoJobs: SHOP_WIDE_WINDOW,
+  gymBooking: WIDE_COLUMN_WINDOW,
+  plumberMail: WIDE_COLUMN_WINDOW,
+  restaurantChat: WIDE_COLUMN_WINDOW,
+  flowerDoc: WIDE_COLUMN_WINDOW,
+  cleanerTickets: SHOP_WIDE_WINDOW,
+  rugFlows: WIDE_COLUMN_WINDOW,
+  autoChat: COLUMN_WINDOW,
+  cleanerContact: COLUMN_WINDOW,
+  rugList: WIDE_COLUMN_WINDOW,
 }
 
 /**
