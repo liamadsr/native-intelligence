@@ -34,6 +34,9 @@ export function notificationCardTarget(target: NotificationTarget): OpenTarget |
     // A conversation itself (a meeting's guest waiting, 572): team chat on it.
     case 'team_chat_channel':
       return { type: 'team_chat', channelId: target.id }
+    // Somebody waiting on the business's website (766): their chat.
+    case 'website_chat':
+      return { type: 'website_chat', id: target.id }
     case 'canvas':
       return { type: 'canvas', id: target.id, title: target.title || null }
     case 'spreadsheet':
@@ -72,5 +75,5 @@ export function openNotificationTarget(target: NotificationTarget, opts: { forei
   const card = notificationCardTarget(target)
   if (!card) return false
   // Team chat is one card: the one in the chat comes back, on the message.
-  return openTarget(card, { from: 'notification', workspaceId: opts.foreignWorkspaceId, ...(card.type === 'team_chat' ? { reuse: true } : {}) })
+  return openTarget(card, { from: 'notification', workspaceId: opts.foreignWorkspaceId, ...(card.type === 'team_chat' || card.type === 'website_chat' ? { reuse: true } : {}) })
 }

@@ -9,6 +9,8 @@ import { tellDueLeads } from '@/lib/leads/notify'
 import { writeLeadReply } from '@/lib/leads/reply'
 import { textDueLeads } from '@/lib/leads/text-owner'
 import { LEAD_COLUMNS, type LeadRow } from '@/lib/leads/types'
+import { takeChatMail } from '@/lib/site-chat/mail'
+import { siteChatOn } from '@/lib/site-chat/switch'
 
 export const LEAD_MAIL_EVENT = 'leads/mail-arrived'
 
@@ -43,6 +45,8 @@ export const leadMailArrived = inngest.createFunction(
       attempt?: number
     }
     const attempt = event.data.attempt ?? 0
+    // An answer to somebody from the website's chat comes back into that chat, whatever Leads makes of the mail.
+    if (!attempt && siteChatOn(workspaceId)) await step.run('website-chat', () => takeChatMail(getServiceClient(), { userId, workspaceId, provider, accountId, threadIds }))
     const taken = await step.run('take-leads', () =>
       takeLeadsFromMail(getServiceClient(), {
         userId,

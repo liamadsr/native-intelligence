@@ -12,6 +12,11 @@ import { CARD_HEADER_ICON_BUTTON } from '@/components/chat-cards/card-header-but
 import { CardHeaderSlot, CardHeaderTrail } from '@/components/chat-cards/card-header-slot'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { PutOnStep } from '@/components/site-chat/put-on-step'
+import { SetupStart, SetupStep } from '@/components/site-chat/setup-step'
+import { TryStep } from '@/components/site-chat/try-step'
+import { useSetup } from '@/components/site-chat/use-setup'
+import { ChatGone, ChatSection } from '@/components/site-chat/website-section'
 import { askInChat } from '@/lib/chat/ask-in-chat'
 import { openExternalUrl } from '@/lib/open-external'
 import { cn } from '@/lib/utils'
@@ -30,7 +35,8 @@ export interface KeepWebsitePageProps {
   onSettings: (path: string) => void
 }
 
-const STEP_NAMES: Record<Exclude<Step, 'home'>, string> = { connect: 'Connect your forms', link: 'Paste a link', test: 'Try it once', code: 'Your website’s code', email: 'Use its emails' }
+const STEP_NAMES: Record<Exclude<Step, 'home'>, string> = { connect: 'Connect your forms', link: 'Paste a link', test: 'Try it once', code: 'Your website’s code', email: 'Use its emails', chat: 'Chat', try: 'Chat', line: 'Chat' }
+const CHAT_STEPS: readonly Step[] = ['chat', 'try', 'line']
 const ICON = cn('grid size-6 shrink-0 place-items-center', CARD_HEADER_ICON_BUTTON)
 const pasted = (f: FormView) => (LINK_MAKERS as readonly string[]).includes(f.maker)
 
@@ -85,7 +91,18 @@ export function KeepWebsitePage({ inFront, at, onAt, onLeads, onCalendar, onSett
   const form = view?.forms.find((f) => f.id === formId) ?? null
   // A link's steps need their form: without one (opened again later), the first that waits.
   const linked = form && pasted(form) ? form : view?.forms.find((f) => pasted(f) && f.state === 'waiting') ?? null
-  const step: Step = view && ((asked === 'link' && !linked) || (asked !== 'home' && !view.canChange)) ? 'home' : asked
+  const chat = useSetup(inFront)
+  const step: Step = view && ((CHAT_STEPS.includes(asked) && chat.setup?.on === false) || (asked === 'link' && !linked) || (asked !== 'home' && !view.canChange)) ? 'home' : asked
+  const { setup, act: chatAct } = chat
+  // Opened to be set up: made at once from what is known, never on a visit to the page itself.
+  const [begun, setBegun] = React.useState<'no' | 'asked' | 'failed'>('no')
+  const begin = begun === 'no' && CHAT_STEPS.includes(step) && !!setup?.on && !setup.site && !!setup.website
+  React.useEffect(() => {
+    if (!begin) return
+    setBegun('asked')
+    void chatAct({ do: 'begin' }).then((ok) => setBegun(ok ? 'no' : 'failed'))
+  }, [begin, chatAct])
+  const chatProps = setup?.site && { setup, site: setup.site, act: chatAct, busy: chat.busy, go }
   const props = view && { view, act, busy, go }
   const connected = !!view && (view.forms.length > 0 || !!view.older || !!view.code)
   const gone = view?.forms.find((f) => f.gone && f.id !== later) ?? null
@@ -98,7 +115,12 @@ export function KeepWebsitePage({ inFront, at, onAt, onLeads, onCalendar, onSett
   else if (step === 'test') body = <TestStep {...props} form={form} />
   else if (step === 'email') body = <EmailStep {...props} onMailbox={() => onSettings('integrations')} />
   else if (step === 'code') body = <CodeStep {...props} reload={reload} onCalendar={onCalendar} onGithub={onGithub} />
-  else if (!view.site && !connected) {
+  else if (CHAT_STEPS.includes(step)) {
+    if (!chatProps) body = <SetupStart setup={setup} failed={begun === 'failed' || (chat.failed && !setup)} onRetry={() => (setBegun('no'), void chat.reload())} />
+    else if (step === 'try') body = <TryStep {...chatProps} />
+    else if (step === 'line') body = <PutOnStep {...chatProps} madeWith={view.site?.look.madeWith ?? null} inFront={inFront} onChange={() => void reload()} />
+    else body = <SetupStep {...chatProps} />
+  } else if (!view.site && !connected) {
     body = (
       <div className="mx-auto flex w-full max-w-[560px] flex-col items-center pt-8 text-center">
         <AgentOrb state="resting" size={56} watched={inFront} />
@@ -125,6 +147,7 @@ export function KeepWebsitePage({ inFront, at, onAt, onLeads, onCalendar, onSett
             The line that sends you a copy is gone from the page. The form still works for visitors, so look in your email for anything sent since {gone.lastEntryAt ? dayOf(gone.lastEntryAt) : 'then'}.
           </AskCard>
         )}
+        {setup && !view.change && <ChatGone setup={setup} act={chatAct} busy={chat.busy} go={go} inFront={inFront} onChange={() => void reload()} />}
         {view.failed && <NoteCard warn title="That change isn’t online">{view.failed}</NoteCard>}
         {view.site && (
           <section aria-label="Your website" className="flex flex-wrap items-center gap-[18px] rounded-3xl border border-foreground/[0.1] px-[18px] py-3.5">
@@ -144,6 +167,7 @@ export function KeepWebsitePage({ inFront, at, onAt, onLeads, onCalendar, onSett
             {!view.canChange && !view.forms.length && !view.older && <Row icon={FileText} title="No form is connected yet" line="The workspace’s owner or an admin can connect one." />}
           </Rows>
         </Section>
+        {setup && <ChatSection setup={setup} act={chatAct} busy={chat.busy} go={go} />}
         {view.code && <BookingSection view={view} act={act} busy={busy} onCalendar={onCalendar} />}
         {view.code && (
           <Section title="What your agent can change">
@@ -203,7 +227,7 @@ export function KeepWebsitePage({ inFront, at, onAt, onLeads, onCalendar, onSett
           </div>
         </CardHeaderSlot>
       )}
-      <div className="mx-auto flex w-full max-w-[812px] flex-col gap-6 px-[22px] pb-10 pt-[18px] max-md:px-4">
+      <div className="mx-auto flex w-full max-w-[812px] flex-col gap-6 @container px-[22px] pb-10 pt-[18px] max-md:px-4">
         {dialog === 'address' && step === 'home' && <NoteCard title="Your website’s address" actions={<Pill size="sm" variant="ghost" onClick={() => setDialog(null)}>Cancel</Pill>}><AddressForm act={act} busy={busy} start={view?.site?.host ?? ''} label="Save" onDone={() => setDialog(null)} /></NoteCard>}
         {change}
         {body}

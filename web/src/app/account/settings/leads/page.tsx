@@ -80,7 +80,7 @@ export default function LeadsSettingsPage() {
     </SettingsRow>
   )
   /** One way in: what it is, its last lead, and its switch, or what sets it up. */
-  const way = (source: Exclude<LeadSource, 'manual'>, title: string, line: string, setUp: React.ReactNode = null) => {
+  const way = (source: Exclude<LeadSource, 'manual' | 'chat'>, title: string, line: string, setUp: React.ReactNode = null) => {
     const last = ways?.last[source]
     return row(
       title,

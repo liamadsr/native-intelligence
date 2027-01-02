@@ -11,7 +11,7 @@ describe("the Studio's stored files and the app-wide headers", () => {
   it('the config gives the file route the sandbox policy, after the app-wide one', async () => {
     const list = (await headers()) as { source: string; headers: { key: string; value: string }[] }[]
     const policyOf = (entry: { headers: { key: string; value: string }[] }) => entry.headers.find((h) => h.key === 'Content-Security-Policy')?.value
-    const appWide = list.findIndex((entry) => entry.source === '/(.*)' && policyOf(entry))
+    const appWide = list.findIndex((entry) => entry.source === '/((?!site-chat/).*)' && policyOf(entry))
     const files = list.findIndex((entry) => entry.source === `${STUDIO_API}/file/:path*`)
     expect(appWide).toBeGreaterThanOrEqual(0)
     expect(files).toBeGreaterThan(appWide)

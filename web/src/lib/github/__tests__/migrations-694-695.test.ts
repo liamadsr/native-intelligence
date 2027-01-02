@@ -36,9 +36,9 @@ describe('migrations 694 and 695', () => {
     expect(c).toContain('before insert or update on public.action_github_pr')
   })
 
-  it('695: the type check is the app’s types of its day (743 adds the two lead ones), and the target check takes github_pr', () => {
+  it('695: the type check is the app’s types of its day (743 adds the two lead ones, 766 the website chat’s), and the target check takes github_pr', () => {
     const c = code(read('695_github_notifications.sql'))
-    expect(list(c, 'notification_type_check')).toEqual(NOTIFICATION_TYPES.filter((t) => t !== 'lead_new' && t !== 'lead_waiting'))
+    expect(list(c, 'notification_type_check')).toEqual(NOTIFICATION_TYPES.filter((t) => t !== 'lead_new' && t !== 'lead_waiting' && t !== 'site_chat_waiting' && t !== 'site_chat_reminder'))
     expect(list(c, 'notification_target_type_check')).toContain('github_pr')
     expect(c).toContain('alter table public.github_pull_request enable row level security;')
     expect(c).not.toMatch(/create policy/i)

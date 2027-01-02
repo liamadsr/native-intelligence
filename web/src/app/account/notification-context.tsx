@@ -33,6 +33,8 @@ import { botNoticeCopy, noticeTeammateId, readBotNotice } from '@/lib/bots/bot-n
 import { noticeSpeakerOf } from '@/lib/bots/notice-speakers'
 import { announceHomeMessage, homeMessageOfNotice } from '@/lib/chat/home-message'
 import { isTeamChatNoticeOnScreen } from '@/lib/team-chat/on-screen'
+import { isSiteChatNotice, isSiteChatOnScreen, siteChatsChanged } from '@/lib/site-chat/screen'
+import { hideSiteChatToast, showSiteChatToast } from '@/components/site-chat/waiting-toast'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -708,9 +710,15 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
             // A team chat message about what is on screen (the channel, or the thread, open in a team chat view):
             // the person is reading it, and the view's read mark reads this too (migration 560).
             if (isTeamChatNoticeOnScreen(newNotification)) return
+            // The same for a chat on the business's website; its lists read again at once.
+            if (isSiteChatNotice(newNotification)) {
+              siteChatsChanged()
+              if (isSiteChatOnScreen(newNotification.target_id)) return
+            }
             const showToast = () => {
               const copy = toastCopy(newNotification)
-              toast(copy.title, { description: copy.description })
+              if (isSiteChatNotice(newNotification)) showSiteChatToast(newNotification, copy)
+              else toast(copy.title, { description: copy.description })
               announceNotification(newNotification)
             }
 
@@ -753,6 +761,10 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
             const goneNow = updated.is_read || updated.is_archived
             const goneBefore = old.is_read === true || old.is_archived === true
             if (goneNow && !goneBefore) void removeDeliveredBanners([updated.id])
+            if (isSiteChatNotice(updated)) {
+              siteChatsChanged()
+              if (goneNow) hideSiteChatToast(updated.id)
+            }
             // Preserve any locally-joined fields the realtime row lacks — the actor
             // join, and (in the `all` scope) the embedded workspace a banner's
             // subtitle reads. A realtime payload is the raw table row with no

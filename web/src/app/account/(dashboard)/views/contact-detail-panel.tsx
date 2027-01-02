@@ -103,6 +103,7 @@ import { emitEntityUpdated } from '@/lib/entity-events'
 import { startFindContactEmail } from '../prospecting/start-event'
 import { LinkedDeals } from '@/components/crm/linked-deals'
 import { useLead } from '@/components/leads/use-leads'
+import { useContactChats } from '@/components/site-chat/contact-chats'
 import { LeadBookedCard, LeadPhoneLine, LeadWaysChip, SamePersonCard } from '@/components/leads/lead-cards'
 import { LeadReplyCard } from '@/components/leads/lead-reply'
 import { LeadProperties } from '@/components/leads/lead-properties'
@@ -304,6 +305,7 @@ export function ContactDetailPanel({
   const panelBodyRef = useRef<HTMLDivElement>(null)
   const propertiesOpen = usePropertiesVisible(panelBodyRef)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
+  const websiteChats = useContactChats(contactId, contact?.full_name ?? '')
   const [deleting, setDeleting] = useState(false)
   const [duplicatesOpen, setDuplicatesOpen] = useState(false)
   const [activeTab, setActiveTab] = usePanelSection<ContactSection>(section, onSectionChange, 'overview', CONTACT_SECTIONS)
@@ -730,7 +732,7 @@ export function ContactDetailPanel({
             <EntityActionsMenu
               entity={{ type: 'contact', id: contactId, label: contact.full_name }}
               omit={PANEL_OMIT}
-              extra={[{ id: 'delete', label: 'Delete contact', icon: Trash2, danger: true, onSelect: () => setDeleteConfirm(true) }]}
+              extra={[...websiteChats.items, { id: 'delete', label: 'Delete contact', icon: Trash2, danger: true, onSelect: () => setDeleteConfirm(true) }]}
             />
           )}
         </WindowActions>
@@ -780,6 +782,7 @@ export function ContactDetailPanel({
                           />
                         </span>
                         {lead && <span className="flex max-md:hidden"><LeadWaysChip lead={lead} /></span>}
+                        {websiteChats.button}
                         {/* Some of the fields below were filled from the web,
                             not typed by a person — say so up front. */}
                         <EnrichedBadge row={contact} />
@@ -1246,6 +1249,7 @@ export function ContactDetailPanel({
       )}
 
       {/* Delete confirmation */}
+      {websiteChats.dialog}
       <AlertDialog open={deleteConfirm} onOpenChange={setDeleteConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>

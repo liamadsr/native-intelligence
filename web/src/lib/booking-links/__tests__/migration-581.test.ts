@@ -64,7 +64,8 @@ describe('migration 581', () => {
 
   it('checks exactly the states, sources, modes and channels the app writes', () => {
     expect(BODY).toContain(`meeting_booking_state_check check (state in (${MEETING_BOOKING_STATES.map((s) => `'${s}'`).join(', ')}))`)
-    expect(BODY).toContain(`meeting_booking_channel_check check (channel is null or channel in (${BOOKING_SOURCES.map((s) => `'${s}'`).join(', ')}))`)
+    // 766 adds the website chat (`web`).
+    expect(BODY).toContain(`meeting_booking_channel_check check (channel is null or channel in (${BOOKING_SOURCES.filter((s) => s !== 'web').map((s) => `'${s}'`).join(', ')}))`)
     expect(BODY).toContain(`booking_link_host_mode_check check (host_mode in (${HOST_MODES.map((s) => `'${s}'`).join(', ')}))`)
     expect(BODY).toContain(`booking_link_purpose_check check (purpose in (${LINK_PURPOSES.map((s) => `'${s}'`).join(', ')}))`)
     // The ranges input.ts and links.ts keep.

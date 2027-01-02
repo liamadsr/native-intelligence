@@ -154,10 +154,10 @@ describe('migration 671', () => {
   it('adds `mentioned` to the app’s notification types; 688 widens the check next', () => {
     const types = [...(/notification_type_check check \(type = any \(array\[([^\]]*)\]\)\)/.exec(BODY)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((v) => v[1])
     // 688 (record sharing) adds 'record_shared' after it, then 695 (GitHub notices) the GitHub types; 695 is the newest word since.
-    expect(types).toEqual(NOTIFICATION_TYPES.filter((t) => t !== 'record_shared' && t !== 'github_review_requested' && t !== 'github_pr_comment' && t !== 'github_checks_failed' && t !== 'lead_new' && t !== 'lead_waiting'))
+    expect(types).toEqual(NOTIFICATION_TYPES.filter((t) => t !== 'record_shared' && t !== 'github_review_requested' && t !== 'github_pr_comment' && t !== 'github_checks_failed' && t !== 'lead_new' && t !== 'lead_waiting' && t !== 'site_chat_waiting' && t !== 'site_chat_reminder'))
     expect(types[types.length - 1]).toBe('mentioned')
     const newest = [...migrationsInOrder()].reverse().find((m) => /add constraint notification_type_check/i.test(m.sql))!.file
-    expect(newest).toBe('743_leads.sql')
+    expect(newest).toBe('766_site_chat.sql')
     expect(BODY.indexOf('drop constraint if exists notification_type_check')).toBeLessThan(BODY.indexOf('add constraint notification_type_check'))
   })
 
