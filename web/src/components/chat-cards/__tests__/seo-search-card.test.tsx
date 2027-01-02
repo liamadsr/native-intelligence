@@ -33,7 +33,7 @@ vi.mock('@/lib/integrations/use-connect-provider', () => ({
 import SeoSearchCard from '../pages/seo-search-card'
 import type { PageCardSpec } from '@/lib/chat-cards/pages'
 import type { ChatCardStore } from '../card-store'
-import type { AnalyticsReport, GoogleSeoStatus, SearchConsolePerformance, SearchOpportunities } from '@/lib/seo/google/view'
+import type { GoogleSeoStatus, SearchConsolePerformance, SearchOpportunities } from '@/lib/seo/google/view'
 
 const spec: PageCardSpec = { kind: 'seo_search', title: 'Search performance' }
 const SITE = 'sc-domain:fernhillstudio.example'
@@ -96,50 +96,6 @@ const OPPS: SearchOpportunities = {
   pages_unavailable: { code: 'NO_SOURCE', message: 'No Google Analytics property is chosen.' },
 }
 
-const OVERVIEW: AnalyticsReport = {
-  kind: 'overview',
-  report: 'organic_overview',
-  source: { property_id: 'properties/412233', property_name: 'Fernhill Studio website', time_zone: 'Europe/London', currency_code: 'GBP' },
-  request: { requested_date_range: null, date_range: { start_date: '2026-11-09', end_date: '2026-11-11' }, previous_date_range: { start_date: '2026-11-06', end_date: '2026-11-08' }, channel: 'organic_search', trend: 'daily' },
-  current: { sessions: 1912, activeUsers: 1540, engagedSessions: 1210, engagementRate: 0.633, keyEvents: 141, transactions: 0, purchaseRevenue: 0 },
-  previous: null,
-  comparison: { sessions: change(1912, 1760), activeUsers: change(1540, 1490), engagementRate: change(0.633, 0.597), keyEvents: change(141, 150) },
-  trend: [
-    { date: '20261109', sessions: 60, activeUsers: 50 },
-    { date: '20261111', sessions: 70, activeUsers: 55 },
-  ],
-  diagnostics: [],
-  has_limited_data: false,
-  warnings: [],
-}
-const LANDING: AnalyticsReport = {
-  kind: 'table',
-  report: 'organic_landing_pages',
-  source: OVERVIEW.source,
-  request: { requested_date_range: null, date_range: { start_date: '2026-10-15', end_date: '2026-11-11' }, channel: 'organic_search', breakdown: '', dimensions: ['hostName', 'landingPage'], metrics: ['sessions', 'engagementRate', 'purchaseRevenue'], limit: 50, offset: 0 },
-  row_count: 1,
-  total_row_count: 1,
-  rows: [{ hostName: 'fernhillstudio.example', landingPage: '/shop/mugs', sessions: 402, engagementRate: 0.65, purchaseRevenue: null }],
-  page: { offset: 0, limit: 50, has_more: false, next_offset: null },
-  metadata: { data_loss_from_other_row: false, subject_to_thresholding: true, sampling: [], restricted_metrics: [{ metric_name: 'purchaseRevenue', restricted_metric_types: ['REVENUE_DATA'] }], empty_reason: null, has_limited_data: true },
-  warnings: [],
-  diagnostics: [],
-  comparison: null,
-  activity: null,
-}
-const HEALTH: AnalyticsReport = {
-  kind: 'measurement_health',
-  report: 'measurement_health',
-  source: OVERVIEW.source,
-  summary: { data_streams: 1, web_streams: 1, key_events: 0, custom_dimensions: 0, custom_metrics: 0, issues: 1 },
-  issues: ['no_key_events_configured'],
-  web_streams: [{ stream_id: '1', display_name: 'Website', measurement_id: 'G-FERN0001', default_uri: ORIGIN, enhanced_measurement: {} }],
-  other_streams: [],
-  key_events: [],
-  custom_dimensions: [],
-  custom_metrics: [],
-}
-
 type Answer = { status: number; body: unknown }
 const ok = (body: unknown): Answer => ({ status: 200, body })
 const fail = (status: number, code: string, details: Record<string, unknown> = { product: 'search_console' }): Answer => ({ status, body: { error: 'Google said no.', code, details } })
@@ -154,7 +110,6 @@ let store: ChatCardStore
 function defaultAnswer(_method: string, path: string, body: Record<string, unknown>): Answer {
   if (path.endsWith('/search-console/performance')) return ok((body.dimensions as string[])[0] === 'page' ? PAGES : QUERIES)
   if (path.endsWith('/search-console/opportunities')) return ok(OPPS)
-  if (path.endsWith('/analytics/report')) return ok(body.report === 'organic_landing_pages' ? LANDING : body.report === 'measurement_health' ? HEALTH : OVERVIEW)
   if (path.endsWith('/search-console/inspect'))
     return ok({
       site_url: SITE,
@@ -409,7 +364,7 @@ describe('SeoSearchCard: Pages', () => {
 })
 
 describe('SeoSearchCard: Opportunities', () => {
-  it('two lists with captions, and without Analytics one line pointing to its tab', async () => {
+  it('two lists with captions, and without Analytics one line that leads to choosing its property', async () => {
     store.update('seo-s', { tab: 'opportunities' })
     await render()
     expect(posted('/opportunities')[0].body).toMatchObject({ limit: 25, start_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), end_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
@@ -417,8 +372,8 @@ describe('SeoSearchCard: Opportunities', () => {
     expect(q('[data-seo-search-striking="speckled glaze bowls"]')!.textContent).toBe('speckled glaze bowls/shop/bowls11.73,900')
     expect(q('[data-seo-search-low-ctr="handmade ceramic mugs"]')!.textContent).toContain('1.3%usually 3.1%')
     expect(q('[data-seo-search-pages-unavailable]')!.textContent).toContain('Google Analytics adds a third list here')
-    await click('[data-seo-search-open-analytics]')
-    expect(store.state('seo-s').tab).toBe('analytics')
+    await click('[data-seo-search-choose-property]')
+    expect(q('[data-seo-search-page]')!.dataset.seoSearchState).toBe('pick-analytics')
   })
 
   it('pages scored with Analytics; an unscored one is a dash, never zero', async () => {
@@ -455,62 +410,6 @@ describe('SeoSearchCard: Opportunities', () => {
     await render()
     expect(q('[data-seo-search-nothing]')!.textContent).toContain('Nothing stands out right now')
     expect(q('[data-seo-search-section]')).toBeNull()
-  })
-})
-
-describe('SeoSearchCard: Analytics', () => {
-  it('not connected: its own small connect block; the rest of the page carries on', async () => {
-    routes['/api/account/seo/google/status'] = { ...READY, analytics: none }
-    store.update('seo-s', { tab: 'analytics' })
-    await render()
-    expect(q('[data-seo-search-site]')).not.toBeNull()
-    await click('[data-seo-search-connect-button]')
-    expect(hoisted.connect).toHaveBeenCalledWith('google', 'analytics', undefined)
-  })
-
-  it('the overview: tiles with change, the daily trend over every day of the window', async () => {
-    store.update('seo-s', { tab: 'analytics' })
-    await render()
-    expect(posted('/analytics/report')[0].body).toMatchObject({ report: 'organic_overview', trend: 'daily' })
-    expect(q('[data-seo-search-property]')!.textContent).toBe('Fernhill Studio website · chosen by Mara Lindqvist')
-    expect(all('[data-seo-tile]').map((t) => t.textContent)).toEqual(['1,912Visits from searchUp 9%', '1,540PeopleUp 3%', '63%EngagedUp 3.6 points', '141Key eventsDown 6%'])
-    // Three days in the window, the missing middle one a zero (the report is not limited).
-    expect(q('[data-seo-trend]')!.textContent).toContain('Nov 11')
-    expect(q('[data-seo-search-limited]')).toBeNull()
-  })
-
-  it('a table from the report’s own columns: a host and a path joined into a link, labels from the map, a withheld number a dash', async () => {
-    store.update('seo-s', { tab: 'analytics' })
-    await render()
-    await click('[data-seo-filter="organic_landing_pages"]')
-    expect(posted('/analytics/report').at(-1)!.body).toMatchObject({ report: 'organic_landing_pages', limit: 50 })
-    const header = q('[data-seo-search-analytics-report="organic_landing_pages"] [aria-hidden]')!
-    expect(Array.from(header.children).map((c) => c.textContent)).toEqual(['Landing page', 'Visits', 'Engaged', 'Revenue'])
-    const row = q('[data-seo-search-analytics-row="0"]')!
-    expect(row.querySelector('a')!.href).toBe('https://fernhillstudio.example/shop/mugs')
-    expect(row.textContent).toBe('/shop/mugs40265%—')
-    expect(row.lastElementChild!.getAttribute('title')).toBe('Google withheld this number for this property')
-    expect(q('[data-seo-search-limited]')!.textContent).toBe('Google is still processing some of this. A missing row is unknown, not zero.')
-  })
-
-  it('measurement health: a checklist of what is set up and what is missing', async () => {
-    store.update('seo-s', { tab: 'analytics' })
-    await render()
-    await click('[data-seo-filter="measurement_health"]')
-    expect(all('[data-seo-search-health]').map((i) => `${i.dataset.seoSearchHealth}:${i.dataset.ok}`)).toEqual([
-      'no_web_stream:yes',
-      'enhanced_measurement_disabled:yes',
-      'site_search_measurement_disabled:yes',
-      'no_key_events_configured:no',
-    ])
-    expect(q('[data-seo-search-health="no_key_events_configured"]')!.textContent).toContain('No key events are set up')
-  })
-
-  it('a property no longer readable: says so and offers choosing a property', async () => {
-    answer = (method, path, body) => (path.endsWith('/analytics/report') ? fail(403, 'NO_ACCESS', { product: 'analytics' }) : defaultAnswer(method, path, body))
-    store.update('seo-s', { tab: 'analytics' })
-    await render()
-    expect(q('[data-seo-search-no-access="analytics"]')!.textContent).toContain('Your Google account can no longer read this property')
   })
 })
 

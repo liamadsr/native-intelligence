@@ -11,8 +11,6 @@
  * Every read asks Google at the time and costs nothing.
  */
 import type {
-  AnalyticsReport,
-  AnalyticsReportInput,
   AnalyticsSourceView,
   GoogleSeoErrorDetails,
   GoogleSeoStatus,
@@ -104,6 +102,3 @@ export async function inspectUrls(urls: string[]): Promise<UrlInspectionResult> 
   return answer<UrlInspectionResult>(await fetch(`${BASE}/search-console/inspect`, send('POST', { urls })))
 }
 
-export async function fetchAnalyticsReport(input: AnalyticsReportInput): Promise<AnalyticsReport> {
-  return answer<AnalyticsReport>(await fetch(`${BASE}/analytics/report`, send('POST', input)))
-}

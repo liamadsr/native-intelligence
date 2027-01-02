@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { metricChange, type UrlInspectionRow } from '@/lib/seo/google/view'
-import { tableColumns } from '../analytics-tab'
 import {
   changeNote,
-  columnLabel,
   daysBetween,
-  formatMetric,
   gaDate,
   inspectionSummary,
   percent,
@@ -63,17 +60,6 @@ describe('numbers and names', () => {
     expect(siteLabel('https://www.fernhillstudio.example/')).toBe('www.fernhillstudio.example')
     expect(siteLabel('https://fernhillstudio.example/shop/')).toBe('fernhillstudio.example/shop')
   })
-  it('formatMetric: rates, money, time, a withheld number', () => {
-    expect(formatMetric('engagementRate', 0.633)).toBe('63%')
-    expect(formatMetric('purchaseRevenue', 1240, 'GBP')).toMatch(/£1,240/)
-    expect(formatMetric('userEngagementDuration', 3900)).toBe('1 h 5 min')
-    expect(formatMetric('sessions', 1912)).toBe('1,912')
-    expect(formatMetric('sessions', null)).toBe('—')
-  })
-  it('columnLabel: the map, else Google’s name in words', () => {
-    expect(columnLabel('sessions')).toBe('Visits')
-    expect(columnLabel('averageSessionDuration')).toBe('Average session duration')
-  })
   it('gaDate and daysBetween', () => {
     expect(gaDate('20261109')).toBe('2026-11-09')
     expect(gaDate('202645')).toBeNull()
@@ -114,21 +100,6 @@ describe('inspectionSummary', () => {
       'Google treats https://fernhillstudio.example/shop/ as the main copy of this page',
     )
     expect(inspectionSummary({ ...base, verdict: null, error: 'Google could not inspect this page.' })).toEqual({ tone: 'neutral', headline: 'Could not check this page', reasons: ['Google could not inspect this page.'] })
-  })
-})
-
-describe('tableColumns', () => {
-  it('joins a host and a path into one page column; metrics after, the later ones only on wider cards', () => {
-    const cols = tableColumns(['hostName', 'landingPage'], ['sessions', 'activeUsers', 'engagedSessions', 'engagementRate', 'keyEvents'])
-    expect(cols.map((c) => `${c.key}:${c.kind}:${c.tier}`)).toEqual([
-      'landingPage:page:0',
-      'sessions:metric:0',
-      'activeUsers:metric:0',
-      'engagedSessions:metric:1',
-      'engagementRate:metric:1',
-      'keyEvents:metric:2',
-    ])
-    expect(tableColumns(['itemName', 'itemId'], ['itemRevenue']).map((c) => `${c.key}:${c.kind}:${c.tier}`)).toEqual(['itemName:dimension:0', 'itemId:dimension:1', 'itemRevenue:metric:0'])
   })
 })
 

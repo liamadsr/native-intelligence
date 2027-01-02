@@ -18,6 +18,7 @@ import { apiError, badRequest, notFound, rateLimited, serverError } from '@/lib/
 import { corsHeaders, originAllowed, safeRedirect } from '@/lib/customers/intake-handler'
 import { inngest } from '@/lib/inngest/client'
 import { takeIntakeTest } from '@/lib/website/intake-test'
+import { touchVisit } from '@/lib/site-visits/link'
 import { isCode } from './link'
 import { entryKey, readBody, readEntry } from './shapes'
 import { countEntries, findFormByCode, storeEntry } from './store'
@@ -65,6 +66,7 @@ export async function takeEntry(request: Request, code: string, db: SupabaseClie
     const { key, yesterday } = entryKey(entry, now)
     const id = await storeEntry(db, form, key, yesterday, entry.answers, new Date(now).toISOString(), entry.maybeBot ? 'nobody' : 'new')
     console.info(`[website-forms] form=${form.id} entry=${id ?? 'again'}`)
+    if (id && !entry.maybeBot) await touchVisit(db, { workspaceId: form.workspaceId }, 'form', request.headers, entry.visit, { entry_id: id }, now)
     // Stored is stored: the cron reads it when this can't be queued.
     if (id && !entry.maybeBot) await (deps.send ?? ((entryId) => inngest.send({ id: `website-form-entry:${entryId}`, name: ENTRY_EVENT, data: { entryId } })))(id).catch((err) => console.error('[website-forms] not queued:', err instanceof Error ? err.message : err))
 

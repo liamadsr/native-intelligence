@@ -87,6 +87,8 @@ export const PAGE_PLACE_TYPES = [
   'team_chat_message',
   // A chat from the business's website (766), or `all`: every one of them.
   'website_chat',
+  // One visit to the business's website (768), on the Website page.
+  'website_visit',
   'data_table',
   'data_row',
   'spreadsheet',
@@ -362,7 +364,7 @@ export const PAGE_KINDS: Record<PageKind, PageKindDef> = {
   },
   // The website the business keeps (migration 763): its forms, its booking
   // button and its changes. The tabs are the steps of connecting it.
-  website: { label: 'Website', rows: 'forms', view: 'contacts', tabs: ['home', 'connect', 'link', 'test', 'code', 'email', 'chat', 'try', 'line'], personOnly: true },
+  website: { label: 'Website', rows: 'forms', view: 'contacts', tabs: ['home', 'connect', 'link', 'test', 'code', 'email', 'chat', 'try', 'line', 'visitors', 'now', 'visits', 'touched', 'from', 'counted', 'google'], personOnly: true },
   // Reviews (docs/plans/github-reviews.md): the person's GitHub pull requests,
   // read live with their own token (review requests, authored, assigned,
   // involving them), as a list or a board, with a pull request's panel and a
@@ -408,7 +410,7 @@ export const PAGE_KINDS: Record<PageKind, PageKindDef> = {
   // own tools). A page with a place opens one tracker or business in it.
   seo_keywords: { label: 'Keywords', rows: 'keywords', view: 'seo', tabs: ['research', 'saved'], personOnly: true },
   seo_rankings: { label: 'Rankings', rows: 'rank trackers', view: 'seo', tabs: ['positions', 'history'], personOnly: true },
-  seo_search: { label: 'Search performance', rows: 'queries', view: 'seo', tabs: ['queries', 'pages', 'opportunities', 'analytics'], personOnly: true },
+  seo_search: { label: 'Search performance', rows: 'queries', view: 'seo', tabs: ['queries', 'pages', 'opportunities'], personOnly: true },
   seo_competitors: { label: 'Competitors', rows: 'sites', view: 'seo', tabs: ['overview', 'keywords', 'competitors'], personOnly: true },
   seo_backlinks: { label: 'Backlinks', rows: 'backlinks', view: 'seo', tabs: ['overview', 'links', 'domains', 'pages'], personOnly: true },
   seo_ai_visibility: { label: 'AI visibility', rows: 'trackers', view: 'seo', tabs: ['results', 'prompts', 'sources'], personOnly: true },
@@ -475,6 +477,7 @@ export const PLACE_NOUN: Record<PagePlaceType, string> = {
   team_chat_channel: 'channel',
   team_chat_message: 'message',
   website_chat: 'website chat',
+  website_visit: 'website visit',
   data_table: 'table',
   data_row: 'row',
   spreadsheet: 'spreadsheet',

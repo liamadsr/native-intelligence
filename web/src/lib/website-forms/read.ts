@@ -13,6 +13,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { chatgptPlanFor } from '@/lib/chatgpt/plan-route'
 import { draftingBlocked } from '@/lib/email/arrival-drafts'
 import { leadsAway } from '@/lib/leads/away'
+import { nameVisits } from '@/lib/site-visits/link'
 import { leadsArrived, takeArrival } from '@/lib/leads/door'
 import { readLeadSettings } from '@/lib/leads/store'
 import { listMemberEmails } from '@/lib/workspace-member-emails'
@@ -109,6 +110,7 @@ async function read(db: SupabaseClient, entry: FormEntry, deps: ReadDeps): Promi
     reach: { subject: 'Your message to us' },
   })
   await done('read', taken?.lead.contact_id ?? null)
+  if (taken) await nameVisits(db, form.workspaceId)
   // Taken is taken: a notice that can't be queued is the nudge cron's to give.
   if (taken && taken.outcome !== 'seen') await (deps.arrived ?? leadsArrived)([taken.lead.id]).catch((err) => console.error('[website-forms] a notice was not queued:', err instanceof Error ? err.message : err))
 }

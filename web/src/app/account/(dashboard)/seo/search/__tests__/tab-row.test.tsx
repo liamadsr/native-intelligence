@@ -2,7 +2,7 @@
 /**
  * Search performance's tabs and period (Liam, 11-23: "can you make sure it's
  * updated everywhere? and everything looks the same as the projects page"):
- * the page's first row (DETAIL_TAB_ROW), in the card's corner, the four tabs
+ * the page's first row (DETAIL_TAB_ROW), in the card's corner, the three tabs
  * from the left and the period at the row's end, in every page's tab pill;
  * the card header's right holds only the "…" menu. Outside a card the same
  * row stands under the page's own header row.
@@ -75,7 +75,6 @@ describe('Search performance’s tab row', () => {
       ['queries', 'false', pageTabClass(false)],
       ['pages', 'true', pageTabClass(true)],
       ['opportunities', 'false', pageTabClass(false)],
-      ['analytics', 'false', pageTabClass(false)],
     ])
     const period = row.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Period"]')!
     expect(period.parentElement!.className).toContain('ml-auto')

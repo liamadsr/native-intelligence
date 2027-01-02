@@ -38,6 +38,8 @@ export interface ReadEntry {
   /** Filled a field that is usually hidden. */
   maybeBot?: boolean
   nonce: string | null
+  /** Which visit to the website it came from (src/lib/site-visits). */
+  visit?: string | null
 }
 
 async function textWithin(request: Request, max: number): Promise<string | null> {
@@ -265,6 +267,7 @@ function named(json: Record<string, unknown>, depth = 0): Array<[string, unknown
 function plain(pairs: Array<[string, unknown]>): ReadEntry {
   const get = (...names: string[]) => pairs.find(([k]) => names.includes(k))?.[1]
   const nonce = get(INTAKE_TEST_FIELD)
+  const visit = get('_visit')
   return {
     // A field named like a variable reads as words; one named in words stays as it is.
     answers: clean(pairs.filter(([k]) => !HONEYPOTS.has(k.toLowerCase())).map(([k, v]) => [/^[a-z\d]+(?:[_-][a-z\d]+)*$|^[a-z]+(?:[A-Z][a-z\d]*)+$/.test(k) && !PLUMBING.test(k) ? fieldWords(k) : k, v])),
@@ -272,6 +275,7 @@ function plain(pairs: Array<[string, unknown]>): ReadEntry {
     bot: pairs.some(([k, v]) => HONEYPOTS.has(k.toLowerCase()) && typeof v === 'string' && v.trim() !== ''),
     maybeBot: pairs.some(([k, v]) => MAYBE_BOT.has(k.toLowerCase()) && typeof v === 'string' && v.trim() !== ''),
     nonce: typeof nonce === 'string' ? nonce : null,
+    ...(typeof visit === 'string' && visit ? { visit } : {}),
   }
 }
 

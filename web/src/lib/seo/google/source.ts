@@ -590,6 +590,22 @@ async function analyticsView(
   }
 }
 
+/** Whether the chosen Google Analytics property can still be read through its connection, without asking Google. */
+export async function analyticsWorks(
+  svc: SupabaseClient,
+  workspaceId: string,
+  row: SourceRow,
+): Promise<boolean> {
+  const { health } = await connectionHealth(
+    svc,
+    workspaceId,
+    row.ga4_account_id,
+    row.ga4_chosen_by,
+    'analytics',
+  )
+  return health === 'ok'
+}
+
 /** What the workspace reads, without asking Google (the tools' and the page's quick read). */
 export async function readGoogleSources(
   svc: SupabaseClient,

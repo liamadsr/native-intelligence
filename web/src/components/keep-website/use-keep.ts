@@ -9,10 +9,10 @@ const READ_MS = 5_000
 const URL = '/api/account/website/keep'
 export type KeepDone = { form: string | null; link: string | null }
 
-export async function call<T>(url: string, init?: RequestInit): Promise<{ ok: true; data: T } | { ok: false; error: string | null }> {
+export async function call<T>(url: string, init?: RequestInit): Promise<{ ok: true; data: T } | { ok: false; error: string | null; status: number }> {
   const res = await fetch(url, init).catch(() => null)
   const data = (await res?.json().catch(() => null)) as (T & { error?: string }) | null
-  return res?.ok && data ? { ok: true, data } : { ok: false, error: data?.error ?? null }
+  return res?.ok && data ? { ok: true, data } : { ok: false, error: data?.error ?? null, status: res?.status ?? 0 }
 }
 export const postJson = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 

@@ -72,6 +72,14 @@ export interface SiteChat {
   goneAt: string | null
   toldGoneAt: string | null
   createdBy: string
+  /** Its line counts visits too (768, src/lib/site-visits). */
+  counting: boolean
+  countingSince: string | null
+  countingStoppedAt: string | null
+  countingAskedAt: string | null
+  visitKeepDays: number
+  /** The last day ("2027-01-05") with more page views than are kept one by one. */
+  visitsFullOn: string | null
 }
 export interface SitePage {
   id: string
