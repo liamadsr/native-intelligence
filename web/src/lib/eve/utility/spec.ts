@@ -58,6 +58,7 @@ import {
   LOOK_AHEAD_EXTRACT_PROMPT,
   MEETING_REPLY_PROMPT,
   FORM_QUESTIONS_PROMPT,
+  SITE_CHAT_PROMPT,
   SEO_FIX_WORDS_PROMPT,
   seoQuestionsInstructions,
   LEAD_INTAKE_PROMPT,
@@ -470,6 +471,18 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     privateRouting: true,
   },
   // A website form's first entry (src/lib/website-forms/match.ts): which question is which. It reads what a customer typed, so private hosts only.
+  site_chat_reply: {
+    surface: 'drafting',
+    feature: 'site_chat_reply',
+    requiredParams: [],
+    systemPrompt: () => SITE_CHAT_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 900,
+    timeoutMs: 45_000,
+    privateRouting: true,
+    // A visitor is waiting for it.
+    tooQuickForOwnAgent: true,
+  },
   form_questions: {
     surface: 'drafting',
     feature: 'form_questions',

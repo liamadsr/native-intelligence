@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { NoteCard, Pill, Row, Rows, Section, StepHead, Switcher, clock, shortDay, when } from './parts'
 import { call, type Act } from './use-keep'
 
-export type Step = 'home' | 'connect' | 'link' | 'test' | 'code' | 'email'
+export type Step = 'home' | 'connect' | 'link' | 'test' | 'code' | 'email' | 'chat' | 'try' | 'line'
 export interface StepProps {
   view: KeepView
   act: Act

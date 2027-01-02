@@ -19,11 +19,26 @@
 import * as React from 'react'
 import { TeamChatView, type TeamChatFocus } from '@/app/account/(dashboard)/views/team-chat-view'
 import { useHubSingle } from '@/app/account/(dashboard)/rail/selected-place'
+import { useSettingsOverlay } from '@/app/account/(dashboard)/settings-overlay'
+import { useWorkspaceId } from '@/app/account/workspace-switcher'
+import { setSiteChatOnScreen } from '@/lib/site-chat/screen'
 import { usePagePlace, type PageCardProps } from './page-card'
+
+const SiteChatPage = React.lazy(() => import('@/components/site-chat/page'))
 
 export default function TeamChatCard(props: PageCardProps) {
   const { onCount, fullScreen, toolCallId, store } = props
-  const { at } = usePagePlace(props)
+  const { at, go } = usePagePlace(props)
+  const { openSettings } = useSettingsOverlay()
+  const workspaceId = useWorkspaceId()
+  // A chat from the business's website (766), or all of them, in the channels' place.
+  const website = at?.type === 'website_chat' ? at.id : null
+  React.useEffect(() => {
+    if (!website) return
+    const view = Symbol('website chat')
+    setSiteChatOnScreen(view, { id: website, cardId: toolCallId })
+    return () => setSiteChatOnScreen(view, null)
+  }, [website, toolCallId])
   // The view acts on its type and id only (a fresh object each render moves nothing).
   const focus: TeamChatFocus | null =
     at?.type === 'team_chat_message' ? { type: 'message', id: at.id } : at?.type === 'team_chat_channel' ? { type: 'channel', id: at.id } : null
@@ -35,6 +50,15 @@ export default function TeamChatCard(props: PageCardProps) {
   const showCard = React.useCallback(() => {
     if (store.fullScreen() !== toolCallId) store.enterFullScreen(toolCallId)
   }, [store, toolCallId])
+  if (website) {
+    return (
+      <div className="h-full min-h-0">
+        <React.Suspense fallback={null}>
+          <SiteChatPage workspaceId={workspaceId} id={website} onOpen={(id) => go({ type: 'website_chat', id })} onSettings={openSettings} />
+        </React.Suspense>
+      </div>
+    )
+  }
   return (
     <div className="h-full min-h-0">
       <TeamChatView onCount={onCount} compact={!fullScreen} focus={focus} cardId={toolCallId} onShowCard={showCard} single={single} />

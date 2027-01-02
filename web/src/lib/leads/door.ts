@@ -160,7 +160,7 @@ export async function winDeal(db: SupabaseClient, lead: Pick<LeadRow, 'workspace
 
 /** A finished booking's line on the person's timeline, in our words. */
 async function logWayIn(db: SupabaseClient, a: Arrival, contactId: string): Promise<void> {
-  const title = a.booked ? 'Booked on your website' : a.quoteId ? 'Quote from your website form' : a.source === 'form' ? 'Website form' : a.source === 'text' ? 'Text to your business number' : null
+  const title = a.booked ? 'Booked on your website' : a.quoteId ? 'Quote from your website form' : a.source === 'form' ? 'Website form' : a.source === 'text' ? 'Text to your business number' : a.source === 'chat' ? 'Chat on your website' : null
   if (!title) return
   const { error } = await db.from('contact_interaction').insert({ workspace_id: a.workspaceId, contact_id: contactId, interaction_type: 'note_added', title, occurred_at: a.at, metadata: { kind: `lead_${a.source}` } })
   if (error) return console.error('[leads] a way in was not logged:', error.message)

@@ -638,6 +638,7 @@ describe('utility kinds keep their pre-port model surface', () => {
     mail_steps: 'drafting',
     mail_summary: 'drafting',
     form_questions: 'drafting',
+    site_chat_reply: 'drafting',
     seo_fix_words: 'drafting',
     seo_questions: 'drafting',
   } as const

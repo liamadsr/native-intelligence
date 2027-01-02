@@ -65,6 +65,8 @@ export interface OpenCardSeed {
    * a step in its history (a nested page opened: rail-pages.ts nestedPageOpen).
    */
   tasksPlace?: TasksPlace | null
+  /** A page card's tab or step (pages.ts), when the card is there already. */
+  tab?: string
 }
 
 export interface OpenCardRequest {
@@ -171,14 +173,17 @@ export type OpenTarget =
   | { type: 'guest'; guestId: string; name?: string | null; messageId?: string | null }
   | { type: 'agent_link'; linkId: string; name?: string | null; exchangeId?: string | null }
   /** Team chat, on a channel or on one message (in its channel, or its thread), scrolled to it. */
-  | { type: 'team_chat'; channelId?: string | null; messageId?: string | null }
+  | { type: 'team_chat'; channelId?: string | null; messageId?: string | null; /** With neither: back to the channels, from a website chat. */ top?: boolean }
+  /** Team chat, on a chat from the business's website (766), or on all of them. */
+  | { type: 'website_chat'; id: string }
   /** The Studio, on one video (on one of its tabs) or one Studio project. */
   | { type: 'studio_video' | 'studio_project'; id: string; title?: string | null; tab?: string | null }
   /** A canvas, open on the Canvases page's card (migration 676). */
   | { type: 'canvas'; id: string; title?: string | null }
   /** One pull request, open in the Reviews page's panel (`id`: `owner/name#12`; docs/plans/github-reviews.md). */
   | { type: 'github_pr'; id: string; title?: string | null }
-  | { type: 'page'; slug: string }
+  /** A page; `tab`: one of its tabs or steps (pages.ts). */
+  | { type: 'page'; slug: string; tab?: string | null }
 
 export interface TargetCard {
   spec: CardSpec
@@ -223,7 +228,9 @@ const RECORD_NOUN: Record<CardRecordType, string> = {
 export function cardForTarget(target: OpenTarget, now: Date = new Date()): TargetCard | null {
   if (target.type === 'page') {
     const spec = pageCard(target.slug, now)
-    return spec ? { spec } : null
+    if (!spec) return null
+    const tabs: readonly string[] = (PAGE_KINDS as Record<string, { tabs?: readonly string[] }>)[spec.kind]?.tabs ?? []
+    return target.tab && tabs.includes(target.tab) ? { spec: { ...spec, tab: target.tab } as CardSpec, seed: { tab: target.tab } } : { spec }
   }
   if (target.type === 'bot') {
     if (!target.teammateId) return null
@@ -250,6 +257,7 @@ export function cardForTarget(target: OpenTarget, now: Date = new Date()): Targe
       ...(target.exchangeId ? { seed: { at: { type: 'agent_link_exchange', id: target.exchangeId } } } : {}),
     }
   }
+  if (target.type === 'website_chat') return { spec: { kind: 'team_chat', title: 'Team chat' }, seed: { at: { type: 'website_chat', id: target.id } } }
   if (target.type === 'team_chat') {
     // One team chat card: the one already in the chat comes back, moved to the place (sameCardPlace: no target).
     const at: PagePlace | null = target.messageId
@@ -257,7 +265,7 @@ export function cardForTarget(target: OpenTarget, now: Date = new Date()): Targe
       : target.channelId
         ? { type: 'team_chat_channel', id: target.channelId }
         : null
-    return { spec: { kind: 'team_chat', title: 'Team chat' }, ...(at ? { seed: { at } } : {}) }
+    return { spec: { kind: 'team_chat', title: 'Team chat' }, ...(at || target.top ? { seed: { at } } : {}) }
   }
   if (target.type === 'mail') {
     const folder: MailFolder = (MAIL_FOLDERS as readonly string[]).includes(target.folder ?? '') ? (target.folder as MailFolder) : 'inbox'
@@ -459,7 +467,8 @@ export function meetingLinkTarget(params: URLSearchParams): Extract<OpenTarget, 
  * hands out) or one Studio project (`&studio_project=<id>`). Uuids only, as
  * every deep link (main-chat-context.tsx deepLinkCard).
  */
-export const PAGE_DEEP_LINK_PLACES: Readonly<Record<string, Readonly<Record<string, 'studio_video' | 'studio_project'>>>> = {
+export const PAGE_DEEP_LINK_PLACES: Readonly<Record<string, Readonly<Record<string, 'studio_video' | 'studio_project' | 'website_chat'>>>> = {
+  'team-chat': { website_chat: 'website_chat' },
   studio: { video: 'studio_video', studio_project: 'studio_project' },
 }
 

@@ -61,6 +61,7 @@ const FROM: Readonly<Record<LeadRow['source'], string>> = {
   email: ' by email',
   booking: ' from your website',
   text: ' by text',
+  chat: ' from your website chat',
   manual: '',
 }
 const STOP = 'Reply STOP to opt out.'

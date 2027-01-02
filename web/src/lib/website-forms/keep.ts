@@ -4,6 +4,7 @@
  * website's own code is its connector's, and waits for their yes, exactly as
  * by text (src/lib/website). Server only.
  */
+import { isPutOn, isTakeOff } from '@/lib/site-chat/code'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { readMemberTimeZone } from '@/lib/agent-events/member-time-zone'
 import { linkUrl } from '@/lib/booking-links/links'
@@ -18,7 +19,7 @@ import { reconcileOpenChange } from '@/lib/website/reconcile'
 import { CHANGES_SHOWN, MANAGES_SITE, roleOf, startEdit, startUndo, startWiring, type Outcome, type StartDeps } from '@/lib/website/start'
 import { getLiveSite, getOpenChange, liveWirings, recentChanges } from '@/lib/website/store'
 import { FRAMEWORK_LABEL, HOST_LABEL, type FormCandidate, type WebsiteChange, type WebsiteSite } from '@/lib/website/types'
-import { disconnectForms, TAKE_OFF } from './code'
+import { disconnectForms, isTakeAllOff, TAKE_OFF } from './code'
 import { formLink, hashCode } from './link'
 import { lookAtWebsite } from './look'
 import { readFormMail, pickFormMail, type MailDeps } from './mail'
@@ -128,7 +129,7 @@ function codeView(site: WebsiteSite, who: Who, forms: readonly WebsiteForm[], op
 
 async function changeCard(db: Svc, who: Who, site: WebsiteSite, change: WebsiteChange): Promise<ChangeCard> {
   const form = change.formPath ? site.inspection?.forms.find((f) => f.path === change.formPath) : null
-  const kind: ChangeCard['kind'] = change.kind === 'wire_form' ? 'form' : change.kind === 'revert' ? 'undo' : isButton(change) ? 'button' : change.request === TAKE_OFF ? 'off' : 'edit'
+  const kind: ChangeCard['kind'] = change.kind === 'wire_form' ? 'form' : change.kind === 'revert' ? 'undo' : isButton(change) ? 'button' : isTakeAllOff(change.request) ? 'off' : isPutOn(change.request) ? 'chat' : isTakeOff(change.request) ? 'chat_off' : 'edit'
   let card: string | null = null
   let context: { outside?: string[]; unchecked?: boolean } | null = null
   if (change.approvalId) {
@@ -146,7 +147,7 @@ async function changeCard(db: Svc, who: Who, site: WebsiteSite, change: WebsiteC
     state: change.state as ChangeCard['state'],
     card,
     now: kind === 'form' && form ? `Your ${KIND_WORDS[form.kind]} ${SUBMIT_WORDS[form.submits]}` : kind === 'button' ? 'Your website has no way to book' : null,
-    next: said ?? (kind === 'form' ? 'The same, and a copy lands in Leads' : kind === 'button' ? 'A “Book a time” button that opens your booking page' : kind === 'off' ? 'What your agent added is off' : change.request.split('\n')[0].slice(0, 200)),
+    next: said ?? (kind === 'form' ? 'The same, and a copy lands in Leads' : kind === 'button' ? 'A “Book a time” button that opens your booking page' : kind === 'off' ? 'What your agent added is off' : kind === 'chat' ? 'A chat button on every page' : kind === 'chat_off' ? 'The chat button is gone' : change.request.split('\n')[0].slice(0, 200)),
     previewUrl: change.previewUrl,
     prUrl: change.prUrl,
     warn: [context?.outside?.length ? `It adds links to ${context.outside.join(', ')}.` : '', context?.unchecked ? 'It was too big to check every file for outside links.' : ''].filter(Boolean).join(' ') || null,
@@ -156,6 +157,8 @@ async function changeCard(db: Svc, who: Who, site: WebsiteSite, change: WebsiteC
 function changedTitle(c: WebsiteChange, site: WebsiteSite): string {
   if (c.kind === 'wire_form') return `${formName(site.inspection?.forms.find((f) => f.path === c.formPath) ?? { kind: c.formKind ?? 'other' })} sends a copy here`
   if (isButton(c)) return 'The “Book a time” button'
+  if (isPutOn(c.request)) return 'The chat is on your website'
+  if (isTakeOff(c.request)) return 'The chat is off your website'
   return c.summary ?? c.request.split('\n')[0].slice(0, 160)
 }
 
@@ -325,10 +328,10 @@ export async function keepAct(db: Svc, who: Who, action: KeepAction, deps: KeepD
       const code = site && (!site.provider || site.provider === 'github') ? site : null
       const changes = code ? await recentChanges(db, who.workspaceId, code.id, CHANGES_SHOWN) : []
       const undone = new Set(changes.filter((c) => c.kind === 'revert' && c.mergedAt).map((c) => c.revertsChangeId))
-      const added = (!!code && liveWirings(code).length > 0) || (await listForms(db, who.workspaceId)).some((f) => f.maker === 'code' && f.state !== 'making') || changes.some((c) => isButton(c) && c.mergedAt && !undone.has(c.id))
+      const added = (!!code && liveWirings(code).length > 0) || (await listForms(db, who.workspaceId)).some((f) => f.maker === 'code' && f.state !== 'making') || changes.some((c) => (isButton(c) || isPutOn(c.request)) && c.mergedAt && !undone.has(c.id))
       // What the agent put in the website's code comes off with a change of its own, on their yes.
       // Merged already, but the host couldn't put it online: there is nothing left to take out of the code.
-      const off = changes.find((c) => c.mergedAt)?.request === TAKE_OFF
+      const off = isTakeAllOff(changes.find((c) => c.mergedAt)?.request ?? '')
       if (code && added && !off) {
         if (code.connectedBy !== who.userId) return no(409, 'Someone else connected your website’s code, so your agent can’t take its lines off for you. Open “Its code on GitHub”, pick the repository again to make it yours, then disconnect.')
         return started(await startEdit(db, who, { request: TAKE_OFF }, deps.start))

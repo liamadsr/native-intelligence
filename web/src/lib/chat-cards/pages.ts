@@ -85,6 +85,8 @@ export const PAGE_PLACE_TYPES = [
   'agent_link_exchange',
   'team_chat_channel',
   'team_chat_message',
+  // A chat from the business's website (766), or `all`: every one of them.
+  'website_chat',
   'data_table',
   'data_row',
   'spreadsheet',
@@ -360,7 +362,7 @@ export const PAGE_KINDS: Record<PageKind, PageKindDef> = {
   },
   // The website the business keeps (migration 763): its forms, its booking
   // button and its changes. The tabs are the steps of connecting it.
-  website: { label: 'Website', rows: 'forms', view: 'contacts', tabs: ['home', 'connect', 'link', 'test', 'code', 'email'], personOnly: true },
+  website: { label: 'Website', rows: 'forms', view: 'contacts', tabs: ['home', 'connect', 'link', 'test', 'code', 'email', 'chat', 'try', 'line'], personOnly: true },
   // Reviews (docs/plans/github-reviews.md): the person's GitHub pull requests,
   // read live with their own token (review requests, authored, assigned,
   // involving them), as a list or a board, with a pull request's panel and a
@@ -472,6 +474,7 @@ export const PLACE_NOUN: Record<PagePlaceType, string> = {
   agent_link_exchange: 'conversation',
   team_chat_channel: 'channel',
   team_chat_message: 'message',
+  website_chat: 'website chat',
   data_table: 'table',
   data_row: 'row',
   spreadsheet: 'spreadsheet',

@@ -339,6 +339,7 @@ describe('utility spec route — per-call output caps (pre-port maxOutputTokens)
       mail_steps: 900,
       mail_summary: 300,
       form_questions: 300,
+      site_chat_reply: 900,
       seo_fix_words: 2500,
       seo_questions: 3000,
     }
@@ -382,6 +383,7 @@ describe('utility spec route — per-session step ceiling', () => {
       mail_steps: 2,
       mail_summary: 2,
       form_questions: 2,
+      site_chat_reply: 2,
       seo_fix_words: 2,
       seo_questions: 2,
     }
@@ -434,6 +436,7 @@ describe('utility spec route — model and provider options', () => {
       mail_steps: false,
       mail_summary: false,
       form_questions: false,
+      site_chat_reply: false,
       seo_fix_words: false,
       seo_questions: false,
     }
@@ -441,7 +444,7 @@ describe('utility spec route — model and provider options', () => {
     for (const [kind, thinks] of Object.entries(THINKS) as Array<[UtilityKind, boolean]>) {
       // draft_review, coding_precheck, code_review, look_ahead_extract (it reads mail) and meeting_reply (a meeting's talk) add the Gateway's privacy filters on top of DeepSeek's private hosts.
       const expected = thinks ? ON : OFF
-      const privateKind = kind === 'draft_review' || kind === 'coding_precheck' || kind === 'code_review' || kind === 'look_ahead_extract' || kind === 'meeting_reply' || kind === 'lead_intake' || kind === 'lead_reply' || kind === 'mail_sort' || kind === 'mail_steps' || kind === 'mail_summary' || kind === 'form_questions' || kind === 'seo_fix_words' || kind === 'seo_questions'
+      const privateKind = kind === 'draft_review' || kind === 'coding_precheck' || kind === 'code_review' || kind === 'look_ahead_extract' || kind === 'meeting_reply' || kind === 'lead_intake' || kind === 'lead_reply' || kind === 'mail_sort' || kind === 'mail_steps' || kind === 'mail_summary' || kind === 'form_questions' || kind === 'seo_fix_words' || kind === 'seo_questions' || kind === 'site_chat_reply'
       expect((await spec(kind, { params })).providerOptions, kind).toEqual(privateKind ? { ...expected, gateway: { ...expected.gateway, ...PRIVATE_GATEWAY_ROUTING } } : expected)
     }
     expect((await spec('claim_extraction', { model: 'deepseek-v4-pro' })).providerOptions).toEqual({
@@ -494,6 +497,7 @@ describe('utility spec route — model and provider options', () => {
       mail_steps: 'mail_steps',
       mail_summary: 'mail_summary',
       form_questions: 'form_questions',
+      site_chat_reply: 'site_chat_reply',
       seo_fix_words: 'seo_fix_words',
       seo_questions: 'seo_questions',
     }

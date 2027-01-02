@@ -24,7 +24,7 @@ describe('migration 748 (text checks)', () => {
     expect(FLAT).toMatch(/^\s*begin; SET LOCAL lock_timeout = '5s';/)
     expect(FLAT).toContain("notify pgrst, 'reload schema'; commit;")
     expect(FLAT).not.toMatch(/drop table|drop column/i)
-    for (const s of LEAD_SOURCES) expect(FLAT).toContain(`'${s}'`)
+    for (const s of LEAD_SOURCES.filter((s) => s !== 'chat')) expect(FLAT).toContain(`'${s}'`)
   })
 })
 

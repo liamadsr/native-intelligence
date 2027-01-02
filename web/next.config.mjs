@@ -57,7 +57,9 @@ export function contentSecurityPolicy({ dev = process.env.NODE_ENV === 'developm
 export async function headers() {
   const headers = [
     {
-      source: '/(.*)',
+      // All but the page inside a website chat's frame, which a business's own website shows: it sends
+      // its own, with that website alone in frame-ancestors (src/lib/site-chat/frame.ts).
+      source: '/((?!site-chat/).*)',
       headers: [
         { key: 'Content-Security-Policy', value: contentSecurityPolicy() },
         { key: 'X-Frame-Options', value: 'DENY' },

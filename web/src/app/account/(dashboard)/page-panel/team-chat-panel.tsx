@@ -72,6 +72,8 @@ import {
 } from '@/components/chat-cards/team-chat-card-controls'
 import { useWorkspaceId } from '@/app/account/workspace-switcher'
 import { MeetingsSection } from '@/components/meeting-links/meetings-section'
+import { FromYourWebsite } from '@/components/site-chat/team-chat-section'
+import { useSiteChatShown } from '@/lib/site-chat/screen'
 import { usePendingMove } from './pending-move'
 import { KEEP_PLACE_ATTR } from '../rail/selected-place'
 import { openSectionPage } from '../rail/open-section-page'
@@ -163,9 +165,12 @@ function TeamChatPanelRows({
   const bringBack = (c: TeamChatCardControls) => {
     if (!inFront(c)) c.show()
   }
+  // A chat from the business's website in the channels' place (766): the card says nothing of its channels meanwhile.
+  const website = useSiteChatShown(away ? null : (front?.id ?? null))
+  const pressWebsite = (id: string) => openSectionPage('team-chat', 'team-chat', { type: 'website_chat', id })
   const press = (id: string) => {
     // Straight to that conversation, not to the one the page was left on first.
-    if (away) return openSectionPage('team-chat', 'team-chat', { type: 'team_chat', channelId: id })
+    if (away || website) return openSectionPage('team-chat', 'team-chat', { type: 'team_chat', channelId: id })
     run((c) => {
       if (id === c.openId && inFront(c)) return
       bringBack(c)
@@ -180,7 +185,9 @@ function TeamChatPanelRows({
       bringBack(c)
       c.manage?.(id, what)
     })
-  const add = (section: TeamChatPanelSection) =>
+  const add = (section: TeamChatPanelSection) => {
+    // Back to the channels first: the + is their card's own, and waits for it.
+    if (website) openSectionPage('team-chat', 'team-chat', { type: 'team_chat', channelId: kept?.conversations[0]?.channel.id ?? null, top: true })
     run((c) => {
       bringBack(c)
       if (section.key === 'dms') return c.newDm()
@@ -190,6 +197,7 @@ function TeamChatPanelRows({
       const open = c.conversations.find((x) => x.channel.id === c.openId)
       c.newChannel(open?.channel.team_id ?? section.rows[0]?.conversation.channel.team_id ?? null)
     })
+  }
 
   const line = foldRows()
   const row = (r: TeamChatPanelRow) => (
@@ -217,6 +225,7 @@ function TeamChatPanelRows({
       </div>
       {/* Sections as blocks, as the Tasks sub-nav's: 12px between one's last row and the next heading. */}
       <div className="ph-no-capture flex flex-col gap-3">
+        <FromYourWebsite workspaceId={workspaceId} shown={website} litRow={litRow} lit={ROW_LIT} line={line} onPress={pressWebsite} />
         {view === 'recent' ? (
           recent.length > 0 && (
             <section data-team-chat-section="recent" aria-label="Recent conversations">

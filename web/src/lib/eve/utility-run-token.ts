@@ -95,6 +95,7 @@ export const UTILITY_KINDS = [
   'mail_steps',
   'mail_summary',
   'form_questions',
+  'site_chat_reply',
   'seo_fix_words',
   'seo_questions',
 ] as const

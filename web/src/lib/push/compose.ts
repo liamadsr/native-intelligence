@@ -86,3 +86,18 @@ export function homeMessagePush(input: {
     data: { kind: 'home_message', workspace_id: input.workspaceId, conversation_id: input.conversationId },
   }
 }
+
+/**
+ * Somebody on the business's website waits for a person (src/lib/site-chat/
+ * tell.ts). `options`: the answers written for it, which the app offers as
+ * buttons. Opens the chat. Pure.
+ */
+export function siteChatPush(input: { workspaceId: string; threadId: string; title: string; text: string; options: readonly string[] }): Omit<ApnsNotification, 'badge'> {
+  return {
+    title: pushLine(input.title, 80),
+    body: pushLine(input.text) || 'They wrote on your website.',
+    threadId: `site_chat:${input.threadId}`,
+    collapseId: `site_chat:${input.threadId}`,
+    data: { kind: 'site_chat', workspace_id: input.workspaceId, thread_id: input.threadId, options: input.options.slice(0, 2).join('\n') },
+  }
+}
