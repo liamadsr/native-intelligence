@@ -19,13 +19,15 @@ import { nativeDraftStore, provisionalRecord, type Draft, type DraftBridge, type
 import { Filer, localTracks, settleRecording, type FilingApi, type Settled } from './filing'
 import { inUseReason, keptFor, listedTakes, localTakeActions, localTakeRows, takeOverFromSession, takesInFlight, type LocalTakeRow } from './local-takes'
 import { normalizeStop, takesBeingSent } from './desktop'
-import type { TakeLiveInfo, TakeWord } from './types'
+import type { BringBack, Dropped, ExtraCamera, TakeLiveInfo, TakeRole, TakeWord } from './types'
+import type { SavingChoice } from './finish'
+import { floatingCount, keepControlCameras, type ControlCamera, type CountControl } from './count-control'
 import { checkWorkspace, pinWorkspace, unpinWorkspace, WorkspaceMovedError } from './workspace-pin'
 import { request } from '../ui/client'
 
 /** One take in this page load, from Start until it is a video (or failed). Shaped like the session the editor's follow-ups read. */
 export type RecordingSession = { id: string; status: 'preparing' | 'countdown' | 'recording' | 'finalizing' | 'completed' | 'failed' | 'cancelled' | 'interrupted'; createdAt: string;
-  camera: boolean; microphone: boolean; countdownRemaining?: number; elapsedMs: number; level?: number | null; note?: string; error?: string; step?: string;
+  camera: boolean; microphone: boolean; /** The cameras it records, by letter. */ cameras?: ControlCamera[]; countdownRemaining?: number; elapsedMs: number; level?: number | null; /** What stopped by itself while it records. */ dropped?: Dropped[]; note?: string; error?: string; step?: string;
   /** While it is prepared on the Studio (after the upload): how far along, 0 to 1. */
   progress?: number;
   punch?: { projectId: string; fromFrame: number; toFrame: number; beatIds?: string[] }; projectId?: string; screenAssetId?: string; voiceAssetId?: string; partialAssetId?: string;
@@ -35,7 +37,9 @@ export type RecordingSession = { id: string; status: 'preparing' | 'countdown' |
   draft?: Draft };
 /** What Start records: the screen, camera and microphone, and the slide deck presented while it records. */
 export type RecordingStart = { screen: ScreenChoice; cameraId: string | null | false; microphoneId: string | null | false; systemAudio: boolean; countdownSeconds?: number; placement: TakePlacement; title?: string;
-  slides?: PresentedDeck | null };
+  slides?: PresentedDeck | null;
+  /** Cameras B to D, recorded with camera A (`cameraId`); and camera A's name, for the list while it is saved. */
+  extraCameras?: ExtraCamera[]; cameraName?: string };
 /** The deck presented in the take recording now: its name, each page's picture, and the page up. */
 export type Presenting = { name: string; pages: string[]; page: number };
 export type RecorderState = { state: 'checking' } | { state: 'unavailable'; reason: string } | { state: 'desktop' } | { state: 'browser'; desktopShell: boolean };
@@ -88,6 +92,9 @@ export class RecordingController {
   private zero: number | null = null;
   private slidesOff: (() => void) | null = null;
   private countdownCancel: (() => void) | null = null;
+  private countdownSkip: (() => void) | null = null;
+  /** The Mac's floating control while it counts (a fake in tests). */
+  countControl: CountControl = floatingCount;
   private ended: (reason: EndReason) => void = () => {};
   /** The Studio card, while one is on screen: says what happens (else the shell's notices do). */
   private says = new Set<Say>();
@@ -174,8 +181,11 @@ export class RecordingController {
     // Presses on the deck in the floating control, timed where they were made.
     if (slides) this.slidesOff ??= listenSlidePresses(handoff.sessionId, press => this.slide(press.kind === 'go' ? { kind: 'go', page: press.page ?? 0 } : { kind: press.kind }, press.at));
   };
+  /** The cameras' own pictures while a browser take has them open (none on the Mac, whose recorder is another process). */
+  cameraStreams = () => (this.recorder as BrowserRecorder | null)?.cameraStreams?.() ?? [];
   /** The take ended: its copy for the control goes. */
   private endHandoff() {
+    keepControlCameras(null);
     this.handoffOff?.(); this.handoffOff = null;
     this.slidesOff?.(); this.slidesOff = null;
     if (this.handoff) dropHandoff(this.handoff.sessionId);
@@ -253,7 +263,7 @@ export class RecordingController {
         } else {
           const desktop = opened.recorder as DesktopRecorder; const store = nativeDraftStore(desktop.app as unknown as DraftBridge);
           this.filer = new Filer({ store, api: this.api, native: desktop.app, leases: desktop.leases, sleep, alive: live,
-            uploadTake: (take, whole, onFraction) => { if (whole) for (const file of take.files) { delete file.uploadKey; delete file.pieces; file.whole = true; } return uploadTake(desktop, take, files => { const total = files.reduce((n, f) => n + f.bytes, 0) || 1; onFraction(files.reduce((n, f) => n + f.bytes * f.fraction, 0) / total); }); },
+            uploadTake: (take, whole, onFraction, ask) => { if (whole) for (const file of take.files) { delete file.savedKey; delete file.uploadKey; delete file.pieces; file.whole = true; } return uploadTake(desktop, take, files => { const total = files.reduce((n, f) => n + f.bytes, 0) || 1; onFraction(files.reduce((n, f) => n + f.bytes * f.fraction, 0) / total); }, ask); },
             sendUnfinished: () => desktop.sendUnfinished(),
             onState: (projectId, next) => { if (live()) this.set(s => { const copy = { ...s.filing }; if (next) copy[projectId] = next; else delete copy[projectId]; return { filing: copy }; }); },
             onFiled: (projectId) => { if (!live()) return; this.markFiled(projectId); if (!this.says.size) postRecordingNotice({ id: `filed:${projectId}`, text: 'Recording saved', tone: 'ok', videoId: projectId }); },
@@ -321,6 +331,8 @@ export class RecordingController {
   private markFiled(projectId: string) { this.set(s => ({ filed: s.filed.includes(projectId) ? s.filed : [...s.filed, projectId] })); }
   /** Try filing a take again (after it failed): this run's take is sent again whole; another is brought back from the Studio. */
   refile = async (projectId: string) => { await this.filer?.refile(projectId); };
+  /** A new video's recording has a file that was not saved: what to do about it. */
+  chooseFiling = (projectId: string, choice: SavingChoice) => this.filer?.choose(projectId, choice);
   /** The editor has carried on from the Studio's copies of a filed take. */
   adopted = (projectId: string) => this.set(s => ({ filed: s.filed.filter(item => item !== projectId) }));
   /** The editor has left a filed take's video: its files on this computer go once the Studio holds every byte of them. */
@@ -364,7 +376,7 @@ export class RecordingController {
     this.pending = { id, take, placement, ...(title ? { title } : {}) };
     this.patch(id, { status: 'finalizing', step: 'Uploading', retry: false, error: undefined });
     await this.inFlight.during(take.sessionId, async () => { void this.refreshLocalTakes(); try {
-      const keys = await uploadTake(rec, take, files => { if (live()) this.set({ uploads: files }); });
+      const keys = await uploadTake(rec, take, files => { if (live()) this.set({ uploads: files }); }, () => new Promise<SavingChoice>(resolve => { this.saving = resolve; }));
       this.set({ liveTracks: [] });
       this.patch(id, { step: 'Preparing your recording', ...(take.note ? { note: take.note } : {}) });
       const answer = await submitTake(recordingRequest(take, keys, placement, title), view => this.patch(id, { step: view.step, progress: view.progress, ...(view.note ? { note: view.note } : {}) }), live);
@@ -411,7 +423,8 @@ export class RecordingController {
     if (!rec || this.operation || this.current || this.active) return null;
     this.operation = true; this.set({ working: true, error: null });
     const id = crypto.randomUUID(), punch = options.placement.kind === 'punch' ? { projectId: options.placement.projectId, fromFrame: options.placement.fromFrame, toFrame: options.placement.toFrame } : options.placement.kind === 'beats' ? { projectId: options.placement.projectId, fromFrame: 0, toFrame: 0, beatIds: options.placement.beatIds } : undefined;
-    const session: RecordingSession = { id, status: 'preparing', createdAt: new Date().toISOString(), camera: options.cameraId !== false, microphone: options.microphoneId !== false, elapsedMs: 0, ...(punch ? { punch } : {}) };
+    const cameras: ControlCamera[] = [...(options.cameraId === false ? [] : [{ slot: 'A' as const, name: options.cameraName ?? 'Camera', deviceId: options.cameraId }]), ...(options.extraCameras ?? []).map(c => ({ slot: c.slot, name: c.name ?? `Camera ${c.slot}`, deviceId: c.deviceId }))];
+    const session: RecordingSession = { id, status: 'preparing', createdAt: new Date().toISOString(), camera: options.cameraId !== false || !!options.extraCameras?.length, cameras, microphone: options.microphoneId !== false, elapsedMs: 0, ...(punch ? { punch } : {}) };
     pinWorkspace();
     this.current = id; this.marks = []; this.screenStart = null; this.zero = null;
     // The deck opens on its first page; presses during the countdown count from the take's first frame.
@@ -419,12 +432,23 @@ export class RecordingController {
     this.slideLog = deck ? new SlideLog(deck) : null;
     this.set(s => ({ sessions: [session, ...s.sessions].slice(0, 20), selectedId: id, liveTracks: [], presenting: deck ? { name: deck.name, pages: deck.pictures, page: 0 } : null }));
     try {
-      await rec.prepare({ screen: options.screen, camera: options.cameraId === false ? null : { deviceId: options.cameraId }, microphone: options.microphoneId === false ? null : { deviceId: options.microphoneId }, systemAudio: options.systemAudio, hideCursor: true });
+      await rec.prepare({ screen: options.screen, camera: options.cameraId === false ? null : { deviceId: options.cameraId, ...(options.cameraName ? { name: options.cameraName } : {}) }, ...(options.extraCameras?.length ? { extraCameras: options.extraCameras } : {}), microphone: options.microphoneId === false ? null : { deviceId: options.microphoneId }, systemAudio: options.systemAudio, hideCursor: true });
       this.set({ working: false });
-      // The countdown: Cancel during it stops before anything is recorded.
-      let cancelled = false; this.countdownCancel = () => { cancelled = true; };
-      for (let left = Math.max(0, Math.min(10, options.countdownSeconds ?? 3)); left > 0 && !cancelled; left--) { this.patch(id, { status: 'countdown', countdownRemaining: left }); await sleep(1000); }
+      // The countdown: Cancel during it stops before anything is recorded; Start now skips the rest of it.
+      let cancelled = false, skipped = false, wake = () => {};
+      this.countdownCancel = () => { cancelled = true; wake(); };
+      this.countdownSkip = () => { skipped = true; wake(); };
+      const seconds = Math.max(0, Math.min(10, options.countdownSeconds ?? 3)), counted = (left: number) => ({ sessionId: id, left, cameras, microphone: session.microphone });
+      // On the Mac the count is also in the floating control, over the app being recorded (a convenience: the window here counts too).
+      if (rec.kind === 'desktop') keepControlCameras(cameras);
+      const control = rec.kind === 'desktop' && seconds > 0 ? this.countControl : null;
+      const pressesOff = control?.onPress(id, kind => { if (kind === 'start') this.countdownSkip?.(); else this.countdownCancel?.(); });
+      if (control) void control.show(counted(seconds)).catch(() => {});
+      for (let left = seconds; left > 0 && !cancelled && !skipped; left--) { this.patch(id, { status: 'countdown', countdownRemaining: left }); if (left < seconds) control?.tick(counted(left)); await new Promise<void>(resolve => { const timer = setTimeout(resolve, 1000); wake = () => { clearTimeout(timer); resolve(); }; }); }
+      this.countdownSkip = null;
       this.countdownCancel = null;
+      pressesOff?.();
+      if (control && (cancelled || this.current !== id)) control.hide();
       if (cancelled || this.current !== id) { await rec.cancel().catch(() => {}); this.dropSlides(); this.patch(id, { status: 'cancelled' }); this.current = null; return null; }
       // Named in the person's own time zone (the server only knows UTC).
       this.take = { placement: options.placement, title: options.title ?? `Recording · ${new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` };
@@ -437,7 +461,7 @@ export class RecordingController {
       await rec.start({ onStatus: status => { if (this.current !== id) return;
         // When the screen's first frame was taken: the recorder's own count of how long it has recorded says it best.
         if (this.zero !== null) this.zero = screenZero(this.zero, [{ now: Date.now(), elapsedMs: status.elapsedMs }]);
-        this.patch(id, { elapsedMs: status.elapsedMs, level: status.level }); if (status.tracks) this.set({ liveTracks: status.tracks }); }, onEnded: reason => this.ended(reason) });
+        this.patch(id, { elapsedMs: status.elapsedMs, level: status.level, ...(status.dropped ? { dropped: status.dropped } : {}) }); if (status.tracks) this.set({ liveTracks: status.tracks }); }, onEnded: reason => this.ended(reason) });
       this.screenStart = performance.now(); this.zero = Date.now();
       const takeLive = rec.liveInfo?.() ?? null;
       this.set({ takeLive });
@@ -446,7 +470,8 @@ export class RecordingController {
       this.patch(id, { status: 'recording', countdownRemaining: undefined, elapsedMs: 0 });
       return { ...session, status: 'recording' };
     } catch (cause) {
-      this.countdownCancel = null;
+      this.countdownCancel = null; this.countdownSkip = null;
+      if (rec.kind === 'desktop') { keepControlCameras(null); this.countControl.hide(); }
       if (this.current === id) this.current = null;
       this.dropSlides();
       await rec.cancel().catch(() => {});
@@ -455,6 +480,21 @@ export class RecordingController {
     } finally { this.operation = false; this.set({ working: false }); }
   };
 
+  /** Start now: the rest of the countdown is skipped. */
+  /** Waiting to hear what to do about a file that was not saved (finish.ts uploadTake). */
+  private saving: ((choice: SavingChoice) => void) | null = null;
+  private choose(choice: SavingChoice) { const answer = this.saving; this.saving = null; answer?.(choice); }
+  /** Send one file again; the others are saved. */
+  retryFile = (role: TakeRole) => this.choose({ retry: role });
+  /** Make the video without what is not saved. It can be added later where the recorder keeps it. */
+  makeWithout = () => this.choose('without');
+  /** A camera or the microphone that dropped out: look for it again, or record with the computer's own microphone. */
+  bringBack = async (role: TakeRole, action: BringBack): Promise<void> => {
+    try { if (!(await this.recorder?.bringBack?.(role, action))) this.notify(action === 'own-microphone' ? 'The Mac’s own microphone could not be used.' : 'It isn’t back yet. Check that it’s on and plugged in.'); }
+    catch (cause) { this.notify(message(cause), true); }
+  };
+  canBringBack = () => typeof this.recorder?.bringBack === 'function';
+  startNow = (id: string) => { if (this.current === id) this.countdownSkip?.(); };
   stop = async (id: string) => {
     const session = this.snap.sessions.find(item => item.id === id);
     if (!session || this.current !== id) return;

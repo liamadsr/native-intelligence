@@ -92,7 +92,7 @@ import { cn } from '@/lib/utils'
 import { useAppLayout, useChatSize } from '@/components/use-app-layout'
 import { frontCard, subscribeFrontCard } from '@/components/chat-cards/front-card'
 import { mediaMatches, subscribeMedia } from '@/lib/media-query'
-import { MIN_WIDE_MAIN_PX, WIDE_COLUMNS, columnWidth, subscribeColumns } from '@/lib/wide-columns'
+import { MIN_WIDE_MAIN_PX, WIDE_COLUMNS, setStudioInColumn, columnWidth, subscribeColumns } from '@/lib/wide-columns'
 import { ColumnResizeHandle } from '../column-resize-handle'
 import { useHotkeys } from '@/lib/hotkeys'
 import { useConnections } from '@/lib/integrations/use-connections'
@@ -370,6 +370,12 @@ function useOneSideColumn(state: SidePanelState): void {
   useLayoutEffect(() => {
     if (wide && size !== 'full') noteColumnHidden(size === 'hidden')
   }, [wide, size])
+  const studio = state.mainFilled && state.studioTab
+  useLayoutEffect(() => {
+    if (!studio) return
+    setStudioInColumn(true)
+    return () => setStudioInColumn(false)
+  }, [studio])
   const cover = sideCover(state)
   useLayoutEffect(() => {
     if (!cover) return
@@ -384,12 +390,15 @@ const VIEW_TOGGLE_SELECTOR: Record<SidePanelView, string> = {
   panel: '[data-side-panel-toggle]',
   forYou: '[data-for-you-panel-toggle]',
   recent: '[data-side-tab][tabindex="0"]',
+  studio: '[data-side-tab][tabindex="0"]',
 }
 
 /** The open view off, and the focus back on its button (Esc in it). */
 export function closeSideView(): void {
   const state = getSidePanelState()
   const view = shownView(state) ?? 'panel'
+  // Studio's own to close: it lets go of what was picked (components/studio/ui/StudioTab.tsx).
+  if (view === 'studio') return
   if (view === 'recent') {
     // A tab of the column: beside a page the chat's is under it; elsewhere it stays.
     if (!state.mainFilled) return
@@ -405,6 +414,13 @@ export function closeSideView(): void {
 function RecentSlot({ shown }: { shown: boolean }) {
   const ref = useCallback((el: HTMLDivElement | null) => setNavSlot('home', el), [])
   return <div ref={ref} id={SIDE_TAB_PANEL_ID} role="tabpanel" aria-label="Recent and incoming" data-nav-slot="home" hidden={!shown} inert={!shown} className="pointer-events-auto min-h-0 flex-1" />
+}
+
+/** Where Studio draws what is picked in it (components/studio/ui/StudioTab.tsx), kept while another tab shows.
+ *  No data-nav-slot: that is what the lists' own styles hang on, and this is no list. */
+function StudioSlot({ shown }: { shown: boolean }) {
+  const ref = useCallback((el: HTMLDivElement | null) => setNavSlot('studio', el), [])
+  return <div ref={ref} id={STUDIO_TAB_PANEL_ID} role="tabpanel" aria-label="Studio" data-studio-slot="" hidden={!shown} inert={!shown} className="pointer-events-auto min-h-0 flex-1" />
 }
 
 /**
@@ -521,6 +537,7 @@ export function RightSidePanel({ mode: planned }: { mode: PanelMode }) {
         </div>
       )}
       {column && <RecentSlot shown={recentOn} />}
+      {column && <StudioSlot shown={open && shown === 'studio'} />}
       {/* For you: its cards fill the panel's box, down to its bottom (then they scroll). */}
       {seen.forYou && shared && (
         <div data-side-panel-for-you="" hidden={!forYouOn} inert={!forYouOn} className="pointer-events-none relative min-h-0 flex-1">
@@ -534,6 +551,8 @@ export function RightSidePanel({ mode: planned }: { mode: PanelMode }) {
 export const RIGHT_PANEL_ID = 'ni-side-panel'
 /** Where the Recent and Incoming tabs show (side-tabs.tsx). */
 export const SIDE_TAB_PANEL_ID = 'ni-side-tab-panel'
+/** Where Studio's tab shows. */
+export const STUDIO_TAB_PANEL_ID = 'ni-side-studio-panel'
 
 /** The main chat's composer dock (chat-panel.tsx): the composer and what rises above it. */
 export const COMPOSER_DOCK_SELECTOR = '#ni-chat-strip-slot [data-chat-composer-dock]'

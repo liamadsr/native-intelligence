@@ -643,3 +643,25 @@ describe('the sixth review', () => {
     expect(m.folders.has(SESSION)).toBe(true)
   })
 })
+
+describe('a new video on the Mac, with a file that was not saved', () => {
+  const camera = { role: 'camera-1', label: 'Camera B', failed: 'No connection' } as unknown as import('../finish').UploadProgress
+  /** An upload that asks about Camera B until it is sent or left out. */
+  const asks = (answers: unknown[]): Partial<FilerDeps> => ({ uploadTake: async (_take, _whole, _fraction, ask) => { answers.push(await ask([camera])); return { screen: 'live/t/screen', microphone: 'live/t/microphone' } } })
+
+  it('says which one and waits; the answer goes on with the same upload, and it is filed', async () => {
+    const answers: unknown[] = []
+    const { filer, store, states, filed } = setup(undefined, undefined, undefined, undefined, asks(answers))
+    const { take } = await draftRecord(store, SESSION, PROJECT)
+    const run = filer.start(take, PROJECT, 't')
+    for (let i = 0; i < 10; i++) await tick()
+    expect(states[PROJECT]).toMatchObject({ unsaved: [{ role: 'camera-1' }] })
+    expect(states[PROJECT]!.failed).toBeUndefined()
+    expect(filed).toEqual([])
+    filer.choose(PROJECT, { retry: 'camera-1' })
+    await run
+    expect(answers).toEqual([{ retry: 'camera-1' }])
+    expect(filed).toEqual([PROJECT])
+    expect(states[PROJECT]).toBeNull()
+  })
+})

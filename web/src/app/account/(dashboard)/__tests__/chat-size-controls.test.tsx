@@ -8,7 +8,8 @@ import { applyAppLayout, getChatSize } from '@/lib/app-layout'
 import { ChatSizeControls } from '../chat-size-controls'
 import { __resetHomeSideForTests } from '../page-panel/home-side'
 import { publishChatFeed, resetChatFeed } from '../side-panels/chat-feed'
-import { getSidePanelState, resetSidePanelStore, setMainFilled, setPanelChatKind, setSideColumn, shownView } from '../side-panels/side-panel-store'
+import { STUDIO_TAB_PANEL_ID } from '../side-panels/side-panels'
+import { closeStudioTab, getSidePanelState, openStudioTab, resetSidePanelStore, setMainFilled, setPanelChatKind, setSideColumn, shownView } from '../side-panels/side-panel-store'
 
 vi.mock('@/lib/media-query', async (real) => ({ ...(await real<object>()), mediaMatches: () => true, subscribeMedia: () => () => {} }))
 const inbox = vi.hoisted(() => ({ unread: false, forYou: 0 }))
@@ -110,6 +111,28 @@ describe('the right column’s header', () => {
     await press('Minimize chat')
     expect(getChatSize()).toBe('side')
     expect(focused()).toBe('Full screen chat')
+  })
+
+  it('Studio’s tab is last while Studio has something to show, and the arrows reach it', async () => {
+    await act(async () => openStudioTab())
+    expect(tabs()).toEqual(['Chat', 'Recent', 'Incoming', 'Studio*'])
+    const studio = document.querySelector<HTMLElement>('[data-side-tab="studio"]')!
+    expect(studio.getAttribute('aria-controls')).toBe(STUDIO_TAB_PANEL_ID)
+    studio.focus()
+    await act(async () => void studio.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+    expect(tabs()).toEqual(['Chat*', 'Recent', 'Incoming', 'Studio'])
+    await act(async () => closeStudioTab())
+    expect(tabs()).toEqual(['Chat*', 'Recent', 'Incoming'])
+  })
+
+  it('a reply that comes while Studio’s tab shows gives Chat its blue dot, and the column stays', async () => {
+    await reply(false, 'one')
+    await act(async () => openStudioTab())
+    await reply(true, 'one')
+    await reply(false, 'two')
+    expect(tabs()).toEqual(['Chat, new reply', 'Recent', 'Incoming', 'Studio*'])
+    await press('Chat, new reply')
+    expect(tabs()).toEqual(['Chat*', 'Recent', 'Incoming', 'Studio'])
   })
 
   it('a message brings the Chat tab', async () => {

@@ -7,6 +7,7 @@ import { punchIn } from './punch';
 import { setShotRange } from './shots';
 import { scheduleProject } from './timeline';
 import { deleteTimelineRanges } from './transcript';
+import { sourceOfSlot } from '../take-cameras';
 import { beatEnd, cameraSlot, slotFor, sortBeats, type Beat, type CameraSlot } from './storyboard';
 
 /** One teleprompter mark, ms after the screen take's first frame: the line it moved to, or a retake of it. */
@@ -72,7 +73,7 @@ export function recordIntoBeats(target: EditorProject, take: EditorProject, beat
   const sourceFor = (beat: Beat) => {
     const slot = cameraSlot(beat.source);
     if (slot === 'A' && project.presenterTrack) return 'camera';
-    if (slot && slot !== 'A') { const index = info.extraCameraSlots.indexOf(slot), extra = (take.sources ?? []).filter(s => s.kind === 'camera')[index];
+    if (slot && slot !== 'A') { const extra = sourceOfSlot(take.sources, slot, info.extraCameraSlots);
       const found = extra && project.sources?.find(s => s.assetId === extra.assetId || s.takes?.some(t => t.assetId === extra.assetId)); if (found) return found.id; }
     if (beat.source === 'screen') return 'screen';
     return project.presenterTrack ? 'camera' : 'screen';

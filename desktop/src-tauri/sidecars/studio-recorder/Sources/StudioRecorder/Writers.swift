@@ -265,6 +265,19 @@ final class GridVideo: @unchecked Sendable {
     }
 }
 
+/// Where a device was gone while the take went on, in seconds of its own file.
+struct Gaps {
+    private(set) var list: [[Double]] = []
+    private var open: Double?
+    var isOpen: Bool { open != nil }
+    mutating func begin(_ at: Double) { if open == nil { open = max(0, at) } }
+    mutating func end(_ at: Double) {
+        guard let from = open else { return }
+        open = nil
+        if at > from { list.append([from, at]) }
+    }
+}
+
 /// One picture source besides the screen: a camera or another app window,
 /// written on its own grid (30 fps) on the screen's clock. Slot 0 is its first
 /// picture (or t0, when a picture held from before the take covers it).
@@ -281,6 +294,7 @@ final class TrackWriter: @unchecked Sendable {
     private(set) var width = 0, height = 0
     private(set) var codec = "h264"
     var failure: String?
+    private var gaps = Gaps()
     /// Called once the file exists (its first segment is on the way), with the host seconds of its time 0.
     var onOpen: ((SegmentFile, Double) -> Void)?
     init(role: String, kind: String, sourceID: String, name: String, path: String, gate: CaptureGate) {
@@ -303,8 +317,20 @@ final class TrackWriter: @unchecked Sendable {
             held = nil
         }
         guard let grid, let origin else { return }
+        gaps.end(seconds - origin)
         grid.place(pixel, at: grid.slot(at: seconds - origin), after: last)
         last = pixel
+    }
+    /// Its device went away at `seconds`: the file goes on with the last picture (`hold`) until one comes again.
+    func lost(at seconds: Double) {
+        lock.lock(); defer { lock.unlock() }
+        if grid != nil, let origin { gaps.begin(seconds - origin) }
+    }
+    /// While it is away: the last picture up to `seconds`, so the file keeps the take's time and keeps going up.
+    func hold(until seconds: Double) {
+        lock.lock(); defer { lock.unlock() }
+        guard gaps.isOpen, !gate.state.halted, let grid, let origin, let last else { return }
+        grid.fill(last, upTo: grid.slot(at: seconds - origin))
     }
     private func open(with pixel: CVPixelBuffer, at seconds: Double) {
         let w = CVPixelBufferGetWidth(pixel), h = CVPixelBufferGetHeight(pixel)
@@ -329,6 +355,7 @@ final class TrackWriter: @unchecked Sendable {
         var error = failure
         if let active, let problem = await active.finish(), error == nil { error = problem }
         let frames = active?.next ?? 0
+        let away = { lock.lock(); defer { lock.unlock() }; gaps.end(Double(frames) / Double(fps)); return gaps.list }()
         let finalized = error == nil && frames > 0
         var row: [String: Any] = ["role": role, "kind": kind, "sourceId": sourceID, "name": name, "path": path,
                                   "finalized": finalized, "frames": frames, "width": width, "height": height, "codec": codec,
@@ -337,6 +364,7 @@ final class TrackWriter: @unchecked Sendable {
                                   "segments": active?.file.segments ?? 0, "gridMisses": active?.misses ?? 0,
                                   "sha256": active?.file.sha256 ?? NSNull()]
         if frames > 0 { row["durationSeconds"] = Double(frames) / Double(fps) }
+        if !away.isEmpty { row["gaps"] = away }
         if let error = error ?? (finalized ? nil : "No picture was captured from \(name)") { row["error"] = error }
         return row
     }
@@ -395,6 +423,9 @@ final class AudioFileWriter: @unchecked Sendable {
     private var expected: Double?
     /// The format of the first buffer: the file's.
     private var format: PCMFormat?
+    /// The last buffer written: what silence is shaped like while the device is away.
+    private var template: CMSampleBuffer?
+    private var gaps = Gaps()
     /// Why the track ended before the take did (a format the encoder could not go on with), in plain words.
     private(set) var ended: String?
     /// Host seconds of the first sample captured (written at the file's time 0).
@@ -429,26 +460,11 @@ final class AudioFileWriter: @unchecked Sendable {
             ended = "The \(role == "system-audio" ? "system sound" : role) changed its format mid-take (\(Int(first.rate)) Hz to \(Int(pcm.rate)) Hz): its recording ends there."
             return false
         }
+        if gaps.isOpen { gaps.end(writtenSeconds + max(0, seconds - (expected ?? seconds)) + aacPrimingSeconds) }
         if let expected {
             let jump = seconds - expected
             if jump >= max(0.5 * duration, 0.010) && jump <= silenceFillMaxSeconds {
-                // Missing sound: silence of the same length, in pieces of at most a second. Each piece that goes in moves
-                // `expected` on by its length: should the encoder stop taking them partway, the next buffer fills only
-                // what is still missing (never the whole gap again).
-                var left = jump, quiet: [CMSampleBuffer] = []
-                var at = writtenSeconds
-                while left > 0.5 / pcm.rate {
-                    let frames = max(1, Int((min(left, 1) * pcm.rate).rounded()))
-                    guard let piece = silence(like: sample, frames: frames, at: CMTime(seconds: at, preferredTimescale: CMTimeScale(pcm.rate))) else { break }
-                    quiet.append(piece)
-                    at += Double(frames) / pcm.rate; left -= Double(frames) / pcm.rate
-                }
-                for piece in quiet {
-                    guard input.isReadyForMoreMediaData, takes(piece), input.append(piece) else { drops += 1; return false }
-                    let added = Double(CMSampleBufferGetNumSamples(piece)) / pcm.rate
-                    writtenSeconds += added; filledSeconds += added
-                    self.expected = (self.expected ?? seconds) + added
-                }
+                guard fill(jump, like: sample, rate: pcm.rate, into: input) else { return false }
                 // The file has reached this buffer's start: should it not go in now, it is not filled for twice.
                 self.expected = seconds
             }
@@ -461,7 +477,38 @@ final class AudioFileWriter: @unchecked Sendable {
         writtenSeconds += duration
         expected = seconds + duration
         lastPTS = seconds + duration
+        template = sample
         return true
+    }
+    /// Silence of `missing` seconds, in pieces of at most a second. Each piece that goes in moves `expected` on by its
+    /// length: should the encoder stop taking them partway, the next buffer fills only what is still missing (never the
+    /// whole gap again). False when it was cut short.
+    private func fill(_ missing: Double, like sample: CMSampleBuffer, rate: Double, into input: AVAssetWriterInput) -> Bool {
+        var left = missing, at = writtenSeconds, quiet: [CMSampleBuffer] = []
+        while left > 0.5 / rate {
+            let frames = max(1, Int((min(left, 1) * rate).rounded()))
+            guard let piece = silence(like: sample, frames: frames, at: CMTime(seconds: at, preferredTimescale: CMTimeScale(rate))) else { break }
+            quiet.append(piece)
+            at += Double(frames) / rate; left -= Double(frames) / rate
+        }
+        for piece in quiet {
+            guard input.isReadyForMoreMediaData, takes(piece), input.append(piece) else { drops += 1; return false }
+            let added = Double(CMSampleBufferGetNumSamples(piece)) / rate
+            writtenSeconds += added; filledSeconds += added
+            expected = expected.map { $0 + added }
+        }
+        return true
+    }
+    /// Its device went away at `seconds`: the file goes on in silence (`hold`) until sound comes again.
+    func lost(at seconds: Double) {
+        lock.lock(); defer { lock.unlock() }
+        if writer != nil { gaps.begin(writtenSeconds + aacPrimingSeconds) }
+    }
+    /// While it is away: silence up to `seconds`. However long it is gone, what comes after keeps its time.
+    func hold(until seconds: Double) {
+        lock.lock(); defer { lock.unlock() }
+        guard gaps.isOpen, ended == nil, !gate.state.halted, let input, let template, let format, let expected, seconds > expected else { return }
+        _ = fill(seconds - expected, like: template, rate: format.rate, into: input)
     }
     private func open(at seconds: Double) {
         do {
@@ -502,6 +549,8 @@ final class AudioFileWriter: @unchecked Sendable {
         // The file's own length (sound and silence, after the encoder's priming): what plays, whatever the clock did.
         if writtenSeconds > 0 { row["durationSeconds"] = writtenSeconds + aacPrimingSeconds }
         if let endedEarly { row["endedEarly"] = endedEarly }
+        let away = { lock.lock(); defer { lock.unlock() }; gaps.end(writtenSeconds + aacPrimingSeconds); return gaps.list }()
+        if !away.isEmpty { row["gaps"] = away }
         if let error = error ?? (finalized ? nil : "No \(role) audio was captured") { row["error"] = error }
         return row
     }

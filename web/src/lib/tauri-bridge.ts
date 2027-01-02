@@ -1666,6 +1666,11 @@ export const STUDIO_RECORDER_STOPPED_EVENT = "studio-recorder://stopped";
 export const STUDIO_RECORDER_ERROR_EVENT = "studio-recorder://error";
 export const STUDIO_RECORDER_UPLOAD_EVENT = "studio-recorder://upload";
 export const STUDIO_RECORDER_SEGMENT_EVENT = "studio-recorder://segment";
+/** Small stills of a take's cameras while several record, for the floating control: `{sessionId, pictures: {role: base64 JPEG}}`. */
+export const STUDIO_RECORDER_PREVIEWS_EVENT = "studio-recorder://previews";
+/** A camera or the microphone of the take went away (`lost`) or is back (`live`). */
+export const STUDIO_RECORDER_SOURCE_EVENT = "studio-recorder://source";
+export type StudioSourceEvent = { sessionId: string; role: string; state: "lost" | "live"; name?: string | null; atMs?: number | null };
 export const STUDIO_RECORDER_LIVE_WORDS_EVENT = "studio-recorder://live-words";
 
 const STUDIO_UNAVAILABLE = "The Studio recorder runs only in a Native Intelligence desktop app that has it.";
@@ -1839,6 +1844,16 @@ export const studioRecorder = {
    *  go between the app's own windows and never leave this computer. */
   onLiveWords: (cb: (event: LiveWordsEvent) => void) =>
     onStudioEvent(STUDIO_RECORDER_LIVE_WORDS_EVENT, isLiveWordsEvent, cb),
+  /** The cameras' stills while several record (builds from before them send none). */
+  onPreviews: (cb: (event: { sessionId: string; pictures: Record<string, string> }) => void) =>
+    onStudioEvent(STUDIO_RECORDER_PREVIEWS_EVENT, (raw): raw is { sessionId: string; pictures: Record<string, string> } =>
+      isObject(raw) && typeof raw.sessionId === "string" && isObject(raw.pictures) && Object.values(raw.pictures).every((v) => typeof v === "string"), cb),
+  onSource: (cb: (event: StudioSourceEvent) => void) =>
+    onStudioEvent(STUDIO_RECORDER_SOURCE_EVENT, (raw): raw is StudioSourceEvent =>
+      isObject(raw) && typeof raw.sessionId === "string" && typeof raw.role === "string" && (raw.state === "lost" || raw.state === "live"), cb),
+  /** One that went away: look for it now, or (the microphone) go on with this computer's own, in the same file. */
+  source: (sessionId: string, role: string, action: "retry" | "own-microphone") =>
+    invokeStudio<{ live: boolean; name?: string }>("studio_recorder_source", { sessionId, role, action }, (raw) => isObject(raw) && typeof raw.live === "boolean"),
   /** Takes on this computer linked to a take on the Studio and not recording now: what a quit or a crash left to send. */
   unfinishedTakes: (holder?: string) =>
     invokeStudio<{ takes: StudioUnfinishedTake[] }>("studio_recorder_unfinished_takes", { holder: holder ?? null }, (raw) => isObject(raw) && Array.isArray(raw.takes)),

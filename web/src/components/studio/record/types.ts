@@ -5,6 +5,7 @@
 //
 // No UI here.
 import type { TakeSlides } from '@/lib/studio/engine/take-project'
+import { EXTRA_CAMERA_ROLES, type ExtraCameraRole, type ExtraCameraSlot } from '@/lib/studio/take-cameras'
 
 /** Which recorder makes the take. */
 export type RecorderKind = 'desktop' | 'browser'
@@ -46,7 +47,9 @@ export type DesktopDisplay = { displayId: number; name: string; width: number; h
 export type DesktopApp = { pid: number; bundleId: string; appName: string; windows: DesktopWindow[] }
 
 /** Everything the desktop recorder can record from right now. */
-export type RecorderTargets = { displays: DesktopDisplay[]; apps: DesktopApp[]; cameras: DeviceOption[]; microphones: DeviceOption[] }
+export type RecorderTargets = { displays: DesktopDisplay[]; apps: DesktopApp[]; cameras: DeviceOption[]; microphones: DeviceOption[];
+  /** This build of the app can send more than one camera's file (older ones refuse them). */
+  extraCameras?: boolean }
 
 /** What the screen part of a take records: a display or a window (desktop), or whatever was shared (browser). */
 export type ScreenChoice = { kind: 'display'; displayId: number } | { kind: 'window'; windowId: number } | { kind: 'shared' }
@@ -63,10 +66,16 @@ export type SharedSurface = {
   height: number | null
 }
 
+/** One of cameras B to D, as chosen in "Cameras and mic". */
+export type ExtraCamera = { slot: ExtraCameraSlot; deviceId: string; name?: string }
+
 /** How to record a take. */
 export type TakeOptions = {
   screen: ScreenChoice
-  camera: { deviceId: string | null } | null
+  /** Camera A (`name`: the device's, for the list while it is saved). */
+  camera: { deviceId: string | null; name?: string } | null
+  /** Cameras B to D: each records at the same time, to a file of its own. */
+  extraCameras?: ExtraCamera[]
   microphone: { deviceId: string | null } | null
   /** Record the sound the screen makes (desktop: system audio; browser: whatever the share carries). */
   systemAudio: boolean
@@ -82,7 +91,15 @@ export type LiveStatus = {
   level: number | null
   /** Each track's upload while it records (browser takes; absent for the Mac app's recorder). */
   tracks?: LiveTrackStatus[]
+  /** The cameras and the microphone that stopped by themselves mid-take (unplugged, out of reach): the rest goes on. */
+  dropped?: Dropped[]
 }
+
+/** A device that dropped out: what it recorded, its name when known, and when in the take. */
+export type BringBack = 'retry' | 'own-microphone'
+export type Dropped = { role: TakeRole; name?: string; atMs: number;
+  /** The Mac looks for it and goes on in the same file once it is there (a browser can't). */
+  rejoins?: true }
 
 /**
  * One track of a take being uploaded while it records (`live.ts`):
@@ -96,7 +113,7 @@ export type LiveStatus = {
 export type LiveTrackState = 'connecting' | 'live' | 'retrying' | 'local' | 'failed' | 'done'
 export type LiveTrackStatus = {
   role: TakeRole
-  /** "Screen", "Camera", "Microphone". */
+  /** "Screen", "Camera", "Camera B", "Microphone". */
   label: string
   state: LiveTrackState
   /** Bytes the recorder has made so far, and how many of them are on the server. */
@@ -123,12 +140,17 @@ export type RecorderHandlers = {
   onEnded: (reason: EndReason) => void
 }
 
-/** The role a file plays in a take. */
-export type TakeRole = 'screen' | 'camera' | 'microphone' | 'system-audio'
+/** The role a file plays in a take (`camera` is camera A; `camera-1` to `camera-3` the others, take-cameras.ts). */
+export type TakeRole = 'screen' | 'camera' | ExtraCameraRole | 'microphone' | 'system-audio'
+export const TAKE_ROLES: readonly TakeRole[] = ['screen', 'camera', ...EXTRA_CAMERA_ROLES, 'microphone', 'system-audio']
 
 /** One recorded file of a finished take. */
 export type TakeFile = {
   role: TakeRole
+  /** An extra camera's letter (B to D). */
+  slot?: ExtraCameraSlot
+  /** A camera's device, by name. */
+  device?: string
   /** A file name for the library ("Screen recording.webm"). */
   name: string
   contentType: string
@@ -151,10 +173,14 @@ export type TakeFile = {
    */
   uploadKey?: string
   pieces?: number
+  /** Saved already, by a try that another file of the take failed: trying again sends only what is not. */
+  savedKey?: string
   /** Upload it whole from the computer, never from what went up while it recorded (sent again after a refusal). */
   whole?: boolean
   /** True when the Studio refused the end of this track: it holds only the start of the recording. */
   partial?: boolean
+  /** Where its device was gone while the take went on, in seconds of this file (the Mac app holds the last picture, or silence). */
+  gaps?: [number, number][]
   /** The frame rate the recorder asked for or the device said it gives (getSettings().frameRate), when it said. */
   frameRate?: number
 }
@@ -212,6 +238,8 @@ export interface Recorder {
   stop(): Promise<FinishedTake>
   /** Stop and throw the take away. */
   cancel(): Promise<void>
+  /** A camera or the microphone that went away: look for it now, or go on with this computer's own microphone. Whether it records. */
+  bringBack?(role: TakeRole, action: BringBack): Promise<boolean>
   /** Put one file's bytes into storage under a fresh upload; answers its upload key. */
   upload(take: FinishedTake, file: TakeFile, onProgress: (fraction: number) => void): Promise<string>
   /** Forget a finished take's local files (after it is safely uploaded, or when it is thrown away). */

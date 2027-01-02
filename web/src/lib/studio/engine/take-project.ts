@@ -1,18 +1,22 @@
 // A finished take as an edit, and a take placed into another video: pure, shared by the Studio's server (which builds
 // the edit it files, server/recordings.ts) and the Mac app's page (which opens the same edit at Stop from the files on
 // the computer, before the Studio has filed them: components/studio/record/provisional.ts).
-import { EditorProjectSchema, defaultCaptions, defaultPresentation, neutralMotion, type EditorAsset, type EditorAudioTrack, type EditorClip, type EditorProject, type EditorTranscript, type PresenterTrack, type SlideDeck } from './contracts'
+import { EditorProjectSchema, defaultCaptions, defaultPresentation, neutralMotion, type EditorAsset, type EditorAudioTrack, type EditorClip, type EditorProject, type EditorTranscript, type PresenterTrack, type RecordedSource, type SlideDeck } from './contracts'
 import { neutralMotionVisual } from './motion-contracts'
 import { punchIn } from './punch'
 import { recordIntoBeats, useTakeForBeat as takeForBeat, type PrompterMark } from './record-take'
 import { clipsFromShots, recordedShotTimeline } from './shots'
 import { scheduleProject } from './timeline'
 import type { CameraSlot } from './storyboard'
+import { coverGaps } from './camera-gaps'
+import { cameraName, sourceOfSlot, type ExtraCameraSlot } from '../take-cameras'
 
 /** A synced file once it is in the library. */
 export type SyncedAsset = { asset: EditorAsset; offsetSeconds: number }
 /** The take's media once imported. */
-export type TakeMedia = { screen: EditorAsset; camera: SyncedAsset | null; microphone: SyncedAsset | null; systemAudio: SyncedAsset | null }
+export type TakeMedia = { screen: EditorAsset; camera: SyncedAsset | null; microphone: SyncedAsset | null; systemAudio: SyncedAsset | null;
+  /** Cameras B to D, each under its letter. */
+  extraCameras?: (SyncedAsset & { slot: ExtraCameraSlot })[] }
 
 
 const even = (n: number) => Math.max(64, Math.min(8192, Math.round(n / 2) * 2))
@@ -263,6 +267,12 @@ export function wordsOnVoiceClock(words: { text: string; startMs: number; endMs:
   })
 }
 
+/** An extra camera of a take as a source of its edit, on the screen take's clock; null when it is not a picture. */
+function cameraSource(screen: EditorAsset, slot: ExtraCameraSlot, camera: SyncedAsset): RecordedSource | null {
+  if (camera.asset.kind !== 'video' || !camera.asset.sourceFps || !camera.asset.sourceFrames) return null
+  return { id: `src-camera-${slot.toLowerCase()}`, kind: 'camera', name: cameraName(slot), assetId: camera.asset.id, sync: { screenAssetId: screen.id, offsetSeconds: camera.offsetSeconds } }
+}
+
 /** The edit a finished take opens as (or the take that is placed into another video), with the deck it presented. */
 export function buildTakeProject(input: { id: string; title: string; media: TakeMedia; transcript?: EditorTranscript | null; slides?: TakeSlides | null }): EditorProject {
   const { screen, camera, microphone, systemAudio } = input.media
@@ -299,6 +309,11 @@ export function buildTakeProject(input: { id: string; title: string; media: Take
   }
   const presenter = camera ? syncedPresenter(project, screen, camera) : null
   if (presenter && camera) project = { ...project, assets: [...project.assets, camera.asset], presenterTrack: presenter }
+  const extras = (input.media.extraCameras ?? []).flatMap((extra) => {
+    const source = cameraSource(screen, extra.slot, extra)
+    return source ? [{ source, asset: extra.asset }] : []
+  })
+  if (extras.length) project = { ...project, assets: [...project.assets, ...extras.map((extra) => extra.asset).filter((asset) => !project.assets.some((a) => a.id === asset.id))], sources: extras.map((extra) => extra.source) }
   const presented = input.slides ? takeDeck(input.slides, screen, (screen.sourceFrames / screen.sourceFps) * 1000) : null
   // A page is named by its picture's bytes, so two pages that look the same (two blank slides) are one asset, listed once.
   if (presented) {
@@ -306,6 +321,9 @@ export function buildTakeProject(input: { id: string; title: string; media: Take
     project = { ...project, assets: [...project.assets, ...presented.pages.filter((p) => !known.has(p.id) && !!known.add(p.id))], slideDeck: presented.deck }
   }
   project = { ...project, clips: firstCut(whole, screen, { camera: !!presenter, slides: !!project.slideDeck, events: presented?.events }) }
+  // Several cameras: the video opens on camera A, and the person chooses between them from there.
+  if (presenter && extras.length && !project.slideDeck) project = { ...project, clips: project.clips.map((clip) => ({ ...clip, view: { main: 'camera' as const, bubble: false } })) }
+  project = coverGaps(project)
   for (const [name, audio] of [['Microphone', microphone], ['Screen sound', systemAudio]] as const) {
     if (!audio) continue
     const track = syncedTrack(project, name, screen, audio)
@@ -318,14 +336,29 @@ export function buildTakeProject(input: { id: string; title: string; media: Take
 
 /**
  * A track of a take that reached the Studio after the take was made a video (its import failed and the computer sent
- * it again): the camera as the bubble (when the video has none), or the microphone or the screen's sound as a track
+ * it again): the camera as the bubble (when the video has none), an extra camera (`slot`) as a source, or the microphone or the screen's sound as a track
  * that follows the take's screen. A video that has it already (by asset) is answered as it is. Pure; null when the
  * video no longer shows the take's screen (nothing to follow).
  */
-export function attachTakeTrack(project: EditorProject, screenAssetId: string, role: 'camera' | 'microphone' | 'systemAudio', asset: EditorAsset, offsetSeconds: number): EditorProject | null {
+export function attachTakeTrack(project: EditorProject, screenAssetId: string, role: 'camera' | 'microphone' | 'systemAudio', asset: EditorAsset, offsetSeconds: number, slot?: ExtraCameraSlot): EditorProject | null {
   if (project.assets.some((a) => a.id === asset.id)) return project
   const screen = project.assets.find((a) => a.id === screenAssetId)
   if (!screen || screen.kind !== 'video') return null
+  if (role === 'camera' && slot) {
+    const source = cameraSource(screen, slot, { asset, offsetSeconds })
+    const sources = project.sources ?? []
+    if (!source || sources.length >= 8) return null
+    const assets = [...project.assets, asset]
+    // The same camera of another take of this video: this take is one more stretch of it.
+    const same = sourceOfSlot(sources, slot, [])
+    if (same) {
+      if (same.sync.screenAssetId === screenAssetId || same.takes?.some((take) => take.screenAssetId === screenAssetId)) return null
+      return EditorProjectSchema.parse({ ...project, assets, sources: sources.map((s) => (s.id === same.id ? { ...s, takes: [...(s.takes ?? []), { screenAssetId, assetId: asset.id, offsetSeconds }] } : s)) })
+    }
+    let id = source.id
+    for (let n = 2; sources.some((s) => s.id === id); n++) id = `${source.id}-${n}`
+    return EditorProjectSchema.parse({ ...project, assets, sources: [...sources, { ...source, id }] })
+  }
   if (role === 'camera') {
     if (project.presenterTrack) return null
     const presenter = syncedPresenter(project, screen, { asset, offsetSeconds })
@@ -360,5 +393,5 @@ export function placeTake(target: EditorProject, take: EditorProject, placement:
   if (placement.kind === 'punch') placed = punchIn(target, take, placement.fromFrame, placement.toFrame)
   else if (placement.kind === 'beats') placed = recordIntoBeats(target, take, placement.beatIds, { ...info, marks: placement.marks, extraCameraSlots: placement.extraCameraSlots })
   else placed = takeForBeat(target, take, placement.beatId, info.sessionId)
-  return EditorProjectSchema.parse(resyncAudio(carryTakeAudio(placed, take)))
+  return EditorProjectSchema.parse(resyncAudio(carryTakeAudio(coverGaps(placed, placed.clips.filter((clip) => clip.assetId === info.screenAssetId).map((clip) => clip.id)), take)))
 }

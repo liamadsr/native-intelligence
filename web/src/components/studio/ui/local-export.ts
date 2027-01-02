@@ -32,12 +32,12 @@ export type LocalCapability =
 
 export const LOCAL_WORDS = {
   // Why this computer can't export: what fixes it. Nothing is exported instead (never on our server).
-  oldApp: 'This computer’s Native Intelligence app is older than the Studio. Update the app to export.',
-  otherVersion: 'This computer’s app is a different version from the Studio. Update the app to export.',
-  codeScenes: 'This video uses code scenes, which this computer can’t make. Take them out to export it.',
+  oldApp: 'This computer’s Native Intelligence app is too old for this. Update the app to export.',
+  otherVersion: 'This computer’s app is a different version from this page. Update the app to export.',
+  codeScenes: 'This video uses graphics this computer can’t make. Take them out to export it.',
   unsupported: 'This computer can’t make videos. Export it from the Native Intelligence app on a Mac with Apple silicon.',
   failedStart: 'This computer could not start the export. Try again.',
-  browserOnly: 'Exports are made in the Native Intelligence app on your Mac. Open this video there to export it.',
+  browserOnly: 'Videos are made in the Native Intelligence app on your Mac. Open this one there to export it.',
   stalled: 'This computer stopped working on the export: it may have slept, or the app was quit.',
   elsewhere: 'It runs in the Native Intelligence app on the computer that started it, and is saved there.',
   unknownPlace: 'The app no longer knows where this file is.',

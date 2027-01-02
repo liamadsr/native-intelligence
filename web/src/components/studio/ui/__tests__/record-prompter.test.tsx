@@ -40,10 +40,10 @@ const recording = (over: Record<string, unknown>) => ({ recorderState: { state: 
   recoverSaved: anoop, discardSaved: anoop, unlockDevices: anoop, requestPermissions: anoop, checkPermissions: anoop, takeLive: null, ...over }) as never
 async function render(rec: unknown, punch?: unknown) {
   host = document.createElement('div'); document.body.appendChild(host)
-  await act(async () => { root = createRoot(host!); root.render(<RecordDialog title="New recording" close={noop} recording={rec as never} start={anoop} open={noop} punch={punch as never} />) })
+  await act(async () => { root = createRoot(host!); root.render(<RecordDialog close={noop} recording={rec as never} start={anoop} open={noop} punch={punch as never} />) })
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 }
-const rerender = async (rec: unknown) => { await act(async () => { root!.render(<RecordDialog title="New recording" close={noop} recording={rec as never} start={anoop} open={noop} />) }) }
+const rerender = async (rec: unknown) => { await act(async () => { root!.render(<RecordDialog close={noop} recording={rec as never} start={anoop} open={noop} />) }) }
 const dialog = () => document.querySelector('[role="dialog"]') as HTMLElement
 const recordingNow = { id: 's', status: 'recording', createdAt: '', camera: false, microphone: true, elapsedMs: 3000 }
 const tabShare = { surface: 'browser', label: 'Pipeline · Example CRM', hasAudio: false }
@@ -52,16 +52,17 @@ describe('setting up the script and checklist', () => {
   it('loads the person’s own, and keeps a change', async () => {
     await render(recording({}))
     expect(calls.some((c) => c.url.endsWith('/prompter/mine') && c.method === 'GET')).toBe(true)
+    await act(async () => { (dialog().querySelector('[aria-label="Edit your script"]') as HTMLButtonElement).click() })
     const text = dialog().querySelector('#rd-prompter-script') as HTMLTextAreaElement
     expect(text.value).toBe(KEPT.script)
-    expect(dialog().textContent).toContain('Script & checklist')
+    expect(dialog().textContent).toContain('Things to mention')
     const add = dialog().querySelector('[aria-label="Add an item"]') as HTMLInputElement
     await act(async () => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
       set.call(add, 'Drag a deal to Won'); add.dispatchEvent(new Event('input', { bubbles: true }))
     })
     await act(async () => { add.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
-    expect(dialog().textContent).toContain('Checklist · 2')
+    expect(dialog().querySelectorAll('ol li')).toHaveLength(2)
     await act(async () => { await new Promise((r) => setTimeout(r, 900)) })
     const saved = calls.find((c) => c.method === 'PUT')
     expect(saved?.url).toMatch(/\/prompter\/mine$/)
@@ -96,7 +97,7 @@ describe('while a desktop take records', () => {
     const handOff = vi.spyOn(recordingController(), 'handOff').mockImplementation(() => {})
     const close = vi.fn()
     host = document.createElement('div'); document.body.appendChild(host)
-    await act(async () => { root = createRoot(host!); root.render(<RecordDialog title="New recording" close={close} recording={desktop({ active: { ...recordingNow, id: 'desk-1' }, takeLive: { sessionId: SESSION, following: 'on' } }) as never} start={anoop} open={noop} />) })
+    await act(async () => { root = createRoot(host!); root.render(<RecordDialog close={close} recording={desktop({ active: { ...recordingNow, id: 'desk-1' }, takeLive: { sessionId: SESSION, following: 'on' } }) as never} start={anoop} open={noop} />) })
     await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
     const handed = handOff.mock.calls.at(-1)![0]
     expect(handed).toMatchObject({ sessionId: SESSION, following: 'on', items: KEPT.items })
@@ -112,7 +113,7 @@ describe('while a desktop take records', () => {
   it('stays open for a browser take that shows its script here', async () => {
     const close = vi.fn()
     host = document.createElement('div'); document.body.appendChild(host)
-    await act(async () => { root = createRoot(host!); root.render(<RecordDialog title="New recording" close={close} recording={recording({ share: tabShare, active: recordingNow }) as never} start={anoop} open={noop} />) })
+    await act(async () => { root = createRoot(host!); root.render(<RecordDialog close={close} recording={recording({ share: tabShare, active: recordingNow }) as never} start={anoop} open={noop} />) })
     await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
     expect(close).not.toHaveBeenCalled()
   })
@@ -120,11 +121,11 @@ describe('while a desktop take records', () => {
 
 describe('prompterWhere', () => {
   it('says where it will show', () => {
-    expect(prompterWhere('desktop', true, false, true)).toBe('In the floating control while you record. Never in the picture.')
+    expect(prompterWhere('desktop', true, false, true)).toBe('Only you see it, in the floating control')
     expect(prompterWhere('desktop', false, true, true)).toBe('Shown here while you record.')
     expect(prompterWhere('desktop', false, false, true)).toBe('Update the app to see it while you record a display or this app.')
     expect(prompterWhere('browser', false, true, true)).toBe('Shown here while you record.')
     expect(prompterWhere('browser', false, false, true)).toBe('Shown here when you share a tab or a window, not your whole screen.')
-    expect(prompterWhere('browser', false, false, false)).toContain('Optional')
+    expect(prompterWhere('browser', false, false, false)).toBe('Only you see it')
   })
 })

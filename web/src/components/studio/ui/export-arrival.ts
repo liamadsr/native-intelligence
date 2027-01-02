@@ -124,7 +124,7 @@ export async function arriveAtExport(jobId: string, projectId: string, deps: Arr
   try { job = await deps.getJob(jobId); } catch { return { kind: 'not-found', text: ARRIVAL_WORDS.notFound }; }
   if (job.kind !== 'export') return { kind: 'not-found', text: ARRIVAL_WORDS.notFound };
   if (job.videoId && job.videoId !== projectId) return { kind: 'open-video', videoId: job.videoId };
-  if (job.status !== 'completed') return { kind: 'gone', text: job.status === 'running' ? 'This export is still rendering. It can be downloaded here when it is done.' : ARRIVAL_WORDS.unfinished, job };
+  if (job.status !== 'completed') return { kind: 'gone', text: job.status === 'running' ? 'This export is still being made. You can download it here when it’s done.' : ARRIVAL_WORDS.unfinished, job };
   if (!job.downloadUrl) return { kind: 'gone', text: ARRIVAL_WORDS.gone, job };
   if ((deps.before ?? arrivedBefore)(jobId)) return { kind: 'again', job };
   (deps.mark ?? markArrived)(jobId);

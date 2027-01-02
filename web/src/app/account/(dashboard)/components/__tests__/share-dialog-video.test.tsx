@@ -83,22 +83,22 @@ describe('the Share dialog for a Studio video', () => {
     expect(text()).toContain('Share with People')
     expect(text()).not.toContain('Can comment')
     expect(calls[0]!.url).toBe('/api/account/shares?shareable_type=studio_video&shareable_id=video-1')
-    expect(document.querySelector('[data-share-video-render="ready"]')?.textContent).toContain('The link plays the current cut.')
+    expect(document.querySelector('[data-share-video-render="ready"]')?.textContent).toContain('The link plays the video as it is now.')
     expect(document.querySelector('[data-share-video-update]')).toBeNull()
   })
 
   it('says preparing while the render is made', async () => {
     render = { status: 'preparing', updating: false, stale: false }
     await open()
-    expect(document.querySelector('[data-share-video-render="preparing"]')?.textContent).toContain('Exporting on the Mac and uploading for the link')
+    expect(document.querySelector('[data-share-video-render="preparing"]')?.textContent).toContain('Your Mac is making it and uploading it for the link')
   })
 
-  it('offers "Update to the current cut" when the video changed, and asks for a new render', async () => {
+  it('offers "Play today’s" when the video changed, and asks for a new render', async () => {
     render = { status: 'ready', updating: false, stale: true }
     await open()
-    expect(text()).toContain('The link plays an earlier cut of this video.')
+    expect(text()).toContain('The link plays an earlier cut.')
     const update = document.querySelector('[data-share-video-update]') as HTMLButtonElement
-    expect(update.textContent).toContain('Update to the current cut')
+    expect(update.textContent).toContain('Play today’s')
     await act(async () => {
       update.click()
       await new Promise((r) => setTimeout(r, 0))

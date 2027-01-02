@@ -74,7 +74,7 @@ describe('starting on this computer', () => {
   })
 
   it('a refusal for this computer is said as the server said it, and nothing else is asked of the server', async () => {
-    const refused = Object.assign(new Error('This computer’s Native Intelligence app is a different version from the Studio. Update the app to export this video.'), { code: 'RENDER_VERSION' })
+    const refused = Object.assign(new Error('This computer’s Native Intelligence app is a different version from this page. Update the app to export this video.'), { code: 'RENDER_VERSION' })
     const request = requests({ '/api/account/studio/export:computer': refused })
     const start = vi.fn()
     await expect(startOnComputer(project, destination, { request, bridge: { start }, pick: noPick })).rejects.toThrow('Update the app to export')

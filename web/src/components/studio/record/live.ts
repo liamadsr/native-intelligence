@@ -14,6 +14,8 @@
 // No UI here. The server's side is src/lib/studio/server/live-takes.ts.
 import { checkWorkspace } from './workspace-pin'
 import { STUDIO_API } from '../studio-env'
+import { isExtraCamera, slotOfRole, type ExtraCameraRole, type ExtraCameraSlot } from '@/lib/studio/take-cameras'
+import { trackLabel } from './media'
 import type { LiveTrackState, LiveTrackStatus, TakeRole } from './types'
 
 /** About how long a piece is: what a crash can lose, at most, beyond what is still going up. */
@@ -37,10 +39,8 @@ export type PieceBody = Blob | FileRange
 const isBlob = (body: PieceBody): body is Blob => typeof (body as Blob).slice === 'function'
 
 /** The server's name for a role. */
-export type ServerRole = 'screen' | 'camera' | 'microphone' | 'systemAudio'
+export type ServerRole = 'screen' | 'camera' | ExtraCameraRole | 'microphone' | 'systemAudio'
 export const serverRole = (role: TakeRole): ServerRole => (role === 'system-audio' ? 'systemAudio' : role)
-
-const LABELS: Record<TakeRole, string> = { screen: 'Screen', camera: 'Camera', microphone: 'Microphone', 'system-audio': 'System sound' }
 
 /** What the Studio (or storage) answered when it did not take a request. Status 0: no answer at all. */
 export class LiveError extends Error {
@@ -191,8 +191,8 @@ export class LiveTrack {
   /** The pieces cut so far, written down (`deps.plan`): a piece is declared only once this settles. */
   private planning: Promise<void> = Promise.resolve()
 
-  constructor(readonly role: TakeRole, private readonly deps: TrackDeps) {
-    this.label = LABELS[role]
+  constructor(readonly role: TakeRole, private readonly deps: TrackDeps, readonly slot?: ExtraCameraSlot) {
+    this.label = trackLabel(role, slot)
   }
 
   /** A chunk the recorder made, `seconds` into this track. */
@@ -424,6 +424,8 @@ export class LiveTake {
     roles: TakeRole[],
     private readonly deps: Omit<TrackDeps, 'offset' | 'send' | 'plan'> & {
       offset: (role: TakeRole) => number | null
+      /** An extra camera's letter. */
+      slot?: (role: TakeRole) => ExtraCameraSlot | undefined
       send?: (role: TakeRole, piece: Piece, link: { url: string; headers: Record<string, string> }) => Promise<void>
       plan?: (role: TakeRole, pieces: Piece[]) => Promise<void>
     },
@@ -436,13 +438,13 @@ export class LiveTake {
         offset: () => deps.offset(role),
         send: send ? (piece, link) => send(role, piece, link) : undefined,
         plan: plan ? (pieces) => plan(role, pieces) : undefined,
-      }))
+      }, deps.slot?.(role)))
     }
   }
 
   /** Make the take on the server (a few tries over about ten seconds); the pieces wait here meanwhile. */
   async open(recorder: 'browser' | 'desktop', names: Partial<Record<TakeRole, string>>, frameRates: Partial<Record<TakeRole, number | undefined>> = {}): Promise<boolean> {
-    const tracks = [...this.tracks.keys()].map((role) => ({ role: serverRole(role), name: names[role]!, ...(frameRates[role] ? { frameRate: frameRates[role] } : {}) }))
+    const tracks = [...this.tracks].map(([role, track]) => ({ role: serverRole(role), name: names[role]!, ...(isExtraCamera(role) ? { slot: track.slot ?? slotOfRole(role) } : {}), ...(frameRates[role] ? { frameRate: frameRates[role] } : {}) }))
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const { take } = await this.deps.api.post<{ take: { id: string; keys: Partial<Record<ServerRole, string>> } }>(`${STUDIO_API}/live-takes`, { id: this.requestedId, recorder, tracks })

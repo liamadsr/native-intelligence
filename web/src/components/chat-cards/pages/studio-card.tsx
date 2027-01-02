@@ -168,6 +168,7 @@ export default function StudioCard(props: PageCardProps) {
           page={asked.page && asked.page !== 'project' ? asked.page : undefined}
           studioProjectId={asked.projectId}
           ask={asked.n}
+          front={props.fullScreen}
           onPlace={onPlace}
           onLive={onLive}
         />

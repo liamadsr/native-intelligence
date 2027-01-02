@@ -87,7 +87,7 @@ describe('Browser panel: a folder on this computer', () => {
     expect(row('theme.aiff')!.getAttribute('draggable')).toBe('false')
 
     // Search looks through the subfolders.
-    const search = host!.querySelector<HTMLInputElement>('input[aria-label="Search the Browser"]')!
+    const search = host!.querySelector<HTMLInputElement>('input[aria-label="Search your media"]')!
     await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!; set.call(search, 'map'); search.dispatchEvent(new Event('input', { bubbles: true })) })
     await flush(220)
     expect([...host!.querySelectorAll('[role=treeitem] .ab-name')].map(n => n.firstChild?.textContent)).toEqual(['map.png'])
@@ -134,10 +134,10 @@ describe('Browser panel: a folder on this computer', () => {
     localStorage.setItem('ni:studio:browser.local-folders.v2:u-ana', JSON.stringify([{ id: 'local:trip', name: 'Holiday', mode: 'session' }]))
     localStorage.setItem('ni:studio:browser.place', JSON.stringify('local:trip'))
     await render()
-    await act(async () => { button('Remove Holiday from the Browser')!.click() })
+    await act(async () => { button('Remove Holiday from Your media')!.click() })
     await flush()
     expect(picker()).not.toContain('Holiday')
-    expect(button('Remove Holiday from the Browser')).toBeUndefined()
+    expect(button('Remove Holiday from Your media')).toBeUndefined()
     expect(JSON.parse(localStorage.getItem('ni:studio:browser.local-folders.v2:u-ana')!)).toEqual([])
   })
 

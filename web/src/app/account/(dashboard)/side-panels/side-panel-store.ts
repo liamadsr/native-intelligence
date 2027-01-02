@@ -70,6 +70,12 @@
  *                  Recent or Incoming beside a page (`pageTab`): it starts on
  *                  Chat, stays from page to page, and a row opened from Home's
  *                  tab keeps that one (keepTabForPage). A new capture: Chat.
+ *   Studio's tab   one more, last, beside Studio while something is picked
+ *                  there (studioTab; components/studio/ui/StudioTab.tsx, its
+ *                  one caller): a pick goes to it (openStudioTab), closing it
+ *                  gives back the tab the person was on, and brings a hidden
+ *                  column for as long as it is open (studioBrought). Never
+ *                  saved.
  *   cover          the properties, over the tab until turned off. (For you is
  *                  Incoming with only that: openSidePanelView('forYou').)
  *                  Never saved.
@@ -102,11 +108,11 @@ export type SectionId = 'computer' | 'agents' | 'plan' | 'context' | 'environmen
 /** The current chat's kind, as the panel reads it (chat/current-chat-store.ts CurrentChatKind). */
 export type PanelChatKind = 'agent' | 'code' | 'code-new'
 
-/** The wide layout's tabs in the right column: the chat (beside a page), and Home's two sides. */
-export type SideTab = 'chat' | HomeSide
+/** The wide layout's tabs in the right column: the chat (beside a page), Home's two sides, and what is picked in Studio. */
+export type SideTab = 'chat' | HomeSide | 'studio'
 
-/** The right panel's views: its sections, the For you cards, or (the wide layout) the Recent and Incoming tabs. */
-export type SidePanelView = 'panel' | 'forYou' | 'recent'
+/** The right panel's views: its sections, the For you cards, or (the wide layout) the Recent and Incoming tabs, or Studio's. */
+export type SidePanelView = 'panel' | 'forYou' | 'recent' | 'studio'
 
 export interface SidePanelState {
   /** The right panel is open (on screen unless its view is For you with no cards: rightShown). */
@@ -123,6 +129,10 @@ export interface SidePanelState {
   columnFloatOk: boolean
   /** Its tab beside a page or a capture. */
   pageTab: SideTab
+  /** Studio's tab is there: something is picked in Studio. */
+  studioTab: boolean
+  /** That tab brought the hidden column back: it goes again with it. */
+  studioBrought: boolean
   /** The right panel's cards the person opened (closed by default: one row each). */
   sectionOpen: Readonly<Record<SectionId, boolean>>
   /** The right panel's cards in the person's order, every id once (a hidden one keeps its slot). */
@@ -220,6 +230,8 @@ const SERVER: SidePanelState = {
   columnTight: false,
   columnFloatOk: false,
   pageTab: 'chat',
+  studioTab: false,
+  studioBrought: false,
   sectionOpen: NONE_OPEN,
   order: SECTION_IDS,
   connectionsAttention: false,
@@ -326,6 +338,8 @@ function readSaved(): SidePanelState {
     columnTight: false,
     columnFloatOk: false,
     pageTab: 'chat',
+    studioTab: false,
+    studioBrought: false,
     sectionOpen: parseSectionOpen(readKey(SECTIONS_KEY)),
     order: parseOrder(readKey(ORDER_KEY)),
     connectionsAttention: false,
@@ -344,7 +358,7 @@ function readSaved(): SidePanelState {
   }
 }
 
-type ChatPanelFields = 'column' | 'columnHidden' | 'columnTight' | 'columnFloatOk' | 'pageTab' | 'chatKind' | 'codeDetailsOpen' | 'codeChanges' | 'mainFilled' | 'cover'
+type ChatPanelFields = 'column' | 'columnHidden' | 'columnTight' | 'columnFloatOk' | 'pageTab' | 'studioBrought' | 'chatKind' | 'codeDetailsOpen' | 'codeChanges' | 'mainFilled' | 'cover'
 
 /** The properties over the column's tab, or null while the tab shows. */
 export function coverShown(s: Partial<Pick<SidePanelState, 'chatKind' | 'cover'>>): 'panel' | null {
@@ -355,7 +369,8 @@ export function coverShown(s: Partial<Pick<SidePanelState, 'chatKind' | 'cover'>
 const noRoomFor = (s: Partial<Pick<SidePanelState, 'columnTight' | 'mainFilled'>>): boolean => !!s.columnTight && !s.mainFilled
 
 /** The column is put away: by hand, or for want of room. */
-export function columnAway(s: Partial<Pick<SidePanelState, 'columnHidden' | 'columnTight' | 'columnFloatOk' | 'mainFilled'>>): boolean {
+export function columnAway(s: Partial<Pick<SidePanelState, 'columnHidden' | 'columnTight' | 'columnFloatOk' | 'mainFilled' | 'pageTab' | 'studioBrought'>>): boolean {
+  if (s.studioBrought && s.mainFilled && s.pageTab === 'studio') return false
   return !!s.columnHidden || (noRoomFor(s) && !s.columnFloatOk)
 }
 
@@ -370,11 +385,12 @@ export function columnShown(s: Pick<SidePanelState, 'forYouContent'> & Partial<P
   return inColumn(s) && (!columnAway(s) || coverShown(s) !== null)
 }
 
-/** What of this panel is in the column: a cover, or the Recent and Incoming tabs; null with the chat's tab, or put away. */
+/** What of this panel is in the column: a cover, the Recent and Incoming tabs, or Studio's; null with the chat's tab, or put away. */
 function columnView(s: Pick<SidePanelState, 'forYouContent'> & Partial<Pick<SidePanelState, ChatPanelFields>>): SidePanelView | null {
   const cover = coverShown(s)
   if (cover) return cover
   if (columnAway(s) || (s.mainFilled && (s.pageTab ?? 'chat') === 'chat')) return null
+  if (s.mainFilled && s.pageTab === 'studio') return 'studio'
   return 'recent'
 }
 
@@ -509,6 +525,7 @@ export function toggleColumn(): void {
   const current = getSidePanelState()
   const shown = columnShown(current)
   closeCover()
+  set({ studioBrought: false })
   // Over the chat for want of room: closed for now, not put away for good.
   if (shown && noRoomFor(current)) set({ columnFloatOk: false })
   else setColumnShown(!shown)
@@ -526,11 +543,32 @@ export function selectSideTab(tab: SideTab): void {
 }
 
 function showTab(tab: SideTab): void {
-  const { mainFilled } = getSidePanelState()
+  const { mainFilled, pageTab, studioTab, studioBrought } = getSidePanelState()
+  if (tab === 'studio' && !(mainFilled && studioTab)) return
   closeCover()
+  // The column Studio's tab brought stays only once the person goes to another tab in it.
+  if (tab === 'studio' && studioBrought) return
   setColumnShown(true)
-  if (mainFilled) set({ pageTab: tab })
-  else if (tab !== 'chat') setHomeSide(tab)
+  if (tab === 'studio') beforeStudio = pageTab === 'studio' ? beforeStudio : pageTab
+  if (mainFilled) set({ pageTab: tab, studioBrought: false })
+  else if (tab !== 'chat' && tab !== 'studio') setHomeSide(tab)
+}
+
+/** The tab Studio's was gone to from: what closing it gives back. */
+let beforeStudio: SideTab = 'chat'
+
+/** Something was picked in Studio: its tab, added if it isn't there, and gone to. A hidden column comes back for it. */
+export function openStudioTab(): void {
+  const current = getSidePanelState()
+  if (current.pageTab !== 'studio') beforeStudio = current.pageTab
+  set({ studioTab: true, studioBrought: current.columnHidden, pageTab: 'studio', cover: null, codeChanges: false })
+}
+
+/** Nothing is picked any more, or Studio was left: the tab goes, and the column is as it was before it. */
+export function closeStudioTab(): void {
+  const { studioTab, pageTab } = getSidePanelState()
+  if (!studioTab) return
+  set({ studioTab: false, studioBrought: false, pageTab: pageTab === 'studio' ? beforeStudio : pageTab })
 }
 
 /** For you was asked for by a link or a shortcut: the filter it found, given back once the person goes elsewhere. Null when it wasn't. */
@@ -587,7 +625,9 @@ export function showChatColumn(): void {
 /** A page or a capture's notes fill the main column, or no longer (side-panels.tsx). */
 export function setMainFilled(filled: boolean): void {
   if (getSidePanelState().mainFilled === filled) return
-  const kept = filled && !getSidePanelState().captureColumn && tabForPage && Date.now() - tabForPage.at < TAB_FOR_PAGE_MS ? tabForPage.tab : 'chat'
+  const { studioTab, pageTab } = getSidePanelState()
+  // Studio is still the page under a full-size chat: its tab, and the one that was on, wait for the way back.
+  const kept = studioTab ? pageTab : filled && !getSidePanelState().captureColumn && tabForPage && Date.now() - tabForPage.at < TAB_FOR_PAGE_MS ? tabForPage.tab : 'chat'
   set({ mainFilled: filled, cover: null, codeChanges: false, pageTab: kept })
   tabForPage = null
   // Home's Incoming is as it was left: a page's For you is not its own.
@@ -848,6 +888,7 @@ export function resetSidePanelStore(): void {
   state = null
   tabForPage = null
   beforeForYou = null
+  beforeStudio = 'chat'
   setInboxForYou(false)
   pendingAnchor = null
   holdChatScroll = null

@@ -28,7 +28,7 @@ export function Crumb() {
 /** A place of the breadcrumb before the last: a quiet button back to it (as the card's own title is). */
 export function CrumbButton({ label, title, onClick, crumb, disabled }: { label: string; title: string; onClick: () => void; crumb: string; disabled?: boolean }) {
   return <button type="button" onClick={onClick} title={title} data-studio-crumb={crumb} disabled={disabled}
-    className="block h-6 max-w-[14rem] shrink-0 truncate rounded px-1 leading-6 text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none">{label}</button>;
+    className="block h-6 min-w-0 max-w-[14rem] truncate rounded px-1 leading-6 text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none">{label}</button>;
 }
 
 /** Where a header button's menu opens (ContextMenu.tsx): under the button, not at the pointer. */
@@ -38,8 +38,9 @@ export function under(event: React.MouseEvent<HTMLElement>) {
 }
 
 /** The last place of the breadcrumb, named in the header's own type: click to rename, Enter saves, Esc cancels. */
-export function HeaderName({ name, label, rename, disabled }: { name: string; label: string; rename: (name: string) => void; disabled?: boolean }) {
-  const [draft, setDraft] = React.useState<string | null>(null);
+export function HeaderName({ name, label, rename, disabled, start = 0 }: { name: string; label: string; rename: (name: string) => void; disabled?: boolean; /** Counts up each time a menu's Rename asks for the field. */ start?: number }) {
+  const [draft, setDraft] = React.useState<string | null>(null), [seen, setSeen] = React.useState(start);
+  if (seen !== start) { setSeen(start); setDraft(name); }
   const commit = () => { const next = draft?.trim(); setDraft(null); if (next && next !== name) rename(next); };
   if (draft !== null) return <input className="h-6 w-[min(340px,40vw)] min-w-0 rounded bg-foreground/[0.06] px-1 font-medium text-foreground outline-none" aria-label={label} autoFocus value={draft} maxLength={160}
     onFocus={e => e.currentTarget.select()} onChange={e => setDraft(e.target.value)} onBlur={commit}

@@ -1,10 +1,11 @@
 'use client'
-// The Record dialog's "Script & checklist" row: the script to read while recording (typed, pasted, or copied from one
+// The Record window's "Your script" step: the script to read while recording (typed, pasted, or copied from one
 // of the workspace's scripts) and the points to make, one per item. Kept for the next take (usePrompterContent).
 import { useState } from 'react'
 import { cleanItemText, itemsFromText } from '@/lib/studio/prompter/checklist'
 import { MAX_ITEM_CHARS, MAX_ITEMS, MAX_SCRIPT_CHARS, type PrompterContent } from '@/lib/studio/prompter/content'
 import { StudioSelect } from '../ui/controls'
+import { Icon } from '../ui/icons'
 import { newItemId, type PrompterStore } from './usePrompterContent'
 
 type ScriptSummary = { id: string; title: string; beats: { text: string; label?: string }[] }
@@ -35,35 +36,33 @@ export function PrompterSetup({ store, scripts, beatLines, disabled }: Props) {
   }
   const full = content.items.length >= MAX_ITEMS
 
-  return <div className="rd-prompter-setup flex w-full flex-col gap-2">
+  return <>
     {beatLines?.length
-      ? <small className="rd-note">The beats’ own lines are the script ({beatLines.length}).</small>
-      : <>
-        <label className="sr-only" htmlFor="rd-prompter-script">Script</label>
-        <textarea id="rd-prompter-script" className="rd-prompter-text w-full resize-y rounded-md border px-2.5 py-2 text-sm" rows={4} maxLength={MAX_SCRIPT_CHARS} disabled={disabled}
-          placeholder="Paste or type what you’ll say, one line per thought. Markdown shows formatted while you record. You don’t have to read it word for word."
+      ? <p className="xd-say">Your scenes’ own words are the script ({beatLines.length} {beatLines.length === 1 ? 'line' : 'lines'}).</p>
+      : <div className="sx-lab">
+        <label htmlFor="rd-prompter-script">What you’ll say</label>
+        <textarea id="rd-prompter-script" className="sx-in" rows={6} maxLength={MAX_SCRIPT_CHARS} disabled={disabled} placeholder="Type or paste it, one line per thought"
           value={content.script} onChange={(e) => set({ script: e.target.value })} />
+        <span className="sx-s">It scrolls as you speak. You don’t have to read it word for word.</span>
         {scripts.length ? <StudioSelect size="normal" aria-label="Use a script" value="" disabled={disabled} onChange={useScript}>
           <option value="">Use a script…</option>
-          {scripts.map((s) => <option key={s.id} value={s.id}>{s.title} · {s.beats.length} lines</option>)}
+          {scripts.map((s) => <option key={s.id} value={s.id}>{s.title}, {s.beats.length} lines</option>)}
         </StudioSelect> : null}
-      </>}
-    <div className="flex w-full flex-col gap-1" role="group" aria-label="Checklist">
-      <span className="rd-note">Checklist{content.items.length ? ` · ${content.items.length}` : ''}</span>
-      {content.items.length ? <ol className="flex w-full flex-col gap-1">
-        {content.items.map((item, i) => <li key={item.id} className="flex items-center gap-1.5">
-          <span className="w-5 shrink-0 text-right text-xs tabular-nums opacity-60">{i + 1}.</span>
-          <input className="min-w-0 flex-1 rounded-md border px-2 py-1 text-sm" aria-label={`Item ${i + 1}`} maxLength={MAX_ITEM_CHARS} disabled={disabled} value={item.text}
+      </div>}
+    <div className="sx-lab" role="group" aria-label="Things to mention">Things to mention
+      {content.items.length ? <ol className="sx-card rd-list">
+        {content.items.map((item, i) => <li key={item.id} className="sx-li">
+          <input className="rd-item" aria-label={`Item ${i + 1}`} maxLength={MAX_ITEM_CHARS} disabled={disabled} value={item.text}
             onChange={(e) => set({ items: content.items.map((x) => (x.id === item.id ? { ...x, text: e.target.value } : x)) })}
             onBlur={(e) => { const text = cleanItemText(e.target.value); set({ items: text ? content.items.map((x) => (x.id === item.id ? { ...x, text } : x)) : content.items.filter((x) => x.id !== item.id) }) }} />
-          <button type="button" className="rd-link" disabled={disabled} aria-label={`Remove item ${i + 1}`} onClick={() => set({ items: content.items.filter((x) => x.id !== item.id) })}>Remove</button>
+          <button type="button" className="sx-ib" disabled={disabled} title="Remove" aria-label={`Remove item ${i + 1}`} onClick={() => set({ items: content.items.filter((x) => x.id !== item.id) })}><Icon name="close" /></button>
         </li>)}
       </ol> : null}
-      {!full ? <input className="w-full rounded-md border px-2 py-1 text-sm" aria-label="Add an item" placeholder="Add an item, then Enter" disabled={disabled} value={draft} maxLength={MAX_ITEM_CHARS * MAX_ITEMS}
+      {!full ? <input className="sx-in" aria-label="Add an item" placeholder="Add one, then press Enter" disabled={disabled} value={draft} maxLength={MAX_ITEM_CHARS * MAX_ITEMS}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(draft) } }}
-        onPaste={(e) => { const text = e.clipboardData.getData('text'); if (text.includes('\n')) { e.preventDefault(); add(text) } }} /> : <small className="rd-note">That’s the most items a checklist holds.</small>}
+        onPaste={(e) => { const text = e.clipboardData.getData('text'); if (text.includes('\n')) { e.preventDefault(); add(text) } }} /> : <span className="sx-s">That’s the most it holds.</span>}
     </div>
-    {store.error ? <small className="rd-note rd-note-warn" role="alert">{store.error}</small> : null}
-  </div>
+    {store.error ? <p className="sx-s rd-warn" role="alert">{store.error}</p> : null}
+  </>
 }

@@ -34,18 +34,18 @@ describe('a take kept on this computer, in the Record dialog', () => {
   it('discards only after asking once more', async () => {
     const discard = vi.fn()
     await render(<LocalTakeBanner row={row} retry={vi.fn()} discard={discard} />)
-    await click('Discard…')
-    expect(document.body.textContent).toContain('cannot be undone')
+    await click('Discard')
+    expect(document.body.textContent).toContain('can’t undo this')
     await click('Keep it')
     expect(discard).not.toHaveBeenCalled()
-    await click('Discard…')
+    await click('Discard')
     await click('Discard for good')
     expect(discard).toHaveBeenCalledWith(row.sessionId)
   })
   it('Discard says the edits made to it are deleted too, when it has some', async () => {
     await render(<LocalTakeBanner row={{ ...row, edits: true }} retry={vi.fn()} discard={vi.fn()} />)
-    await click('Discard…')
-    expect(document.body.textContent).toContain('Its 42 MB on this computer and the edits made to it are deleted. This cannot be undone.')
+    await click('Discard')
+    expect(document.body.textContent).toContain('Its 42 MB on this computer and the edits made to it are deleted. You can’t undo this.')
   })
   it('in the Record dialog, a take being worked on (the hook’s localBusy) waits; the others do not; its second action says what it does', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.includes('/recordings') ? { recordings: [] } : {})))
@@ -55,20 +55,20 @@ describe('a take kept on this computer, in the Record dialog', () => {
     const rec = { recorderState: { state: 'desktop' }, targets: null, permissions: null, browserDevices: null, share: null, sessions: [], selected: null, active: null,
       loadingTargets: false, working: false, error: null, uploads: [], liveTracks: [], savedTakes: [], localTakes: [row, other], localBusy: [row.sessionId], retryLocal, discardLocal: vi.fn(anoop),
       refreshTargets: anoop, chooseShare: anoop, clearShare: noop, stop: anoop, cancel: anoop, retry: anoop, mark: noop, recoverSaved: anoop, discardSaved: anoop, unlockDevices: anoop, requestPermissions: anoop, checkPermissions: anoop }
-    await render(<RecordDialog title="New recording" close={noop} recording={rec as never} start={anoop} open={noop} />)
+    await render(<RecordDialog close={noop} recording={rec as never} start={anoop} open={noop} />)
     const groups = [...document.querySelectorAll('[aria-label="A recording kept on this computer"]')] as HTMLElement[]
     const inGroup = (g: HTMLElement, name: string) => [...g.querySelectorAll('button')].find((b) => b.textContent === name)!
     expect(inGroup(groups[0]!, 'Try again').disabled).toBe(true)
-    expect(inGroup(groups[0]!, 'Discard…').disabled).toBe(true)
+    expect(inGroup(groups[0]!, 'Discard').disabled).toBe(true)
     expect(inGroup(groups[1]!, 'Put my edits on it').disabled).toBe(false)
     // Letting go deletes the files (and maybe the only copy of the edits): asked once more first.
-    await act(async () => { inGroup(groups[1]!, 'Let go of the files…').click() })
+    await act(async () => { inGroup(groups[1]!, 'Let go of the files').click() })
     expect(retryLocal).not.toHaveBeenCalled()
-    expect(groups[1]!.textContent).toContain('Let go of this recording for good?')
-    expect(groups[1]!.textContent).toContain('once the Studio holds every byte of it. Until then they are kept. This cannot be undone.')
+    expect(groups[1]!.textContent).toContain('Let go of this recording?')
+    expect(groups[1]!.textContent).toContain('once Studio holds every byte of it. Until then they are kept. You can’t undo this.')
     await act(async () => { inGroup(groups[1]!, 'Keep it').click() })
     expect(retryLocal).not.toHaveBeenCalled()
-    await act(async () => { inGroup(groups[1]!, 'Let go of the files…').click() })
+    await act(async () => { inGroup(groups[1]!, 'Let go of the files').click() })
     await act(async () => { inGroup(groups[1]!, 'Let go for good').click() })
     expect(retryLocal).toHaveBeenCalledWith(other, true)
     await act(async () => { inGroup(groups[1]!, 'Put my edits on it').click() })
@@ -78,6 +78,6 @@ describe('a take kept on this computer, in the Record dialog', () => {
   it('a take nothing can be made of offers Discard only', async () => {
     await render(<LocalTakeBanner row={{ ...row, action: { kind: 'none' } }} retry={vi.fn()} discard={vi.fn()} />)
     expect(button('Try again')).toBeUndefined()
-    expect(button('Discard…')).toBeDefined()
+    expect(button('Discard')).toBeDefined()
   })
 })

@@ -491,6 +491,7 @@ fn studio_recorder_commands_never_take_a_path() {
             "studio_recorder_request_permissions",
             "studio_recorder_segments",
             "studio_recorder_show_control",
+            "studio_recorder_source",
             "studio_recorder_start",
             "studio_recorder_stop",
             "studio_recorder_take_media",

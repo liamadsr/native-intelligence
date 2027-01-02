@@ -9,8 +9,10 @@
 import type { EditorProject } from '@/lib/studio/engine/contracts'
 import { request } from '../ui/client'
 import { STUDIO_API } from '../studio-env'
+import { EXTRA_CAMERA_ROLES, isExtraCamera, slotOfRole } from '@/lib/studio/take-cameras'
+import { trackLabel } from './media'
 import type { FinishedTake, Recorder, TakeFile, TakeRole } from './types'
-import { checkWorkspace } from './workspace-pin'
+import { checkWorkspace, WorkspaceMovedError } from './workspace-pin'
 
 /** Where a take goes once it is a video: a new video, a punch-in, or storyboard beats of an open video. */
 export type TakePlacement =
@@ -37,12 +39,26 @@ export type RecordingAnswer = { recording: RecordingView; project?: EditorProjec
  * One file's upload, for the "Finishing…" list. `live`: it went up while it recorded, so only its last seconds are
  * left (its fraction starts near 1). `bytes`: the file's size.
  */
-export type UploadProgress = { role: TakeRole; label: string; fraction: number; done: boolean; bytes: number; live: boolean }
+export type UploadProgress = { role: TakeRole; label: string; fraction: number; done: boolean; bytes: number; live: boolean;
+  /** A camera's device, by name. */
+  device?: string
+  /** It could not be saved: why. Its bytes are still where it was recorded. */
+  failed?: string
+  /** Its device dropped out for good: how far it got, in seconds. */
+  upTo?: number }
 
-const LABELS: Record<TakeRole, string> = { screen: 'Screen', camera: 'Camera', microphone: 'Microphone', 'system-audio': 'System sound' }
+/** What to do about the files that were not saved: send one again, or make the video without them. */
+export type SavingChoice = { retry: TakeRole } | 'without'
 
-/** Upload order: the voice first (small, and what the transcript needs), the screen, then the camera. */
-const ORDER: TakeRole[] = ['microphone', 'screen', 'system-audio', 'camera']
+/** How far a file got when its device never came back; undefined when it is there to the end. */
+function endedAt(take: FinishedTake, file: TakeFile): number | undefined {
+  const last = file.gaps?.at(-1), length = file.durationSeconds ?? take.durationSeconds - file.offsetSeconds
+  if (last && length - last[1] < 1 && last[1] - last[0] >= 1) return Math.round(last[0] + file.offsetSeconds)
+  return file.role !== 'screen' && take.durationSeconds - (length + file.offsetSeconds) > 1 ? Math.round(length + file.offsetSeconds) : undefined
+}
+
+/** Upload order: the voice first (small, and what the transcript needs), the screen, then the cameras. */
+const ORDER: TakeRole[] = ['microphone', 'screen', 'system-audio', 'camera', ...EXTRA_CAMERA_ROLES]
 
 /** The files of a take in upload order, empty ones left out. */
 export function uploadOrder(files: TakeFile[]): TakeFile[] {
@@ -65,18 +81,24 @@ export function recordingRequest(take: FinishedTake, keys: Partial<Record<TakeRo
   const synced = (role: TakeRole) => {
     const f = file(role)
     const key = keys[role]
-    return f && key ? { uploadKey: key, name: f.name, offsetSeconds: Math.round(f.offsetSeconds * 1000) / 1000, ...pieces(f) } : undefined
+    return f && key ? { uploadKey: key, name: f.name, offsetSeconds: Math.round(f.offsetSeconds * 1000) / 1000, ...pieces(f), ...(f.gaps?.length ? { gaps: f.gaps } : {}) } : undefined
   }
   const camera = synced('camera')
+  const extras = Object.fromEntries(EXTRA_CAMERA_ROLES.flatMap((role) => { const extra = synced(role); return extra ? [[role, { ...extra, slot: file(role)!.slot ?? slotOfRole(role) }]] : [] }))
   const microphone = synced('microphone')
   const systemAudio = synced('system-audio')
+  // Files the person chose not to wait for: named, so each can go in when it is sent.
+  const left = uploadOrder(take.files).filter((f) => f.role !== 'screen' && !keys[f.role]).map((f) => ({ role: f.role === 'system-audio' ? 'systemAudio' : f.role, name: f.name, offsetSeconds: Math.round(f.offsetSeconds * 1000) / 1000,
+    ...(f.gaps?.length ? { gaps: f.gaps } : {}), ...(isExtraCamera(f.role) ? { slot: f.slot ?? slotOfRole(f.role) } : {}) }))
   return {
     ...(title ? { title } : {}),
     recorder: take.kind,
     screen: { uploadKey: keys.screen, name: screen.name, ...pieces(screen) },
     ...(camera ? { camera } : {}),
+    ...extras,
     ...(microphone ? { microphone } : {}),
     ...(systemAudio ? { systemAudio } : {}),
+    ...(left.length ? { left } : {}),
     ...(take.trace ? { trace: take.trace } : {}),
     sourceCursorHidden: take.sourceCursorHidden,
     ...(take.transcript?.words.length ? { transcript: { words: take.transcript.words.slice(0, 40_000) } } : {}),
@@ -90,22 +112,50 @@ export function recordingRequest(take: FinishedTake, keys: Partial<Record<TakeRo
   }
 }
 
-/** Upload every file of a take; answers the upload keys by role. Progress is reported per file. */
-export async function uploadTake(recorder: Recorder, take: FinishedTake, onProgress: (files: UploadProgress[]) => void): Promise<Partial<Record<TakeRole, string>>> {
+/**
+ * Upload every file of a take, each on its own; answers the upload keys by role. Progress is reported per file. One that
+ * fails waits while the others go up, then `ask` says what to do about it (nobody to ask: it throws, and the next try
+ * sends only what is not saved yet). The screen is the exception: without it there is no video.
+ */
+export async function uploadTake(recorder: Recorder, take: FinishedTake, onProgress: (files: UploadProgress[]) => void, ask?: (failed: UploadProgress[]) => Promise<SavingChoice>): Promise<Partial<Record<TakeRole, string>>> {
   checkWorkspace()
   const files = uploadOrder(take.files)
-  const state: UploadProgress[] = files.map((file) => ({ role: file.role, label: LABELS[file.role], fraction: 0, done: false, bytes: file.bytes, live: !!file.uploadKey }))
+  const state: UploadProgress[] = files.map((file) => ({ role: file.role, label: trackLabel(file.role, file.slot), ...(file.device ? { device: file.device } : {}), ...(endedAt(take, file) !== undefined ? { upTo: endedAt(take, file) } : {}), fraction: 0, done: false, bytes: file.bytes, live: !!file.uploadKey }))
   const report = () => onProgress(state.map((item) => ({ ...item })))
   report()
   const keys: Partial<Record<TakeRole, string>> = {}
-  for (const [index, file] of files.entries()) {
-    keys[file.role] = await recorder.upload(take, file, (fraction) => {
-      state[index] = { ...state[index]!, fraction: Math.max(0, Math.min(1, fraction)) }
-      report()
-    })
-    state[index] = { ...state[index]!, fraction: 1, done: true }
+  const causes = new Map<TakeRole, unknown>()
+  const send = async (index: number) => {
+    const file = files[index]!
+    causes.delete(file.role)
+    state[index] = { ...state[index]!, failed: undefined }
+    try {
+      keys[file.role] = file.savedKey ?? (await recorder.upload(take, file, (fraction) => {
+        state[index] = { ...state[index]!, fraction: Math.max(0, Math.min(1, fraction)) }
+        report()
+      }))
+      state[index] = { ...state[index]!, fraction: 1, done: true }
+    } catch (cause) {
+      if (cause instanceof WorkspaceMovedError) throw cause
+      causes.set(file.role, cause)
+      state[index] = { ...state[index]!, failed: (cause instanceof Error ? cause.message : String(cause)).replace(/\.$/, '') }
+    }
     report()
   }
+  for (const index of files.keys()) await send(index)
+  while (causes.size) {
+    if (!ask || causes.has('screen')) {
+      // Kept for the next try. Once everything is in, nothing is kept: a later try starts afresh.
+      for (const file of files) file.savedKey = keys[file.role]
+      const first = state.find((item) => item.failed)!
+      throw first.role === 'screen' ? causes.get('screen') : new Error(`${first.label} was not saved: ${first.failed}`)
+    }
+    const choice = await ask(state.filter((item) => item.failed))
+    if (choice === 'without') break
+    const index = files.findIndex((file) => file.role === choice.retry)
+    if (index >= 0 && causes.has(choice.retry)) await send(index)
+  }
+  for (const file of files) delete file.savedKey
   return keys
 }
 

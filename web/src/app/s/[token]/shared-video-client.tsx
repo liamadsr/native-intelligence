@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { appUrl } from '@/lib/app-url'
 import type { SharedVideoView } from '@/lib/studio/server/share-video'
+import { SharedVideoPlayer } from './shared-video-player'
 
 /** How often a "Preparing" page checks back. */
 export const PREPARING_POLL_MS = 5000
@@ -124,7 +125,7 @@ export function SharedVideoClient({ token, video: initial, signedIn, fetchImpl }
           {!signedIn && (
             <a
               href={appUrl()}
-              className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+              className="rounded-full bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
             >
               Try it free
             </a>
@@ -142,29 +143,22 @@ export function SharedVideoClient({ token, video: initial, signedIn, fetchImpl }
           </div>
         ) : (
           <>
-            <h1 className="mb-4 truncate text-xl font-semibold tracking-tight sm:text-2xl">{video!.title}</h1>
-            <div
-              className="relative w-full overflow-hidden rounded-lg bg-black"
-              style={{ aspectRatio: ratio, maxHeight: '75vh' }}
-            >
-              {video!.status === 'ready' && video!.src ? (
-                <video
-                  key={video!.src}
-                  ref={player}
-                  src={video!.src}
-                  poster={video!.poster}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  controlsList="nodownload"
-                  disablePictureInPicture={false}
-                  onContextMenu={(e) => e.preventDefault()}
-                  onError={onError}
-                  onLoadedMetadata={onLoaded}
-                  className="h-full w-full"
-                  data-shared-video-player=""
-                />
-              ) : (
+            {video!.status === 'ready' && video!.src ? (
+              <SharedVideoPlayer
+                src={video!.src}
+                poster={video!.poster}
+                title={video!.title}
+                ratio={ratio}
+                seconds={video!.durationSeconds ?? 0}
+                player={player}
+                onError={onError}
+                onLoaded={onLoaded}
+              />
+            ) : (
+              <div
+                className="relative mx-auto w-full overflow-hidden rounded-2xl bg-black"
+                style={{ aspectRatio: ratio, maxHeight: '75vh' }}
+              >
                 <div
                   className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center text-white/80"
                   data-shared-video-state={video!.status}
@@ -178,16 +172,27 @@ export function SharedVideoClient({ token, video: initial, signedIn, fetchImpl }
                     <p className="text-sm">This video isn’t ready to play yet. Ask the person who shared it to try again.</p>
                   )}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
+            <h1 className="mt-6 text-xl font-semibold tracking-tight sm:text-2xl">{video!.title}</h1>
             {video!.durationSeconds ? (
-              <p className="mt-3 text-xs text-muted-foreground">{formatDuration(video!.durationSeconds)}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{lengthInWords(video!.durationSeconds)}</p>
             ) : null}
           </>
         )}
       </main>
     </div>
   )
+}
+
+/** "24 seconds", "3 minutes and 7 seconds". */
+export function lengthInWords(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds))
+  const part = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const rest = [h ? part(h, 'hour') : '', m ? part(m, 'minute') : '', !h && (s % 60 || !m) ? part(s % 60, 'second') : ''].filter(Boolean)
+  return rest.join(' and ')
 }
 
 /** "3:07", "1:02:05". */

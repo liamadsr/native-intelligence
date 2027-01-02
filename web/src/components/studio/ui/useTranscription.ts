@@ -151,7 +151,7 @@ export function useTranscription({ readProject, change, editing, notify }: { rea
     const project = readProject(); if (!project || !successfulTranscript(task.job)) return;
     try {
       const target = transcriptionTarget(project, task.asset.id);
-      if (editing()) throw new Error('Finish the current edit before attaching the transcript.');
+      if (editing()) throw new Error('Finish what you’re editing first, then the words can be added.');
       const attempt = attachTranscription(project, target, task.job!.transcript!);
       if (attempt.reason) throw new Error(attempt.reason);
       change(p => attachTranscription(p, target, task.job!.transcript!).project);

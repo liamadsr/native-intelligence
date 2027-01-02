@@ -20,7 +20,9 @@
 //      same times); a conformed one plays from the Studio.
 import { EditorAssetSchema, EditorProjectSchema, TranscriptSchema, type EditorAsset, type EditorProject, type EditorTranscript } from '@/lib/studio/engine/contracts'
 import { buildTakeProject, voiceAsset, wordsOnVoiceClock, type TakeMedia } from '@/lib/studio/engine/take-project'
-import type { FinishedTake, TakeFile, TakeRole, TakeWord } from './types'
+import { EXTRA_CAMERA_ROLES, isExtraCamera, slotOfRole } from '@/lib/studio/take-cameras'
+import type { UploadProgress } from './finish'
+import { TAKE_ROLES, type FinishedTake, type TakeFile, type TakeRole, type TakeWord } from './types'
 
 /** What the app knows of a stopped take's files: their hashes and sizes, and the microphone's waveform. */
 export type LocalMedia = { tracks: { role: TakeRole; sha256: string; bytes: number }[]; waveform: number[] | null }
@@ -32,7 +34,7 @@ export type LocalMedia = { tracks: { role: TakeRole; sha256: string; bytes: numb
 export const localTakeHref = (key: string, sessionId: string, role: TakeRole) => `studio-take://localhost/${encodeURIComponent(key)}/${encodeURIComponent(sessionId)}/${role}`
 
 /** The editor's role name for the Studio's (an asset's `provenance.role`). */
-const takeRole = (role: unknown): TakeRole | null => (role === 'systemAudio' ? 'system-audio' : role === 'screen' || role === 'camera' || role === 'microphone' ? role : null)
+const takeRole = (role: unknown): TakeRole | null => (role === 'systemAudio' ? 'system-audio' : TAKE_ROLES.includes(role as TakeRole) ? (role as TakeRole) : null)
 
 /** Where each provisional asset plays from on this computer: its file name → the app's address for it, with `key`. */
 export function hrefsFor(assets: EditorAsset[], sessionId: string, key: string): Record<string, string> {
@@ -65,7 +67,7 @@ function provisionalAsset(take: FinishedTake, file: TakeFile, media: LocalMedia)
     sha256: track.sha256,
     bytes: track.bytes,
     sourceCursorHidden: file.role === 'screen' ? take.sourceCursorHidden : false,
-    provenance: { provisional: true, role: studioRole(file.role), session: take.sessionId },
+    provenance: { provisional: true, role: studioRole(file.role), session: take.sessionId, ...(file.gaps?.length ? { gaps: file.gaps } : {}) },
   }
   let asset: Record<string, unknown>
   if (audio) {
@@ -123,13 +125,18 @@ export function provisionalDraft(input: { take: FinishedTake; media: LocalMedia;
   for (const file of take.files) {
     const asset = provisionalAsset(take, file, media)
     if (asset) assets.set(file.role, asset)
-    else if (file.role === 'screen') return null
+    // An app that knows nothing of the extra cameras' files: the take waits for the Studio, never a draft that lacks one.
+    else if (file.role === 'screen' || (isExtraCamera(file.role) && file.bytes > 0)) return null
   }
   const screen = assets.get('screen')
   if (!screen) return null
   const offset = (role: TakeRole) => take.files.find((f) => f.role === role)?.offsetSeconds ?? 0
   const synced = (role: TakeRole) => (assets.has(role) ? { asset: assets.get(role)!, offsetSeconds: offset(role) } : null)
-  const takeMedia: TakeMedia = { screen, camera: synced('camera'), microphone: synced('microphone'), systemAudio: synced('system-audio') }
+  const extraCameras = EXTRA_CAMERA_ROLES.flatMap((role) => {
+    const extra = synced(role)
+    return extra ? [{ ...extra, slot: take.files.find((f) => f.role === role)?.slot ?? slotOfRole(role) }] : []
+  })
+  const takeMedia: TakeMedia = { screen, camera: synced('camera'), microphone: synced('microphone'), systemAudio: synced('system-audio'), extraCameras }
   let transcript: EditorTranscript | null = null
   const voice = voiceAsset(takeMedia)
   if (voice && take.transcript?.words.length) {
@@ -255,6 +262,18 @@ export function swapAssets(project: EditorProject, filed: Filed[], options: { tr
     return words.has(to) ? [[to, text]] : []
   }))
   const fps = next.output.fps
+  // An extra camera the Studio could not import: its source goes, and a shot of it shows camera A (else the screen).
+  const gone = new Set((next.sources ?? []).filter((source) => missing.has(source.assetId)).map((source) => source.id))
+  if (gone.size) {
+    next.sources = next.sources!.filter((source) => !gone.has(source.id))
+    if (!next.sources.length) delete next.sources
+    const instead = next.presenterTrack && !missing.has(next.presenterTrack.assetId) ? 'camera' : 'screen'
+    next.clips = next.clips.map((clip) => {
+      if (!clip.view || ![clip.view.main, ...(clip.view.layout?.sources ?? [])].some((id) => gone.has(id))) return clip
+      const { layout: _layout, ...view } = clip.view
+      return { ...clip, view: { ...view, main: gone.has(view.main) ? instead : view.main } }
+    })
+  }
   next.clips = next.clips.flatMap((clip) => {
     if (missing.has(clip.assetId)) return []
     const f = byFinal.get(clip.assetId)
@@ -460,4 +479,5 @@ export const OWED_CHANGED = 'The video has changed since these edits were made, 
 export const OWED_UNKNOWN = 'The video is made, but your last edits may not have reached it, and this computer did not keep a copy of them beside the recording. Open the video to check them.'
 
 /** How far the filing is, for the editor's notices: 0 to 1, and a sentence. */
-export type FilingState = { projectId: string; fraction: number; step: string; failed?: string }
+/** `unsaved`: files that were not saved, waiting to hear what to do about them (Filer.choose). */
+export type FilingState = { projectId: string; fraction: number; step: string; failed?: string; unsaved?: UploadProgress[] }

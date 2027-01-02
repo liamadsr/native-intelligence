@@ -19,8 +19,14 @@ import { STUDIO_API } from '../studio-env'
 import { fetchApi, LiveError, LiveTake, LiveTrack, serverRole, type FileRange, type LiveApi, type Piece } from './live'
 import { provisionalDraft, type Draft, type LocalMedia } from './provisional'
 import { PageLeases, settleRecording, wordsOnScreenClock } from './filing'
-import { sourceOffsets } from './media'
+import { cameraOf, sourceOffsets, trackLabel } from './media'
+import { cameraName, isExtraCamera, type ExtraCameraSlot } from '@/lib/studio/take-cameras'
+import { readGaps } from '@/lib/studio/engine/camera-gaps'
+import { gapWords } from './inputs'
+import { TAKE_ROLES } from './types'
 import type {
+  BringBack,
+  Dropped,
   DesktopApp,
   DesktopDisplay,
   DesktopWindow,
@@ -57,6 +63,8 @@ export type StudioRecorderBridge = {
   showControl?: (sessionId: string) => Promise<unknown>
   hideControl?: () => Promise<unknown>
   // Uploads while recording (an older app has none of these: the take uploads after Stop).
+  /** A camera or the microphone that went away mid-take: look for it, or use this computer's own microphone. */
+  source?: (sessionId: string, role: string, action: string) => Promise<unknown>
   segments?: (sessionId: string, role: string) => Promise<unknown>
   linkLive?: (sessionId: string, takeId: string) => Promise<unknown>
   planPieces?: (sessionId: string, role: string, pieces: { index: number; offset: number; length: number; seconds: number; offsetSeconds?: number | null }[]) => Promise<unknown>
@@ -199,20 +207,22 @@ export function normalizeTargets(raw: unknown): RecorderTargets {
     apps: [...byPid.values()].sort((a, b) => a.appName.localeCompare(b.appName)),
     cameras: arr(t.cameras).map((value, index) => device(value, index, 'Camera')).filter((d): d is DeviceOption => !!d),
     microphones: arr(t.microphones).map((value, index) => device(value, index, 'Microphone')).filter((d): d is DeviceOption => !!d),
+    ...(t.extraRoles === true ? { extraCameras: true } : {}),
   }
 }
 
-// The take's main files. Extra windows and cameras (`window-<n>`, `camera-<n>`) only exist when `start` is given
-// extraWindows / extraCameras, which this version never asks for: the take -> video builder has no extra sources yet.
-const ROLES: TakeRole[] = ['screen', 'camera', 'microphone', 'system-audio']
-const ROLE_LABEL: Record<TakeRole, string> = { screen: 'Screen recording', camera: 'Camera', microphone: 'Microphone', 'system-audio': 'System audio' }
+/** Said when more than one camera is chosen and the installed app can't send them. */
+export const MORE_CAMERAS_NEED_UPDATE = 'Update Native Intelligence to record more than one camera.'
+
+const ROLES = TAKE_ROLES
+const ROLE_LABEL = { screen: 'Screen recording', camera: 'Camera', microphone: 'Microphone', 'system-audio': 'System audio' } as const
 /** What the recorder writes each role as (Recorder.swift). */
-const ROLE_EXT: Record<TakeRole, string> = { screen: 'mp4', camera: 'mp4', microphone: 'm4a', 'system-audio': 'm4a' }
+const roleExt = (role: TakeRole) => (role === 'microphone' || role === 'system-audio' ? 'm4a' : 'mp4')
 
 /** A take file's name for the library: "Screen recording 14 Nov, 09:41.mp4". */
-export function desktopFileName(role: TakeRole, ext: string, at: Date): string {
+export function desktopFileName(role: TakeRole, ext: string, at: Date, slot?: ExtraCameraSlot): string {
   const when = at.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-  return `${ROLE_LABEL[role]} ${when}.${ext}`.replace(/[\\/:*?"<>|]+/g, '.').slice(0, 240)
+  return `${isExtraCamera(role) ? trackLabel(role, slot) : ROLE_LABEL[role]} ${when}.${ext}`.replace(/[\\/:*?"<>|]+/g, '.').slice(0, 240)
 }
 
 /** Content type from a file path's extension. */
@@ -231,7 +241,7 @@ function contentTypeOf(path: string, role: TakeRole): string {
  * The bridge's stop answer as a finished take: each file's offset on the screen file's clock (from their first
  * presentation timestamps), and the transcript's words moved onto that clock too (they arrive in ms after `t0`).
  */
-export function normalizeStop(sessionId: string, raw: unknown, at: Date): FinishedTake {
+export function normalizeStop(sessionId: string, raw: unknown, at: Date, options?: Pick<TakeOptions, 'camera' | 'extraCameras'> | null): FinishedTake {
   const s = obj(raw)
   const files = arr(s.files).map(obj).filter((f) => ROLES.includes(f.role as TakeRole))
   const screen = files.find((f) => f.role === 'screen')
@@ -244,7 +254,8 @@ export function normalizeStop(sessionId: string, raw: unknown, at: Date): Finish
     const ext = path.split('.').pop()?.toLowerCase() || 'mov'
     return {
       role,
-      name: desktopFileName(role, ext, at),
+      ...cameraOf(options, role),
+      name: desktopFileName(role, ext, at, cameraOf(options, role).slot),
       contentType: contentTypeOf(path, role),
       bytes: num(f.bytes),
       offsetSeconds: offsets[role] ?? 0,
@@ -254,6 +265,7 @@ export function normalizeStop(sessionId: string, raw: unknown, at: Date): Finish
       ...(typeof f.frames === 'number' && Number.isInteger(f.frames) && f.frames > 0 ? { frames: f.frames } : {}),
       ...(typeof f.fps === 'number' && Number.isFinite(f.fps) && f.fps > 0 ? { fps: f.fps } : {}),
       ...(typeof f.sha256 === 'string' && /^[a-f0-9]{64}$/.test(f.sha256) ? { sha256: f.sha256 } : {}),
+      ...(readGaps(f.gaps).length ? { gaps: readGaps(f.gaps) } : {}),
     }
   })
   const screenFirst = num(screen.firstPts, NaN)
@@ -263,6 +275,8 @@ export function normalizeStop(sessionId: string, raw: unknown, at: Date): Finish
   const words = wordsOnScreenClock(s.transcript, shiftMs)
   // A track the recorder ended early (its input changed format mid-take): said plainly, the take is still whole up to there.
   const notes = arr(s.notes).filter((n): n is string => typeof n === 'string' && n.trim().length > 0)
+  const gone = gapWords(out)
+  if (gone) notes.push(gone)
   return {
     kind: 'desktop',
     sessionId,
@@ -530,7 +544,7 @@ async function sendAll(native: StudioRecorderBridge, api: LiveApi, skip: Readonl
         try {
           const audio = role === 'microphone' || role === 'system-audio'
           const ticket = await api.post<{ uploadKey: string; parts: unknown[] }>(`${STUDIO_API}/uploads`, {
-            name: desktopFileName(role, ROLE_EXT[role], new Date()), bytes: num(t.bytes), contentType: audio ? 'audio/mp4' : 'video/mp4',
+            name: desktopFileName(role, roleExt(role), new Date()), bytes: num(t.bytes), contentType: audio ? 'audio/mp4' : 'video/mp4',
           })
           await native.upload(sessionId, role, ticket.parts as UploadPart[])
           // Bound to the take on the Studio first (whoever brings it back gets the whole track); noted here only then.
@@ -583,12 +597,16 @@ async function sendAll(native: StudioRecorderBridge, api: LiveApi, skip: Readonl
 export class DesktopRecorder implements Recorder {
   readonly kind = 'desktop' as const
   private options: TakeOptions | null = null
+  /** What was chosen and not recorded, said with the take. */
+  private leftOut: string | null = null
   private sessionId: string | null = null
   /** The take recording now: its prompter's live words. */
   private following: TakeLiveInfo | null = null
   private unlisten: Unlisten[] = []
   private progress = new Map<string, (fraction: number) => void>()
   private startedAt = new Date()
+  /** The cameras and the microphone that are away now. */
+  private away = new Map<TakeRole, Dropped>()
   /** Set once stop or cancel is asked: the recorder's own "stopped" that follows is not the person's Stop. */
   private stopping = false
   /** The take going to the Studio while it records, and its segments' feed. */
@@ -673,7 +691,10 @@ export class DesktopRecorder implements Recorder {
   private openLive(sessionId: string, started: Record<string, unknown>): { take: LiveTake; feed: SegmentFeed } | null {
     const app = uploads(this.native)
     if (!app) return null
-    const roles = arr(started.files).map((f) => obj(f).role).filter((role): role is TakeRole => ROLES.includes(role as TakeRole))
+    // An app that does not know the extra cameras' files cannot send them in pieces: they go up whole after Stop.
+    const roles = arr(started.files).map((f) => obj(f).role).filter((role): role is TakeRole => ROLES.includes(role as TakeRole) && (!isExtraCamera(role) || started.extraRoles === true))
+    const options = this.options
+    const slot = (role: TakeRole) => cameraOf(options, role).slot
     if (!roles.includes('screen')) return null
     let feed: SegmentFeed | null = null
     const offset = (role: TakeRole) => (role === 'screen' ? 0 : (feed?.offset(role) ?? null))
@@ -684,13 +705,14 @@ export class DesktopRecorder implements Recorder {
       offset,
       // Each segment its own piece: about two seconds, so Stop leaves only the last one or two.
       pieceSeconds: 0,
+      slot,
       // The Studio refused the rest of a track: it keeps recording here, and uploads whole after Stop (upload()).
       onFailed: () => undefined,
       onChange: () => undefined,
       ...appSending(app, sessionId, offset),
     })
     feed = new SegmentFeed(app, sessionId, take)
-    const names = Object.fromEntries(roles.map((role) => [role, desktopFileName(role, ROLE_EXT[role], this.startedAt)]))
+    const names = Object.fromEntries(roles.map((role) => [role, desktopFileName(role, roleExt(role), this.startedAt, slot(role))]))
     void take.open('desktop', names).then(async (onServer) => {
       if (onServer && take.id) await app.linkLive(sessionId, take.id)
     }).catch(() => undefined)
@@ -717,11 +739,15 @@ export class DesktopRecorder implements Recorder {
       const missing = [
         state.screenRecording !== 'granted' ? 'Screen Recording' : '',
         options.microphone && state.microphone !== 'granted' ? 'Microphone' : '',
-        options.camera && state.camera !== 'granted' ? 'Camera' : '',
+        (options.camera || options.extraCameras?.length) && state.camera !== 'granted' ? 'Camera' : '',
       ].filter(Boolean)
       if (missing.length) throw new Error(`Native Intelligence needs ${missing.join(' and ')} access first. Use Grant above, then try again.`)
     }
-    this.options = options
+    // An app from before the extra cameras would record their files and then refuse to send them: never asked for them.
+    const extras = options.extraCameras ?? []
+    const able = !extras.length || (await this.targets().catch(() => null))?.extraCameras === true
+    this.leftOut = able ? null : `${MORE_CAMERAS_NEED_UPDATE} ${extras.map((c) => cameraName(c.slot)).join(' and ')} ${extras.length === 1 ? 'was' : 'were'} left out.`
+    this.options = able ? options : { ...options, extraCameras: undefined }
   }
 
   async start(handlers: RecorderHandlers): Promise<void> {
@@ -730,11 +756,13 @@ export class DesktopRecorder implements Recorder {
     this.stopListening()
     this.stopping = false
     this.startedAt = new Date()
+    this.away.clear()
     const screen = options.screen.kind === 'display' ? { kind: 'display', displayId: options.screen.displayId } : { kind: 'window', windowId: options.screen.windowId }
     const answer = obj(await this.native.start({
       screen,
       hideCursor: options.hideCursor,
       ...(options.camera ? { camera: options.camera.deviceId ? { deviceId: options.camera.deviceId } : {} } : {}),
+      ...(options.extraCameras?.length ? { extraCameras: options.extraCameras.map((camera) => ({ deviceId: camera.deviceId })) } : {}),
       ...(options.microphone ? { microphone: options.microphone.deviceId ? { deviceId: options.microphone.deviceId } : {} } : {}),
       systemAudio: options.systemAudio,
       fps: 60,
@@ -760,7 +788,15 @@ export class DesktopRecorder implements Recorder {
         const elapsedMs = typeof p.elapsedMs === 'number' ? p.elapsedMs : num(p.elapsed) * 1000
         const levels = obj(p.levels)
         const raw = typeof p.level === 'number' ? p.level : typeof levels.mic === 'number' ? levels.mic : typeof levels.microphone === 'number' ? levels.microphone : null
-        handlers.onStatus({ elapsedMs, level: raw === null ? null : Math.max(0, Math.min(1, raw)), ...(this.live ? { tracks: this.live.take.status() } : {}) })
+        handlers.onStatus({ ...(this.away.size ? { dropped: [...this.away.values()] } : {}), elapsedMs, level: raw === null ? null : Math.max(0, Math.min(1, raw)), ...(this.live ? { tracks: this.live.take.status() } : {}) })
+      }),
+      // A camera or the microphone went away, or is back.
+      subscribe(this.native, ['onSource'], (payload) => {
+        const p = obj(payload), role = p.role as TakeRole
+        if (!mine(payload) || !ROLES.includes(role)) return
+        if (p.state !== 'lost') { this.away.delete(role); return }
+        const name = str(p.name)
+        this.away.set(role, { role, ...(name ? { name } : {}), atMs: num(p.atMs), rejoins: true })
       }),
       // Each segment the recorder finished goes to its track's next piece.
       subscribe(this.native, ['onSegment'], (payload) => {
@@ -802,14 +838,15 @@ export class DesktopRecorder implements Recorder {
     this.stopping = true
     this.following = null
     const raw = await this.native.stop(sessionId)
-    const take = normalizeStop(sessionId, raw, this.startedAt)
+    const take = normalizeStop(sessionId, raw, this.startedAt, this.options)
+    if (this.leftOut) take.note = [this.leftOut, take.note].filter(Boolean).join(' ')
     const live = this.live
     this.live = null
     if (!live) return take
     // Every segment of the finished files (the last ones' events may still be on their way: read from the take's index
     // on this computer, never the network). Stop waits for nothing more: whether each track goes on as it went up, or
     // whole, is decided when it is uploaded (upload()), behind the editor.
-    await Promise.all(take.files.map((file) => live.feed.catchUp(file.role)))
+    await Promise.all([...live.take.tracks.keys()].map((role) => live.feed.catchUp(role)))
     if (live.take.id) take.liveTakeId = live.take.id
     this.stopped.set(sessionId, live.take)
     return take
@@ -820,6 +857,11 @@ export class DesktopRecorder implements Recorder {
     const live = this.stopped.get(sessionId)
     if (!live) return null
     return (await live.ready) && live.id ? live.id : null
+  }
+
+  async bringBack(role: TakeRole, action: BringBack): Promise<boolean> {
+    if (!this.sessionId || typeof this.native.source !== 'function') return false
+    return obj(await this.native.source(this.sessionId, role, action)).live === true
   }
 
   async cancel(): Promise<void> {

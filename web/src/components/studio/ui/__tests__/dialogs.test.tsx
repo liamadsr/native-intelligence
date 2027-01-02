@@ -54,28 +54,28 @@ describe('the Export dialog across a video switch', () => {
 
   it('shows video B its own setup, not A’s finished export, and says A is still rendering', async () => {
     await render(exportDialog(project(B, 'Video B'), doneA))
-    expect(dialog().textContent).not.toContain('Your video is ready')
-    expect(dialog().textContent).toContain('Export MP4')
+    expect(dialog().textContent).not.toContain('It’s ready')
+    expect(dialog().textContent).toContain('Another shape')
     act(() => root!.unmount()); root = null
     await render(exportDialog(project(B, 'Video B'), runningA))
     expect(dialog().textContent).toContain('“Video A” is exporting (42%). You can export this one too.')
-    expect(dialog().textContent).not.toContain('Rendering your video')
+    expect(dialog().textContent).not.toContain('Making your video')
   })
 
   it('shows video A its running export, and its finished one', async () => {
     await render(exportDialog(project(A, 'Video A'), runningA))
-    expect(dialog().textContent).toContain('Rendering your video')
+    expect(dialog().textContent).toContain('Making your video')
   })
 })
 
 describe('the Running view', () => {
   it('says the export could not be stopped when Cancel fails, and lets the person try again', async () => {
     await render(exportDialog(project(A, 'Video A'), runningA, async () => false))
-    const cancel = [...dialog().querySelectorAll('button')].find((b) => b.textContent === 'Cancel export')!
+    const cancel = [...dialog().querySelectorAll('button')].find((b) => b.textContent === 'Stop')!
     await act(async () => { cancel.click() })
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-    expect(dialog().textContent).toContain('The export could not be stopped')
-    expect(dialog().textContent).not.toContain('Stopping the export')
+    expect(dialog().textContent).toContain('It couldn’t be stopped')
+    expect(dialog().textContent).not.toContain('Stopping…')
     expect(cancel.disabled).toBe(false)
   })
 })
@@ -83,28 +83,28 @@ describe('the Running view', () => {
 describe('the focus when a dialog opens', () => {
   it('Export: in a browser the dialog itself (nothing exports here), Keep editing while it renders, Save when it is done', async () => {
     await render(exportDialog(project(A, 'Video A'), null))
-    // A browser makes no export (never on our server): Export MP4 is off, and the focus is on the dialog, never Cancel.
-    const exportButton = [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === 'Export MP4') as HTMLButtonElement
-    expect(exportButton.disabled).toBe(true)
+    // A browser makes no export (never on our server): no Export button, and the focus is on the dialog, never Cancel.
+    expect([...document.querySelectorAll('[role="dialog"] button')].some((b) => b.textContent === 'Export')).toBe(false)
+    expect(dialog().textContent).toContain('Videos are made in the Native Intelligence app on your Mac.')
     expect(document.activeElement?.getAttribute('role')).toBe('dialog')
     act(() => root!.unmount()); root = null
     await render(exportDialog(project(A, 'Video A'), runningA))
     expect(focused()).toBe('Keep editing')
     act(() => root!.unmount()); root = null
     await render(exportDialog(project(A, 'Video A'), doneA))
-    expect(focused()).toMatch(/^Download MP4|^Save to your computer/)
+    expect(focused()).toMatch(/^Download|^Save to your computer/)
   })
 
   const noop = () => {}, anoop = async () => {}
   const recording = (over: Record<string, unknown>) => ({ recorderState: { state: 'browser', desktopShell: false }, targets: null, permissions: null, browserDevices: { cameras: [], microphones: [] }, share: null, sessions: [], selected: null, active: null,
     loadingTargets: false, working: false, error: null, uploads: [], liveTracks: [], savedTakes: [], refreshTargets: anoop, chooseShare: anoop, clearShare: noop, stop: anoop, cancel: anoop, retry: anoop, mark: noop,
     recoverSaved: anoop, discardSaved: vi.fn(anoop), unlockDevices: anoop, requestPermissions: anoop, checkPermissions: anoop, ...over }) as never
-  const record = (rec: unknown) => <RecordDialog title="New recording" close={noop} recording={rec as never} start={anoop} open={noop} />
+  const record = (rec: unknown) => <RecordDialog close={noop} recording={rec as never} start={anoop} open={noop} />
   const take = { id: 't1', createdAt: new Date().toISOString(), savedAt: new Date().toISOString(), seconds: 42, bytes: 10, tracks: [] }
 
   it('Record: Stop while recording, never Cancel and discard; the share step, never the saved take’s Discard', async () => {
     await render(record(recording({ active: { id: 's', status: 'recording', createdAt: '', camera: false, microphone: true, elapsedMs: 3000 } })))
-    expect(focused()).toBe('Stop recording')
+    expect(focused()).toBe('Stop')
     act(() => root!.unmount()); root = null
     await render(record(recording({ savedTakes: [take] })))
     expect(focused()).toContain('Choose what to share')
@@ -117,12 +117,12 @@ describe('the focus when a dialog opens', () => {
     const rec = recording({ savedTakes: [take] }) as unknown as { discardSaved: ReturnType<typeof vi.fn> }
     await render(record(rec))
     const button = (text: string) => [...dialog().querySelectorAll('button')].find((b) => b.textContent === text)!
-    await act(async () => { button('Discard…').click() })
+    await act(async () => { button('Discard').click() })
     expect(rec.discardSaved).not.toHaveBeenCalled()
-    expect(dialog().textContent).toContain('Discard this recording for good?')
+    expect(dialog().textContent).toContain('Discard this recording?')
     await act(async () => { button('Keep it').click() })
     expect(dialog().textContent).toContain('stopped before it was finished')
-    await act(async () => { button('Discard…').click() })
+    await act(async () => { button('Discard').click() })
     await act(async () => { button('Discard for good').click() })
     expect(rec.discardSaved).toHaveBeenCalledWith('t1')
   })

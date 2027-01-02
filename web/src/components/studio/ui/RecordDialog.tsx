@@ -1,19 +1,26 @@
 import { sizeWords, type LocalTakeRow } from '../record/local-takes';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { Icon, type IconName } from './icons';
-import { clockLabel, openCameraPreview, recentRecordings, type DesktopApp, type LiveTrackStatus, type RecordingView, type DesktopDisplay, type DeviceOption, type RecorderPermissionName, type ScreenChoice, type TakePlacement } from '../record';
+import { clockLabel, recentRecordings, type DesktopApp, type LiveTrackStatus, type RecordingView, type DesktopDisplay, type DeviceOption, type RecorderPermissionName, type ScreenChoice, type TakePlacement } from '../record';
 import { importSlides, request } from './client';
 import type { EditorAsset } from '@/lib/studio/engine/contracts';
 import { libraryDeck, type PresentedDeck } from '../record/slides';
 import { localDeckRefusal, readLocalDeck } from '../record/local-deck';
 import { SlidesPresenter } from '../prompter/SlidesPresenter';
 import { Modal, StudioSelect } from './controls';
+import type { TrackInputs } from '@/lib/studio/engine/storyboard';
+import type { TakeRole } from '../record/types';
+import { camerasNow, COUNTDOWN_SECONDS, countdownLine, microphoneNow, missingLine, readyLine, startCameras, startWord } from '../record/inputs';
+import { MORE_CAMERAS_NEED_UPDATE } from '../record/desktop';
+import { CameraPictures } from './CameraPictures';
+import { InputsForm, INPUTS_LINE } from './InputsForm';
 import type { ManualRecording, RecordingSession, RecordingStart } from './useManualRecording';
 import { plainStep } from './record-steps';
 import { studioRecorder } from '@/lib/tauri-bridge';
+import { Bar } from './ExportLocal';
+import { shortNames, unsavedLine } from './Unsaved';
 import type { PrompterHandoff } from '@/lib/studio/prompter/channel';
 import { recordingController } from '../record/controller';
 import { linesOf, type ScriptLine } from '@/lib/studio/prompter/follow';
@@ -23,14 +30,12 @@ import { PrompterSetup } from '../prompter/PrompterSetup';
 import { usePrompterContent, type PrompterStore } from '../prompter/usePrompterContent';
 
 /*
- * The Record dialog: what to record, then the take while it records, then the take while it is saved.
+ * The Record window: what to record, then the take while it records, then the take while it is saved.
  *
- * Setting up reads top to bottom as the steps go: the one first step (choose what to share, or which window or
- * display), then the other sources as a list of rows (each with its switch on the right, its device revealed when it
- * is on: the slide deck to present among them), then one action, Start, with what still stands in its way said
- * beside it. Recording shows the time, the
- * microphone's level and Stop. Saving shows each file's progress. Styles: the "Record dialog" section of studio.css
- * (`rd-`). The recorder itself is ../record and ./useManualRecording.
+ * Setting up is one short list: what to record first (a share, a window or a display), then the other sources, each
+ * with its switch, its device behind Change; what the person will say has a step of its own (Your script). Under it,
+ * where the take goes, and Start with what still stands in its way said beside it. Recording shows the time, the
+ * microphone's level and Stop. Saving shows each file's progress. Styles: studio-next.css (`sx-` and `rd-`). The recorder itself is ../record and ./useManualRecording.
  */
 
 /** A take for the open edit: replaces fromFrame..toFrame (equal = inserted there), or goes into storyboard beats. */
@@ -47,9 +52,9 @@ function useControlPanel(desktop: boolean): boolean | null {
 }
 
 type Props = {
-  /** The open project's Storyboard inputs: the dialog shows and changes the same main camera (one source of truth). */
-  cameraInputs?: { main: string | null; extras: string[] } | null;
-  setCameraInputs?: (main: { id: string; name: string } | null, extras: { id: string; name: string }[]) => void;
+  /** The open video's "Cameras and mic": this window uses and changes the same ones. Without them, this computer's own. */
+  inputs?: TrackInputs | null;
+  setInputs?: (patch: Partial<TrackInputs>) => void;
   recording: ManualRecording;
   /** Set when recording a punch-in (or storyboard beats) for the open edit. */
   punch?: PunchTarget | null;
@@ -58,19 +63,24 @@ type Props = {
 };
 
 const prefsKey = 'ni:studio:record-prefs-v1';
-type Prefs = { microphone: boolean; microphoneId: string; camera: boolean; cameraId: string; scriptId: string; screenKey: string; systemAudio: boolean; shareSound: boolean; slides: boolean; deckId: string };
-const defaults: Prefs = { microphone: true, microphoneId: '', camera: true, cameraId: '', scriptId: '', screenKey: '', systemAudio: false, shareSound: true, slides: false, deckId: '' };
+type Prefs = { microphone: boolean; microphoneId: string; camera: boolean; cameraId: string; scriptId: string; screenKey: string; systemAudio: boolean; shareSound: boolean; slides: boolean; deckId: string; /** Cameras, microphone and count with no video open. */ inputs?: TrackInputs; /** Show the script and the points while recording (they are kept either way). */ script: boolean };
+const defaults: Prefs = { microphone: true, microphoneId: '', camera: true, cameraId: '', scriptId: '', screenKey: '', systemAudio: false, shareSound: true, slides: false, deckId: '', script: true };
 type ScriptSummary = { id: string; title: string; beats: { text: string; seconds?: number; label?: string }[]; updatedAt: string };
-/** One camera choice everywhere: the Record dialog and the Storyboard inputs keep the same main camera. */
-export function rememberCameras(mainId: string | null, extraIds: string[]) {
-  void extraIds;
-  try { const next = { ...readPrefs(), camera: !!mainId, cameraId: mainId ?? '' }; localStorage.setItem(prefsKey, JSON.stringify(next)); } catch { /* preference only */ }
+/** Cameras chosen in "Cameras and mic" are on in this window (and off when none is). */
+export function rememberCamera(camera: boolean) {
+  try { localStorage.setItem(prefsKey, JSON.stringify({ ...readPrefs(), camera })); } catch { /* preference only */ }
+}
+/** This computer's own choices: kept as the video's are, or the one camera and microphone kept before there were more
+ *  (only while they are connected: they were kept without a name to say is missing). */
+function ownInputs(prefs: Prefs, cameras: DeviceOption[], microphones: DeviceOption[]): TrackInputs {
+  if (prefs.inputs) return prefs.inputs;
+  const camera = cameras.find(c => c.id === prefs.cameraId), microphone = microphones.find(m => m.id === prefs.microphoneId);
+  return { ...(camera ? { cameras: { A: { deviceId: camera.id, name: camera.name } } } : {}), ...(microphone ? { microphone: { deviceId: microphone.id, name: microphone.name } } : {}) };
 }
 function readPrefs(): Prefs { try { return { ...defaults, ...JSON.parse(localStorage.getItem(prefsKey) ?? '{}') as Partial<Prefs> }; } catch { return defaults; } }
 const terminal = (session: RecordingSession) => ['completed', 'failed', 'cancelled', 'interrupted'].includes(session.status);
 /** The app's own windows: recording them would put this dialog (and a teleprompter) in the picture. */
 const ownApp = (app: { bundleId: string; appName: string }) => /dial8|nativeintelligence|native-intelligence/i.test(app.bundleId) || /^Native Intelligence/i.test(app.appName);
-const PERMISSION_NAMES: Record<RecorderPermissionName, string> = { screenRecording: 'Screen Recording', accessibility: 'Accessibility', inputMonitoring: 'Input Monitoring', camera: 'Camera', microphone: 'Microphone' };
 
 type ScreenOption = { key: string; group: string; label: string; detail: string; choice: ScreenChoice; ownApp: boolean };
 /** The desktop picker's rows: each display, then every app's windows (by app name). */
@@ -88,15 +98,16 @@ function rememberedKey(options: ScreenOption[], apps: DesktopApp[], saved: strin
   return options.find(option => option.choice.kind === 'display')?.key ?? options[0]?.key ?? '';
 }
 
-/** One source in the list: icon, name and state on the left, its switch (or other control) on the right; its device below when on. */
-function SourceRow({ icon, name, state, control, off, children }: { icon: IconName; name: string; state: React.ReactNode; control?: React.ReactNode; off?: boolean; children?: React.ReactNode }) {
-  return <li className={cn('rd-source', off && 'rd-off')}>
-    <div className="rd-source-head">
-      <span className="rd-source-icon" aria-hidden="true"><Icon name={icon} /></span>
-      <div className="rd-source-text"><span className="rd-source-name">{name}</span><span className="rd-source-state">{state}</span></div>
-      {control ? <div className="rd-source-control">{control}</div> : null}
-    </div>
-    {children ? <div className="rd-source-detail">{children}</div> : null}
+/** One source in the list: icon, name and state, Change (its device, under it) and its switch. */
+function SourceRow({ icon, name, state, control, children, change, onChange, disabled }: { icon: IconName; name: string; state: React.ReactNode; control?: React.ReactNode; children?: React.ReactNode; change?: string; /** Change opens something else. */ onChange?: () => void; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return <li className="sx-li rd-row">
+    <Icon name={icon} />
+    <div className="sx-main"><p className="sx-t">{name}</p><p className="sx-s">{state}</p></div>
+    {change && onChange ? <button type="button" className="sx-b is-sm is-quiet" aria-label={`${change}: ${name}`} disabled={disabled} onClick={onChange}>{change}</button>
+      : change && children ? <button type="button" className="sx-b is-sm is-quiet" aria-expanded={open} aria-label={`${change}: ${name}`} disabled={disabled} onClick={() => setOpen(!open)}>{change}</button> : null}
+    {control}
+    {children && (open || !change) ? <div className="rd-detail">{children}</div> : null}
   </li>;
 }
 /** The app's switch, labelled for a screen reader by the row it sits in. */
@@ -105,19 +116,6 @@ function RowSwitch({ checked, label, disabled, onChange }: { checked: boolean; l
 }
 function Meter({ level }: { level: number | null | undefined }) {
   return <span className="rd-meter" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={1} aria-valuenow={level ?? 0}><span style={{ width: `${Math.round(Math.max(0, Math.min(1, level ?? 0)) * 100)}%` }} /></span>;
-}
-/** The live camera bubble shown while choosing the camera (never recorded). */
-function CameraPreview({ deviceId }: { deviceId: string | null }) {
-  const video = useRef<HTMLVideoElement>(null), [failure, setFailure] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true, stream: MediaStream | null = null;
-    const element = video.current;
-    setFailure(null);
-    void openCameraPreview(deviceId).then(opened => { if (!alive) { for (const track of opened.getTracks()) track.stop(); return; } stream = opened; if (element) element.srcObject = opened; })
-      .catch(cause => { if (alive) setFailure(cause instanceof Error ? cause.message : String(cause)); });
-    return () => { alive = false; for (const track of stream?.getTracks() ?? []) track.stop(); if (element) element.srcObject = null; };
-  }, [deviceId]);
-  return failure ? <small className="rd-note rd-note-warn">{failure}</small> : <div className="rd-camera-preview"><video ref={video} autoPlay muted playsInline aria-label="Camera preview" /></div>;
 }
 /** The teleprompter while recording: one line at a time, Next and Retake marking the take. */
 function Prompter({ lines, recording, mark }: { lines: { text: string; label?: string }[]; recording: boolean; mark: (value: { beat?: number; retake?: number }) => void }) {
@@ -128,38 +126,48 @@ function Prompter({ lines, recording, mark }: { lines: { text: string; label?: s
     <span className="rec-prompter-count">{line.label ? `${line.label} · ` : ''}{index + 1} / {lines.length}</span>
     <p>{line.text}</p>
     {lines[index + 1] ? <small>Next: {lines[index + 1]!.text.slice(0, 90)}{lines[index + 1]!.text.length > 90 ? '…' : ''}</small> : null}
-    <div className="rec-prompter-actions"><button disabled={!recording || index === 0} onClick={() => setIndex(index - 1)}>Back</button><button disabled={!recording} onClick={() => mark({ retake: index })}>Retake line</button><button className="primary" disabled={!recording || index >= lines.length - 1} onClick={next}>Next line</button></div>
+    <div className="rec-prompter-actions"><button type="button" className="sx-b is-sm" disabled={!recording || index === 0} onClick={() => setIndex(index - 1)}>Back</button><button type="button" className="sx-b is-sm" disabled={!recording} onClick={() => mark({ retake: index })}>Retake line</button><button type="button" className="sx-b is-sm is-main" disabled={!recording || index >= lines.length - 1} onClick={next}>Next line</button></div>
   </div>;
 }
 
 /** Each uploading file's icon. */
-const ROLE_ICONS: Record<string, IconName> = { screen: 'screen', camera: 'camera', microphone: 'mic', 'system-audio': 'audio' };
+const ROLE_ICONS: Record<string, IconName> = { screen: 'screen', camera: 'camera', 'camera-1': 'camera', 'camera-2': 'camera', 'camera-3': 'camera', microphone: 'mic', 'system-audio': 'audio' };
 /**
  * Each file of the take on its way up: name, bar, how far. Read loosely (the recorder may add fields, and may report
  * while the take still records), so an item needs only a role or a label and a fraction.
  */
-function Uploads({ items }: { items: ReadonlyArray<{ role?: string; label?: string; fraction?: number; done?: boolean }> }) {
-  return <ul className="rd-uploads" aria-label="Files being saved">{items.map((item, index) => {
-    const fraction = Math.max(0, Math.min(1, Number(item.fraction) || 0)), done = !!item.done || fraction >= 1, name = item.label ?? item.role ?? 'File';
-    return <li key={item.role ?? index} className={done ? 'rd-upload-done' : undefined}>
-      <span className="rd-upload-icon" aria-hidden="true"><Icon name={ROLE_ICONS[item.role ?? ''] ?? 'file'} size={14} /></span>
-      <span className="rd-upload-name">{name}</span>
-      <span className="rd-upload-bar" role="progressbar" aria-label={`${name} saved`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}><span style={{ width: `${Math.round(fraction * 100)}%` }} /></span>
-      <span className="rd-upload-state">{done ? <><Icon name="check" size={14} />Saved</> : `${Math.round(fraction * 100)}%`}</span>
+function Uploads({ items, again }: { items: ReadonlyArray<Upload>; again: (role: Upload['role']) => void }) {
+  const several = items.some(item => item.role?.startsWith('camera-'));
+  return <ul className="sx-card rd-list" aria-label="Files being saved">{items.map((item, index) => {
+    const fraction = Math.max(0, Math.min(1, Number(item.fraction) || 0)), done = !item.failed && (!!item.done || fraction >= 1), name = fileWords(item, several), percent = Math.round(fraction * 100);
+    return <li key={item.role ?? index} className="sx-li">
+      <Icon name={ROLE_ICONS[item.role ?? ''] ?? 'file'} /><div className="sx-main"><p className="sx-t">{name}</p></div>
+      {done || item.failed ? null : <Bar label={`${name} saved`} percent={percent} />}<span className={item.failed ? 'sx-s is-amber' : 'sx-s'} title={item.failed}>{item.failed ? 'Not saved yet' : !done ? `${percent}%` : item.upTo === undefined ? 'Saved' : `Saved, up to ${clockLabel(item.upTo * 1000)}`}</span>
+      {item.failed ? <button type="button" className="sx-b is-sm" onClick={() => again(item.role)}>Try again</button> : null}
     </li>;
   })}</ul>;
 }
+const FILE_WORDS: Record<string, string> = { screen: 'Your screen', camera: 'Camera', microphone: 'Your voice', 'system-audio': 'Sound' };
+type Upload = { role?: string; label?: string; device?: string; fraction?: number; done?: boolean; failed?: string; upTo?: number };
+/** "Your screen", "Camera B, Desk camera" (one camera alone is just "Camera"). */
+function fileWords(item: Upload, several: boolean): string {
+  if (several && item.role?.startsWith('camera')) return [item.role === 'camera' ? 'Camera A' : item.label, item.device].filter(Boolean).join(', ');
+  return FILE_WORDS[item.role ?? ''] ?? item.label ?? item.role ?? 'File';
+}
 
-/** The dialog. `title` and `close` are the dialog's; the rest is the recorder's. */
-export function RecordDialog({ title, close, ...outer }: Props & { title: string; close: () => void }) {
+/** The window. `close` is the window's; the rest is the recorder's. */
+export function RecordDialog({ close, ...outer }: Props & { close: () => void }) {
   // The script and checklist, shared by the setup and the take (kept on the Studio for the next take).
   const store = usePrompterContent(outer.punch?.projectId);
   const panel = useControlPanel(outer.recording.recorderState.state === 'desktop');
+  const [script, setScript] = useState(false), [choosing, setChoosing] = useState(false);
   const props: Props & Extra = { ...outer, store, panel };
-  const rec = props.recording, kind = rec.recorderState.state, session = rec.active ?? rec.selected;
+  const rec = props.recording, session = rec.active ?? rec.selected;
   const live = !!session && !terminal(session);
-  const description = live ? undefined : kind === 'browser' ? 'Record a tab, a window or your whole screen, with your camera and voice.' : kind === 'desktop' ? 'Record a window or a display, with your camera and voice, in one take.' : undefined;
-  return <Modal title={title} description={description} close={close} className="rd-dialog">{live && session ? <LiveTake session={session} close={close} {...props} /> : <Setup {...props} />}</Modal>;
+  const title = live ? (session.status === 'finalizing' ? 'Saving your recording' : 'Recording') : script ? 'Your script' : choosing ? 'Cameras and mic' : 'Record';
+  // Escape during the count is its Cancel: back to what was chosen, with nothing recorded.
+  const counting = live && session.status === 'countdown' ? session.id : null, leave = counting ? () => void rec.cancel(counting) : close;
+  return <Modal title={title} close={leave} className="sx-dialog rd-dialog">{live && session ? <LiveTake session={session} close={close} {...props} /> : <Setup {...props} script={script} setScript={setScript} choosing={choosing} setChoosing={setChoosing} />}</Modal>;
 }
 
 /**
@@ -172,11 +180,11 @@ export function savedLine(tracks: ReadonlyArray<LiveTrackStatus>): { tone: 'ok' 
   const named = (list: ReadonlyArray<LiveTrackStatus>) => list.map(track => track.label.toLowerCase()).join(' and ');
   const failed = tracks.filter(track => track.state === 'failed'), retrying = tracks.filter(track => track.state === 'retrying');
   const why = failed[0]?.error?.trim().replace(/\.$/, '');
-  if (failed.length) return { tone: 'warn', text: `The Studio stopped taking the ${named(failed)}${why ? `: ${why.charAt(0).toLowerCase()}${why.slice(1)}` : ''}. What reached it is kept.` };
+  if (failed.length) return { tone: 'warn', text: `It stopped saving the ${named(failed)}${why ? `: ${why.charAt(0).toLowerCase()}${why.slice(1)}` : ''}. What was saved so far is kept.` };
   if (retrying.length) { const waiting = Math.round(Math.max(...retrying.map(track => track.unsavedSeconds || 0)));
     return { tone: 'warn', text: `Connection dropped. Kept here${waiting >= 2 ? ` (${waiting} s so far)` : ''}, and it goes up when the connection is back.` }; }
   if (tracks.some(track => track.state === 'local')) return { tone: 'quiet', text: 'Kept on this computer. It uploads after Stop.' };
-  if (tracks.some(track => track.state === 'connecting')) return { tone: 'quiet', text: 'Connecting to the Studio…' };
+  if (tracks.some(track => track.state === 'connecting')) return { tone: 'quiet', text: 'Connecting…' };
   // Going up, but not every recorder hands its pieces over as often as asked (WebKit can hold them): "saved" only
   // when little is still on this computer.
   const unsent = Math.round(Math.max(0, ...tracks.filter(track => track.state === 'live').map(track => track.unsavedSeconds || 0)));
@@ -191,7 +199,7 @@ export const UNSENT_OK_SECONDS = 5;
 const uploadsDone = (uploads: ReadonlyArray<{ done?: boolean; fraction?: number }>) => uploads.every(item => item.done || (item.fraction ?? 0) >= 1);
 
 /** Whether a teleprompter can show in this window without being in the picture, and its lines. */
-function usePrompter(props: Props & Extra, option: ScreenOption | undefined) {
+function usePrompter(props: Props & Extra, option: ScreenOption | undefined, shown: boolean) {
   const rec = props.recording, kind = rec.recorderState.state;
   const [scripts, setScripts] = useState<ScriptSummary[]>([]);
   useEffect(() => { void request<{ scripts: ScriptSummary[] }>('/api/account/studio/scripts').then(result => setScripts(result.scripts ?? [])).catch(() => {}); }, []);
@@ -200,8 +208,10 @@ function usePrompter(props: Props & Extra, option: ScreenOption | undefined) {
     : kind === 'browser' && !!rec.share && (rec.share.surface === 'browser' || rec.share.surface === 'window' && (!appTitle || !rec.share.label.includes(appTitle)));
   const content = props.store.content;
   const beats = !!props.punch?.prompter?.length;
-  const lines: ScriptLine[] = useMemo(() => beats ? props.punch!.prompter! : linesOf(content.script), [beats, props.punch, content.script]);
-  return { scripts, lines, items: content.items, allowed, beats };
+  // Switched off, the script and the points are kept and not shown. A scene's own lines always show: Next marks them.
+  const lines: ScriptLine[] = useMemo(() => beats ? props.punch!.prompter! : shown ? linesOf(content.script) : [], [beats, props.punch, content.script, shown]);
+  const items = useMemo(() => shown ? content.items : [], [shown, content.items]);
+  return { scripts, lines, items, allowed, beats, has: beats || !!content.script.trim() || content.items.length > 0 };
 }
 
 function LiveTake({ session, close, ...props }: Props & Extra & { session: RecordingSession; close: () => void }) {
@@ -210,7 +220,7 @@ function LiveTake({ session, close, ...props }: Props & Extra & { session: Recor
   const [prefs] = useState(readPrefs);
   const options = useMemo(() => rec.targets ? screenOptions(rec.targets.displays, rec.targets.apps) : [], [rec.targets]);
   const option = rec.targets ? options.find(item => item.key === rememberedKey(options, rec.targets!.apps, prefs.screenKey)) : undefined;
-  const prompter = usePrompter(props, option);
+  const prompter = usePrompter(props, option, prefs.script);
   const recording = session.status === 'recording', finishing = session.status === 'finalizing';
   useHandoff(recording ? rec.takeLive : null, prompter.lines, prompter.items);
   // Shown in this window (it is not in the picture): a browser's tab or window share, or a desktop window take on a
@@ -236,56 +246,58 @@ function LiveTake({ session, close, ...props }: Props & Extra & { session: Recor
     return () => { window.removeEventListener('blur', away); document.removeEventListener('visibilitychange', hidden); };
   }, [!!presenting, recording, slide]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (recording && !keepOpen && !closedOnRecord.has(session.id)) { closedOnRecord.add(session.id); close(); } }, [recording, keepOpen, session.id, close]);
-  const uploads = rec.uploads as ReadonlyArray<{ role?: string; label?: string; fraction?: number; done?: boolean }>;
+  const uploads = rec.uploads as ReadonlyArray<Upload>;
+  const unsaved = uploads.every(item => item.done || item.failed) ? uploads.filter(item => item.failed) : [];
+  const counting = session.status === 'countdown', cameras = session.cameras ?? [], streams = counting ? rec.cameraStreams?.() ?? [] : [];
   // Finishing has two parts: the last of the files go up (short when they went up while recording), then the Studio
   // makes them a video, which it finishes on its own whether or not anyone watches.
   const uploading = finishing && (session.step === 'Uploading' || session.step === 'Saving the recording' || (uploads.length > 0 && !uploadsDone(uploads)));
   const preparing = finishing && !uploading, progress = Math.round(Math.max(0, Math.min(1, session.progress ?? 0)) * 100);
   const saved = recording ? savedLine(rec.liveTracks ?? []) : null;
   const says = session.status === 'preparing' ? (kind === 'browser' ? 'If the browser asks for the camera or microphone, allow it.' : 'Getting the screen, camera and microphone ready.')
-    : session.status === 'countdown' ? (kind === 'desktop' ? 'Switch to what you are recording. The floating Stop bar stays on top and out of the picture.' : 'Switch to what you are sharing. Stop here, or end the share from the browser’s own bar.')
+    : session.status === 'countdown' ? 'Switch to what you’re recording.'
     : recording && rec.presenting ? (kind === 'desktop' ? 'Present from the floating control: Back and Next, or press the slide to show it. Clicking or typing in your app shows your app.' : 'Present here: Back and Next, or press the slide to show it. Going to what you shared shows it in the video.')
-    : recording ? (kind === 'desktop' ? 'Use your app as usual. Your clicks and typing are timed for zooms. Stop from the floating bar or here.' : 'Use what you are sharing. Come back here to stop, or end the share from the browser’s bar.')
-    : uploading ? 'Keep this window open until the files are up.'
-    : 'You can close this: the Studio finishes the video on its own. It then shows in your videos, and here under Record.';
+    : recording ? (kind === 'desktop' ? 'Use your app as usual. Your clicks and typing guide the zooms.' : 'Use what you’re sharing. Come back here to stop, or stop sharing in the browser.')
+    : uploading ? 'You can close this, but leave the app open until everything says Saved. The video is then put together on its own and shows up with your others.'
+    : 'You can close this. The video is put together on its own and shows up with your others.';
   // What a screen reader is told: the state in a few words, not the clock (it changes four times a second).
   const state = session.status === 'countdown' ? `Starting in ${Math.max(1, session.countdownRemaining ?? 1)}` : recording ? 'Recording' : uploading ? 'Uploading the last of the recording' : preparing ? `Making it a video: ${plainStep(session.step)}` : 'Getting ready';
-  return <div className="rd-live">
+  return <div className="xd-body">
     <span className="sr-only" role="status">{state}</span>
-    <div className={cn('rd-live-hero', `rd-live-${session.status}`)} aria-hidden={session.status === 'countdown' ? true : undefined}>
-      {session.status === 'countdown' ? <><span className="rd-live-label">Starting in</span><span className="rd-live-big">{Math.max(1, session.countdownRemaining ?? 1)}</span></>
-        : recording ? <><span className="rd-live-label"><span className="rd-live-dot" aria-hidden="true" />Recording</span><span className="rd-live-big">{clockLabel(session.elapsedMs)}</span>{session.microphone ? <Meter level={session.level} /> : null}</>
-        : uploading ? <><span className="rd-live-label">Saving your recording</span><span className="rd-live-step">Uploading the last of it</span></>
-        : preparing ? <><span className="rd-live-label">Making it a video</span><span className="rd-live-step">{plainStep(session.step)}</span>
-            <span className="rd-prep" role="progressbar" aria-label="Preparing the video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${Math.max(3, progress)}%` }} /></span><span className="rd-prep-value">{progress}%</span></>
-        : <><span className="rd-live-label">Getting ready</span><span className="rd-live-step">One moment</span></>}
-    </div>
-    {saved ? <p className={cn('rd-saved', `rd-saved-${saved.tone}`)}><Icon name={saved.tone === 'warn' ? 'warning' : saved.tone === 'ok' ? 'check' : 'refresh'} size={14} />{saved.text}</p> : null}
-    <p className="rd-live-says">{says}</p>
-    {finishing && session.note ? <p className="rd-saved rd-saved-warn"><Icon name="warning" size={14} />{session.note}</p> : null}
+    {finishing ? null : <div className="rd-now" aria-hidden={session.status === 'countdown' ? true : undefined}>
+      {session.status === 'countdown' ? <><span className="sx-s">Starting in</span><span className="rd-big">{Math.max(1, session.countdownRemaining ?? 1)}</span></>
+        : recording ? <><span className="rd-big">{clockLabel(session.elapsedMs)}</span>{session.microphone ? <Meter level={session.level} /> : null}</>
+        : <span className="sx-h">Getting ready</span>}
+    </div>}
+    {counting && cameras.length ? <CameraPictures cameras={cameras} streamOf={slot => streams.find(s => s.slot === slot)?.stream ?? null} /> : null}
+    {counting && readyLine(cameras.length, session.microphone) ? <p className="sx-s rd-center">{readyLine(cameras.length, session.microphone)}</p> : null}
+    {finishing && uploads.length ? <Uploads items={uploads} again={role => rec.retryFile(role as TakeRole)} /> : null}
+    {finishing && unsaved.length ? <div className="sx-group"><p className="sx-s">{unsavedLine(unsaved, kind === 'desktop')}</p><div><button type="button" className="sx-b is-sm" onClick={rec.makeWithout}>Make it without {shortNames(unsaved)}</button></div></div> : null}
+    {preparing ? <div className="sx-group"><p className="sx-s">{plainStep(session.step)}, {progress}%</p><Bar label="Preparing the video" percent={progress} /></div> : null}
+    {saved ? <p className={cn(saved.tone === 'warn' ? 'sx-note is-warn' : 'sx-s rd-center')}>{saved.tone === 'warn' ? <Icon name="warning" /> : null}<span>{saved.text}</span></p> : null}
+    <p className={cn('xd-say', !finishing && 'rd-center')}>{says}</p>
+    {finishing && session.note ? <p className="sx-note is-warn"><Icon name="warning" /><span>{session.note}</span></p> : null}
     {prompter.allowed && prompter.beats && prompter.lines.length && (recording || session.status === 'countdown') ? <Prompter lines={prompter.lines} recording={recording} mark={rec.mark} /> : null}
     {presenting ? <div className="rec-prompter rd-prompter-live"><SlidesPresenter name={presenting.name} pages={presenting.pages} page={presenting.page}
       go={page => slide({ kind: 'go', page })} show={() => slide({ kind: 'show' })} /></div> : null}
     {inPage && following && (recording || session.status === 'countdown') ? <div className="rec-prompter rd-prompter-live"><PrompterPanel lines={prompter.lines} items={prompter.items} heard={NOTHING_HEARD} following={following} /></div> : null}
-    {uploading && uploads.length ? <Uploads items={uploads} /> : null}
-    {uploading ? null : <div className="rd-foot rd-foot-live">
-      <div className="rd-foot-actions">
-        {session.status === 'preparing' || session.status === 'countdown' ? <Button variant="ghost" className="st-app-button" onClick={() => void rec.cancel(session.id)}>Cancel</Button> : null}
-        {recording ? <><Button variant="ghost" className="st-app-button" disabled={rec.working} onClick={() => void rec.cancel(session.id)}>Cancel and discard</Button>
-          <Button variant="destructive" className="st-app-button rd-stop" data-autofocus="" disabled={rec.working} onClick={() => void rec.stop(session.id)}><span className="rd-square" aria-hidden="true" />Stop recording</Button></> : null}
-        {preparing ? <><span /><Button variant="secondary" className="st-app-button" data-autofocus="" onClick={close}>Keep working</Button></> : null}
-      </div>
-    </div>}
+    <div className="sx-foot xd-foot"><span className="sx-push" />
+      {session.status === 'preparing' || session.status === 'countdown' ? <button type="button" className="sx-b" onClick={() => void rec.cancel(session.id)}>Cancel</button> : null}
+      {counting ? <button type="button" className="sx-b is-main" data-autofocus="" onClick={() => rec.startNow(session.id)}>Start now</button> : null}
+      {recording ? <><button type="button" className="sx-b" title="Stops and throws this recording away" disabled={rec.working} onClick={() => void rec.cancel(session.id)}>Cancel</button>
+        <button type="button" className="sx-b is-main" data-autofocus="" disabled={rec.working} onClick={() => void rec.stop(session.id)}>Stop</button></> : null}
+      {finishing ? <button type="button" className="sx-b is-main" data-autofocus="" onClick={close}>Keep working</button> : null}
+    </div>
   </div>;
 }
 
 /** When a saved take was cut off, in a few words: "9:32 AM" today, "Nov 12, 9:32 AM" before. */
 const takeTime = (iso: string) => { const at = new Date(iso); if (Number.isNaN(at.getTime())) return 'earlier'; const today = new Date().toDateString() === at.toDateString();
   return at.toLocaleString(undefined, today ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
-/** "42 seconds", "3 minutes 12 seconds". */
+/** "42 seconds", "3 minutes and 12 seconds". */
 export const lengthWords = (seconds: number) => { const s = Math.max(0, Math.round(seconds)), m = Math.floor(s / 60), r = s % 60;
   const part = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-  return m ? (r ? `${part(m, 'minute')} ${part(r, 'second')}` : part(m, 'minute')) : part(r, 'second'); };
+  return m ? (r ? `${part(m, 'minute')} and ${part(r, 'second')}` : part(m, 'minute')) : part(r, 'second'); };
 
 /**
  * A take whose window closed before it was finished, kept on the Studio: make it a video, or throw it away. Throwing it
@@ -293,14 +305,13 @@ export const lengthWords = (seconds: number) => { const s = Math.max(0, Math.rou
  */
 function SavedTakeBanner({ take, recording: rec }: { take: { id: string; createdAt: string; seconds: number }; recording: ManualRecording }) {
   const [confirming, setConfirming] = useState(false);
-  return <div className="rd-banner rd-banner-warn rd-banner-recover" role="group" aria-label="A recording that stopped before it was finished">
+  return <div className="sx-note is-warn is-ask" role="group" aria-label="A recording that stopped before it was finished">
     <Icon name="warning" />
-    {confirming
-      ? <div><strong>Discard this recording for good?</strong><span>The {lengthWords(take.seconds)} saved on the Studio are deleted. This cannot be undone.</span></div>
-      : <div><strong>A recording from {takeTime(take.createdAt)} stopped before it was finished</strong><span>{lengthWords(take.seconds)} {Math.round(take.seconds) === 1 ? 'was' : 'were'} saved on the Studio.</span></div>}
-    <div className="rd-banner-buttons">{confirming
-      ? <><Button size="sm" variant="ghost" className="st-app-button" onClick={() => setConfirming(false)}>Keep it</Button><Button size="sm" variant="destructive" className="st-app-button" disabled={rec.working} onClick={() => void rec.discardSaved(take.id)}>Discard for good</Button></>
-      : <><Button size="sm" variant="ghost" className="st-app-button" disabled={rec.working} onClick={() => setConfirming(true)}>Discard…</Button><Button size="sm" className="st-app-button" disabled={rec.working || !!rec.active} onClick={() => void rec.recoverSaved(take.id)}>Make it a video</Button></>}</div>
+    <span>{confirming ? <><b>Discard this recording?</b> The {lengthWords(take.seconds)} are deleted. You can’t undo this.</>
+      : <>A recording from {takeTime(take.createdAt)} stopped before it was finished. {lengthWords(take.seconds)} {Math.round(take.seconds) === 1 ? 'was' : 'were'} saved.</>}</span>
+    <div className="rd-ask">{confirming
+      ? <><button type="button" className="sx-b is-sm" onClick={() => setConfirming(false)}>Keep it</button><button type="button" className="sx-b is-sm is-main" disabled={rec.working} onClick={() => void rec.discardSaved(take.id)}>Discard for good</button></>
+      : <><button type="button" className="sx-b is-sm" disabled={rec.working} onClick={() => setConfirming(true)}>Discard</button><button type="button" className="sx-b is-sm is-main" disabled={rec.working || !!rec.active} onClick={() => void rec.recoverSaved(take.id)}>Make it a video</button></>}</div>
   </div>;
 }
 
@@ -311,18 +322,18 @@ function SavedTakeBanner({ take, recording: rec }: { take: { id: string; created
 export function LocalTakeBanner({ row, retry, discard, busy }: { row: LocalTakeRow; retry: (row: LocalTakeRow, alt?: boolean) => void; discard: (sessionId: string) => void; busy?: boolean }) {
   // What is being asked once more: Discard, or the row's second action (letting go of the files deletes them too).
   const [confirming, setConfirming] = useState<null | 'discard' | 'alt'>(null);
-  return <div className="rd-banner rd-banner-warn rd-banner-recover" role="group" aria-label="A recording kept on this computer">
+  return <div className="sx-note is-warn is-ask" role="group" aria-label="A recording kept on this computer">
     <Icon name="warning" />
-    {confirming === 'discard'
-      ? <div><strong>Discard this recording for good?</strong><span>{row.edits ? `Its ${sizeWords(row.bytes)} on this computer and the edits made to it are deleted.` : `Its ${sizeWords(row.bytes)} on this computer are deleted.`} This cannot be undone.</span></div>
+    <span>{confirming === 'discard'
+      ? <><b>Discard this recording?</b> {row.edits ? `Its ${sizeWords(row.bytes)} on this computer and the edits made to it are deleted.` : `Its ${sizeWords(row.bytes)} on this computer are deleted.`} You can’t undo this.</>
       : confirming === 'alt'
-        ? <div><strong>Let go of this recording for good?</strong><span>{row.edits ? `Its ${sizeWords(row.bytes)} on this computer and the edits made to it are deleted` : `Its ${sizeWords(row.bytes)} on this computer are deleted`} once the Studio holds every byte of it. Until then they are kept. This cannot be undone.</span></div>
-        : <div><strong>A recording{row.at ? ` from ${takeTime(row.at)}` : ''} is kept on this computer ({sizeWords(row.bytes)})</strong><span>{row.problem}</span></div>}
-    <div className="rd-banner-buttons">{confirming
-      ? <><Button size="sm" variant="ghost" className="st-app-button" onClick={() => setConfirming(null)}>Keep it</Button>{confirming === 'discard'
-          ? <Button size="sm" variant="destructive" className="st-app-button" disabled={busy} onClick={() => discard(row.sessionId)}>Discard for good</Button>
-          : <Button size="sm" variant="destructive" className="st-app-button" disabled={busy} onClick={() => { setConfirming(null); retry(row, true); }}>Let go for good</Button>}</>
-      : <><Button size="sm" variant="ghost" className="st-app-button" disabled={busy} onClick={() => setConfirming('discard')}>Discard…</Button>{row.alt ? <Button size="sm" variant="ghost" className="st-app-button" disabled={busy} onClick={() => setConfirming('alt')}>{`${row.alt.label}…`}</Button> : null}{row.action.kind !== 'none' ? <Button size="sm" className="st-app-button" disabled={busy} onClick={() => retry(row)}>{row.label ?? 'Try again'}</Button> : null}</>}</div>
+        ? <><b>Let go of this recording?</b> {row.edits ? `Its ${sizeWords(row.bytes)} on this computer and the edits made to it are deleted` : `Its ${sizeWords(row.bytes)} on this computer are deleted`} once Studio holds every byte of it. Until then they are kept. You can’t undo this.</>
+        : <>A recording{row.at ? ` from ${takeTime(row.at)}` : ''} is only on this computer ({sizeWords(row.bytes)}). {row.problem}</>}</span>
+    <div className="rd-ask">{confirming
+      ? <><button type="button" className="sx-b is-sm" onClick={() => setConfirming(null)}>Keep it</button>{confirming === 'discard'
+          ? <button type="button" className="sx-b is-sm is-main" disabled={busy} onClick={() => discard(row.sessionId)}>Discard for good</button>
+          : <button type="button" className="sx-b is-sm is-main" disabled={busy} onClick={() => { setConfirming(null); retry(row, true); }}>Let go for good</button>}</>
+      : <><button type="button" className="sx-b is-sm" disabled={busy} onClick={() => setConfirming('discard')}>Discard</button>{row.alt ? <button type="button" className="sx-b is-sm" disabled={busy} onClick={() => setConfirming('alt')}>{row.alt.label}</button> : null}{row.action.kind !== 'none' ? <button type="button" className="sx-b is-sm is-main" disabled={busy} onClick={() => retry(row)}>{row.label ?? 'Try again'}</button> : null}</>}</div>
   </div>;
 }
 
@@ -346,10 +357,10 @@ function PreparingElsewhere({ open }: { open: (session: RecordingSession) => voi
     return () => { alive = false; if (timer) clearTimeout(timer); };
   }, []);
   if (!items.length) return null;
-  return <ul className="rd-preparing" aria-label="Recordings being made into videos">{items.map(item => <li key={item.id}>
-    <span className="rd-source-icon" aria-hidden="true"><Icon name={item.status === 'done' ? 'done' : 'clip'} /></span>
-    <div className="rd-source-text"><span className="rd-source-name">{item.status === 'done' ? 'A recording is ready' : 'A recording is being made into a video'}</span><span className="rd-source-state">{item.status === 'done' ? 'Open it as its own video.' : `${plainStep(item.step)} · ${Math.round(Math.max(0, Math.min(1, item.progress)) * 100)}%`}</span></div>
-    {item.status === 'done' && item.projectId ? <Button size="sm" variant="outline" className="st-app-button" onClick={() => open({ id: item.id, status: 'completed', createdAt: '', camera: false, microphone: false, elapsedMs: 0, projectId: item.projectId!, ...(item.screenAssetId ? { screenAssetId: item.screenAssetId } : {}), ...(item.voiceAssetId ? { voiceAssetId: item.voiceAssetId } : {}) })}>Open</Button> : null}
+  return <ul className="sx-card rd-list" aria-label="Recordings being made into videos">{items.map(item => <li key={item.id} className="sx-li">
+    <Icon name={item.status === 'done' ? 'done' : 'clip'} />
+    <div className="sx-main"><p className="sx-t">{item.status === 'done' ? 'Your recording is ready' : 'Putting a recording together'}</p><p className="sx-s">{item.status === 'done' ? 'It’s a video of its own.' : `${plainStep(item.step)}, ${Math.round(Math.max(0, Math.min(1, item.progress)) * 100)}%`}</p></div>
+    {item.status === 'done' && item.projectId ? <button type="button" className="sx-b is-sm" onClick={() => open({ id: item.id, status: 'completed', createdAt: '', camera: false, microphone: false, elapsedMs: 0, projectId: item.projectId!, ...(item.screenAssetId ? { screenAssetId: item.screenAssetId } : {}), ...(item.voiceAssetId ? { voiceAssetId: item.voiceAssetId } : {}) })}>Open it</button> : null}
   </li>)}</ul>;
 }
 
@@ -358,7 +369,7 @@ type DeckSummary = { id: string; name: string; pageAssetIds: string[]; createdAt
 const STUDIO = '/api/account/studio';
 /** What the deck importer takes; a Keynote file is turned away before it is uploaded. */
 const DECK_TYPES = '.pdf,.pptx,.ppt,.odp,.key,application/pdf';
-const KEYNOTE = 'Keynote decks can’t be read here. Export it as PDF from Keynote (File › Export To › PDF) and import that.';
+const KEYNOTE = 'Keynote decks can’t be read here. Export it as PDF from Keynote (File › Export To › PDF) and add that.';
 /** What the picker for a deck on this computer offers. */
 const LOCAL_DECK_TYPES = '.pdf,application/pdf';
 
@@ -427,7 +438,7 @@ export function useDecks(on: boolean, deckId: string) {
       const answer = await importSlides<{ deck?: DeckSummary }>(file);
       await refresh();
       return answer.deck?.id ?? null;
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'That deck could not be imported.'); return null; }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Those slides couldn’t be added.'); return null; }
     finally { setImporting(false); }
   };
   return { decks, chosen, error, importing, importDeck, local, reading, openLocal };
@@ -438,26 +449,35 @@ export function useDecks(on: boolean, deckId: string) {
  * browser share this page is in (the whole screen, or this window), so the slides shown here would be recorded.
  */
 export function slidesWhere(kind: string, on: boolean, chosen: boolean, inShare: boolean): { text: string; warn?: boolean } {
-  if (!on) return { text: 'Optional. Present a deck while you record.' };
-  if (!chosen) return { text: 'Choose a deck, or import one.' };
+  if (!on) return { text: 'To present while you record' };
+  if (!chosen) return { text: 'Choose a deck, or add one' };
   if (kind === 'browser' && inShare) return { text: 'Your share includes this page, so these slides show in it.', warn: true };
   return { text: kind === 'desktop' ? 'In the floating control, never in the picture.' : 'Shown here while you record, never in the picture.' };
 }
 
-function Setup(props: Props & Extra) {
+function Setup(props: Props & Extra & { script: boolean; setScript: (on: boolean) => void; choosing: boolean; setChoosing: (on: boolean) => void }) {
   const rec = props.recording, kind = rec.recorderState.state;
   const [prefs, setPrefsState] = useState<Prefs>(defaults);
-  useEffect(() => { const saved = readPrefs(), inputs = props.cameraInputs;
-    // The project's own inputs win: what the Storyboard inputs say is what this dialog shows. A take into a video that
-    // presents a deck presents the same one (its slides then follow on in the same lane).
+  useEffect(() => { const saved = readPrefs();
+    // A take into a video that presents a deck presents the same one (its slides then follow on in the same lane).
     const deck = props.punch?.deckId ? { slides: true, deckId: props.punch.deckId } : {};
-    setPrefsState({ ...(inputs ? { ...saved, camera: !!inputs.main, cameraId: inputs.main ?? '' } : saved), ...deck }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    setPrefsState({ ...saved, ...deck }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const cameras: DeviceOption[] = (kind === 'desktop' ? rec.targets?.cameras : rec.browserDevices?.cameras) ?? [];
   const microphones: DeviceOption[] = (kind === 'desktop' ? rec.targets?.microphones : rec.browserDevices?.microphones) ?? [];
   const setPrefs = (patch: Partial<Prefs>) => setPrefsState(current => { const next = { ...current, ...patch }; try { localStorage.setItem(prefsKey, JSON.stringify(next)); } catch { /* preference only */ }
-    if (props.setCameraInputs && ('camera' in patch || 'cameraId' in patch)) { const main = next.camera ? (next.cameraId || cameras.find(c => c.isDefault)?.id || '') : '';
-      props.setCameraInputs(main ? { id: main, name: cameras.find(c => c.id === main)?.name ?? main } : null, []); }
     return next; });
+  // The video's own "Cameras and mic", else this computer's.
+  const inputs: TrackInputs = props.setInputs ? props.inputs ?? {} : ownInputs(prefs, cameras, microphones);
+  const setInputs = (patch: Partial<TrackInputs>) => {
+    const on = 'cameras' in patch ? { camera: !patch.cameras || Object.keys(patch.cameras).length > 0 } : {};
+    if (props.setInputs) { props.setInputs(patch); setPrefs(on); } else setPrefs({ ...on, inputs: { ...inputs, ...patch } });
+  };
+  const noneChosen = !!inputs.cameras && !Object.keys(inputs.cameras).length, cameraOn = prefs.camera && !noneChosen;
+  const chosen = camerasNow(inputs, cameras), mic = microphoneNow(inputs, microphones);
+  // An app from before the extra cameras can't send their files: the first one records, and it is said before Start.
+  const oneOnly = kind === 'desktop' && !rec.targets?.extraCameras && chosen.ready.length > 1;
+  const now = oneOnly ? { ...chosen, ready: [{ ...chosen.ready[0]!, slot: 'A' as const }] } : chosen;
+  const missingCameras = cameraOn && !oneOnly ? missingLine(now) : null;
   const session = rec.active ?? rec.selected;
   const locked = rec.working || !!rec.active;
   // What to record (desktop): displays and windows from the native list.
@@ -467,14 +487,12 @@ function Setup(props: Props & Extra) {
   const chooseScreen = (key: string) => { const picked = options.find(item => item.key === key); const app = picked?.choice.kind === 'window' ? rec.targets?.apps.find(item => item.windows.some(w => w.windowId === (picked.choice as { windowId: number }).windowId)) : undefined;
     setPrefs({ screenKey: app ? `app:${app.bundleId}` : key }); };
   const groups = useMemo(() => [...new Set(options.map(item => item.group))], [options]);
-  const prompter = usePrompter(props, option);
+  const prompter = usePrompter(props, option, prefs.script);
   // Permissions (desktop): the screen always; Accessibility and Input Monitoring for the input trace; camera and mic when on.
   const allowed = rec.permissions;
   // Accessibility or Input Monitoring makes the trace precise (either one is enough); a take never needs them.
-  const missing = (allowed ? (['screenRecording', ...(allowed.traceFull ? [] : ['accessibility', 'inputMonitoring'] as const), ...(prefs.camera ? ['camera' as const] : []), ...(prefs.microphone ? ['microphone' as const] : [])] as RecorderPermissionName[]).filter(name => allowed[name] !== 'granted') : []);
-  const blocking = missing.includes('screenRecording') || prefs.camera && missing.includes('camera') || prefs.microphone && missing.includes('microphone');
-  const cameraId = prefs.camera ? (cameras.some(item => item.id === prefs.cameraId) ? prefs.cameraId : '') : '';
-  const microphoneId = microphones.some(item => item.id === prefs.microphoneId) ? prefs.microphoneId : '';
+  const missing = (allowed ? (['screenRecording', ...(allowed.traceFull ? [] : ['accessibility', 'inputMonitoring'] as const), ...(cameraOn ? ['camera' as const] : []), ...(prefs.microphone ? ['microphone' as const] : [])] as RecorderPermissionName[]).filter(name => allowed[name] !== 'granted') : []);
+  const blocking = missing.includes('screenRecording') || cameraOn && missing.includes('camera') || prefs.microphone && missing.includes('microphone');
   const unnamed = kind === 'browser' && [...cameras, ...microphones].some(item => /^(Camera|Microphone) \d+$/.test(item.name));
   // Slides: presented in the floating control (a desktop build that can grow it) or in this dialog (a browser take).
   const slidesOffered = kind === 'browser' || (kind === 'desktop' && props.panel !== false);
@@ -487,98 +505,93 @@ function Setup(props: Props & Extra) {
   const begin = () => {
     if (!ready || locked) return;
     const screen: ScreenChoice = kind === 'desktop' ? option!.choice : { kind: 'shared' };
-    const punch = props.punch;
-    const placement: TakePlacement = !punch ? { kind: 'new' } : punch.beatIds?.length ? { kind: 'beats', projectId: punch.projectId, beatIds: punch.beatIds, marks: [] } : { kind: 'punch', projectId: punch.projectId, fromFrame: punch.fromFrame, toFrame: punch.toFrame };
-    void props.start({ screen, cameraId: prefs.camera ? (cameraId || null) : false, microphoneId: prefs.microphone ? (microphoneId || null) : false,
-      systemAudio: kind === 'desktop' ? prefs.systemAudio : !!rec.share?.hasAudio && prefs.shareSound, countdownSeconds: 3, placement,
+    const punch = props.punch, from = cameraOn ? startCameras(now) : { cameraId: false as const, extraCameras: [] };
+    const placement: TakePlacement = !punch ? { kind: 'new' } : punch.beatIds?.length ? { kind: 'beats', projectId: punch.projectId, beatIds: punch.beatIds, marks: [], extraCameraSlots: from.extraCameras.map(c => c.slot) } : { kind: 'punch', projectId: punch.projectId, fromFrame: punch.fromFrame, toFrame: punch.toFrame };
+    void props.start({ screen, ...from, microphoneId: prefs.microphone ? mic.deviceId : false,
+      systemAudio: kind === 'desktop' ? prefs.systemAudio : !!rec.share?.hasAudio && prefs.shareSound, countdownSeconds: inputs.countdown ?? COUNTDOWN_SECONDS, placement,
       slides: slidesOn ? decks.chosen : null });
   };
-  const defaultName = (list: DeviceOption[]) => list.find(item => item.isDefault)?.name;
   // What still stands between the person and Start, said beside it.
-  const hint = kind === 'browser' ? (!rec.share ? 'Choose what to share first.' : deckWaiting ? 'Choose a slide deck first.' : 'A 3 second countdown, then use what you shared.')
-    : kind === 'desktop' ? (!option ? 'Choose a window or display first.' : blocking ? 'Allow the access above first.' : deckWaiting ? 'Choose a slide deck first.' : 'A 3 second countdown, then use your app.')
-    : kind === 'checking' ? 'Getting the recorder ready.' : 'Recording is not available here.';
+  const hint = kind === 'browser' ? (!rec.share ? 'Choose what to share first.' : deckWaiting ? 'Choose a slide deck first.' : countdownLine(inputs.countdown))
+    : kind === 'desktop' ? (!option ? 'Choose a window or display first.' : blocking ? 'Allow recording first.' : deckWaiting ? 'Choose a slide deck first.' : countdownLine(inputs.countdown))
+    : kind === 'checking' ? 'Getting the recorder ready.' : 'You can’t record here.';
   const hintId = React.useId();
-  const shared = rec.share, sharedName = shared ? (shared.surface === 'monitor' ? 'Entire screen' : shared.label || 'Shared') : '';
-  const sharedKind = shared ? (shared.surface === 'browser' ? 'Sharing a browser tab' : shared.surface === 'window' ? 'Sharing a window' : shared.surface === 'monitor' ? 'Sharing your whole screen' : 'Sharing') : '';
+  const shared = rec.share, sharedName = shared ? (shared.surface === 'monitor' ? 'Your whole screen' : shared.label || 'Shared') : '';
+  const sharedKind = shared ? (shared.surface === 'browser' ? 'Only this tab' : shared.surface === 'window' ? 'Only this window' : shared.surface === 'monitor' ? 'Everything on it is recorded' : 'What you chose') : '';
 
-  return <div className="rd-setup">
+  if (props.script) return <div className="xd-body">
+    <PrompterSetup store={props.store} scripts={prompter.scripts} beatLines={prompter.beats ? prompter.lines : null} disabled={locked} />
+    <div className="sx-foot xd-foot"><span className="sx-push" /><button type="button" className="sx-b is-main" onClick={() => props.setScript(false)}>Done</button></div>
+  </div>;
+  const named = !unnamed && cameras.length > 0 && (kind === 'browser' || allowed?.camera === 'granted');
+  const lookAgain = () => { if (unnamed || (kind === 'browser' && !cameras.length)) void rec.unlockDevices(true, prefs.microphone); else void rec.refreshTargets(); };
+  if (props.choosing) return <div className="xd-body">
+    <p className="sx-s">{INPUTS_LINE}{props.setInputs ? ' Kept with this video.' : ' Kept on this computer.'}</p>
+    <InputsForm inputs={inputs} set={setInputs} lists={{ cameras, microphones }} pictures={named && !locked} />
+    {rec.error ? <p className="sx-note is-warn" role="alert"><Icon name="warning" /><span>{rec.error}</span></p> : null}
+    <div className="sx-foot xd-foot"><button type="button" className="sx-b is-quiet" disabled={rec.loadingTargets} onClick={lookAgain}><Icon name="refresh" />{unnamed ? 'Show the names' : 'Look again'}</button><span className="sx-push" /><button type="button" className="sx-b is-main" data-autofocus="" onClick={() => props.setChoosing(false)}>Done</button></div>
+  </div>;
+  const allow = (names: RecorderPermissionName[]) => names.some(name => allowed?.[name] === 'granted') ? <span className="sx-s">Allowed</span>
+    : <button type="button" className="sx-b is-sm" disabled={rec.working} onClick={() => void rec.requestPermissions(names)}>Allow</button>;
+  const trace = missing.some(name => name === 'accessibility' || name === 'inputMonitoring');
+  return <div className="xd-body">
     {(rec.savedTakes ?? []).map(take => <SavedTakeBanner key={take.id} take={take} recording={rec} />)}
     {(rec.localTakes ?? []).map(row => <LocalTakeBanner key={row.sessionId} row={row} retry={(row, alt) => void rec.retryLocal(row, alt)} discard={id => void rec.discardLocal(id)} busy={rec.working || (rec.localBusy ?? []).includes(row.sessionId)} />)}
     <PreparingElsewhere open={props.open} />
-    {props.punch ? <div className="rd-banner rd-banner-punch" role="status"><span className="rd-banner-dot" aria-hidden="true" /><div><strong>{props.punch.beatIds?.length ? 'Recording into beats' : 'Punch in'}</strong><span>{props.punch.label}</span></div></div> : null}
-    {session && terminal(session) && session.status !== 'cancelled' && (!props.punch || session.punch) ? <div className={cn('rd-banner', session.status === 'completed' ? 'rd-banner-ok' : 'rd-banner-warn')} role="status">
+    {props.punch ? <p className="sx-note" role="status"><Icon name="record" /><span>{props.punch.label}</span></p> : null}
+    {session && terminal(session) && session.status !== 'cancelled' && (!props.punch || session.punch) ? <div className={cn('sx-note is-ask', session.status !== 'completed' && 'is-warn')} role="status">
       <Icon name={session.status === 'completed' ? 'done' : 'warning'} />
-      <div><strong>{session.status === 'completed' ? (session.punch ? 'Take placed' : 'Recording ready') : 'The recording was not saved'}</strong>
-        <span>{session.error ?? session.note ?? (session.status === 'completed' ? (session.punch ? 'Placed in your edit.' : 'Saved as a new video.') : 'Try again.')}</span></div>
-      {session.status === 'completed' && session.projectId ? <Button size="sm" className="st-app-button" disabled={rec.working} onClick={() => props.open(session)}>Open in editor</Button> : null}
-      {session.retry ? <><Button size="sm" variant="ghost" className="st-app-button" disabled={rec.working} onClick={() => void rec.cancel(session.id)}>Discard</Button><Button size="sm" className="st-app-button" disabled={rec.working} onClick={() => void rec.retry(session.id)}>Try again</Button></> : null}
+      <span><b>{session.status === 'completed' ? (session.punch ? 'Your take is in the video.' : 'Your recording is ready.') : 'The recording wasn’t saved.'}</b> {session.error ?? session.note ?? (session.status === 'completed' ? (session.punch ? '' : 'It’s a video of its own.') : 'Try again.')}</span>
+      {session.status === 'completed' && session.projectId || session.retry ? <div className="rd-ask">
+        {session.status === 'completed' && session.projectId ? <button type="button" className="sx-b is-sm is-main" disabled={rec.working} onClick={() => props.open(session)}>Open it</button> : null}
+        {session.retry ? <><button type="button" className="sx-b is-sm" disabled={rec.working} onClick={() => void rec.cancel(session.id)}>Discard</button><button type="button" className="sx-b is-sm is-main" disabled={rec.working} onClick={() => void rec.retry(session.id)}>Try again</button></> : null}
+      </div> : null}
     </div> : null}
 
-    {kind === 'checking' ? <p className="rd-note">Getting the recorder ready…</p> : null}
-    {kind === 'unavailable' ? <div className="rd-banner rd-banner-warn" role="alert"><Icon name="warning" /><div><strong>Recording is not available here</strong><span>{rec.recorderState.state === 'unavailable' ? rec.recorderState.reason : ''}</span></div></div> : null}
-    {kind === 'desktop' && missing.length ? <div className="rd-banner rd-banner-warn rd-banner-stack" role="alert">
-      <Icon name="warning" />
-      <div><strong>{blocking ? `Native Intelligence needs ${missing.filter(name => name !== 'accessibility' && name !== 'inputMonitoring').map(name => PERMISSION_NAMES[name]).join(', ').replace(/, ([^,]*)$/, ' and $1')} access` : 'Turn on Accessibility or Input Monitoring for precise zooms'}</strong>
-        <span>{blocking ? 'macOS asks the app that records. Click Grant and allow Native Intelligence in each prompt' : 'Recording works without it, but your clicks and typing are not timed for zooms and the cursor'}{missing.includes('screenRecording') ? ', then quit and reopen Native Intelligence.' : '.'}</span>
-        <div className="rd-banner-actions"><Button size="sm" className="st-app-button" disabled={rec.working} onClick={() => void rec.requestPermissions(missing)}>{rec.working ? 'Opening Settings…' : 'Grant'}</Button><Button size="sm" variant="ghost" className="st-app-button" onClick={() => void rec.checkPermissions()}>Check again</Button></div></div>
+    {kind === 'checking' ? <p className="sx-s">Getting the recorder ready…</p> : null}
+    {kind === 'unavailable' ? <p className="sx-note is-warn" role="alert"><Icon name="warning" /><span>{rec.recorderState.state === 'unavailable' ? rec.recorderState.reason : 'You can’t record here.'}</span></p> : null}
+    {kind === 'desktop' && missing.length ? <div className="sx-group" role={blocking ? 'alert' : undefined}>
+      {blocking ? <p className="xd-say">{rec.recorderState.state === 'desktop' && navigator.userAgent.includes('Windows') ? 'Windows' : 'macOS'} asks before an app can record. Allow Native Intelligence{missing.includes('screenRecording') ? ', then quit it and open it again' : ''}.</p> : null}
+      <ul className="sx-card rd-list" aria-label="What to allow">
+        {blocking ? <>
+          <li className="sx-li"><Icon name="screen" /><div className="sx-main"><p className="sx-t">Screen recording</p></div>{allow(['screenRecording'])}</li>
+          {prefs.microphone ? <li className="sx-li"><Icon name="mic" /><div className="sx-main"><p className="sx-t">Microphone</p></div>{allow(['microphone'])}</li> : null}
+          {cameraOn ? <li className="sx-li"><Icon name="camera" /><div className="sx-main"><p className="sx-t">Camera</p></div>{allow(['camera'])}</li> : null}</> : null}
+        {trace || blocking ? <li className="sx-li"><Icon name="cursor" /><div className="sx-main"><p className="sx-t">Clicks and typing</p><p className="sx-s">Optional. Without it, zooms don’t follow your clicks.</p></div>{trace ? allow(['accessibility', 'inputMonitoring']) : <span className="sx-s">Allowed</span>}</li> : null}
+      </ul>
+      <button type="button" className="sx-b is-sm" onClick={() => void rec.checkPermissions()}>Check again</button>
     </div> : null}
 
     {kind === 'desktop' || kind === 'browser' ? <>
       {/* Step one: what goes in the picture. */}
       {kind === 'browser' ? (shared
-        ? <div className="rd-screen rd-screen-chosen">
-            <span className="rd-screen-icon" aria-hidden="true"><Icon name="screen" size={20} /></span>
-            <div className="rd-screen-text"><span className="rd-screen-name" title={shared.label}>{sharedName}</span><span className="rd-screen-kind">{sharedKind}</span></div>
-            <div className="rd-screen-actions"><Button variant="ghost" size="sm" className="st-app-button" disabled={locked} onClick={() => rec.clearShare()}>Stop sharing</Button><Button variant="outline" size="sm" className="st-app-button" disabled={locked} onClick={() => void rec.chooseShare(prefs.shareSound)}>Change</Button></div>
-          </div>
-        : <button type="button" className="rd-screen rd-screen-pick" data-autofocus="" disabled={locked} onClick={() => void rec.chooseShare(prefs.shareSound)}>
-            <span className="rd-screen-icon" aria-hidden="true"><Icon name="share" size={20} /></span>
-            <span className="rd-screen-text"><span className="rd-screen-name">Choose what to share</span><span className="rd-screen-kind">A tab, a window or your whole screen. Nothing records until you press Start.</span></span>
-            <span className="rd-screen-go" aria-hidden="true"><Icon name="chevronRight" /></span>
-          </button>)
-        : <div className="rd-screen rd-screen-chosen rd-screen-desktop">
-            <span className="rd-screen-icon" aria-hidden="true"><Icon name="screen" size={20} /></span>
-            <div className="rd-screen-text">
-              <StudioSelect size="normal" aria-label="What to record" value={option?.key ?? ''} disabled={locked || rec.loadingTargets} onChange={v => chooseScreen(v)}>
-                {options.length ? <>{!option ? <option value="">Choose a window or display…</option> : null}
-                  {groups.map(group => <optgroup key={group} label={group}>{options.filter(item => item.group === group).map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</optgroup>)}</>
-                  : <option value="">{rec.loadingTargets ? 'Finding windows…' : 'No windows found'}</option>}
-              </StudioSelect>
-              <span className="rd-screen-kind">{option?.ownApp ? 'This is Native Intelligence itself. This dialog shows in the picture until you switch away.' : option?.choice.kind === 'display' ? 'Everything on this display is recorded.' : option ? 'Only this window is recorded. Your clicks and typing drive the zooms.' : 'A window or a whole display.'}</span>
-            </div>
-            <button type="button" className="rd-icon-button" aria-label="Refresh windows and displays" title="Refresh windows and displays" disabled={locked || rec.loadingTargets} onClick={() => void rec.refreshTargets()}><Icon name="refresh" size={14} /></button>
+        ? <div className="sx-note is-ask"><Icon name="screen" /><span title={shared.label}><b>{sharedName}</b> {sharedKind}</span>
+            <div className="rd-ask"><button type="button" className="sx-b is-sm is-quiet" disabled={locked} onClick={() => rec.clearShare()}>Stop sharing</button><button type="button" className="sx-b is-sm" disabled={locked} onClick={() => void rec.chooseShare(prefs.shareSound)}>Change</button></div></div>
+        : <button type="button" className="sx-shape rd-pick" data-autofocus="" disabled={locked} onClick={() => void rec.chooseShare(prefs.shareSound)}>
+            <Icon name="share" size={20} /><b>Choose what to share</b><span className="sx-s">A tab, a window or your whole screen. Nothing records until you press Start.</span></button>)
+        : <div className="sx-lab"><span className="rd-lab">What to record<button type="button" className="sx-ib" aria-label="Look for windows again" title="Look for windows again" disabled={locked || rec.loadingTargets} onClick={() => void rec.refreshTargets()}><Icon name="refresh" /></button></span>
+            <StudioSelect size="normal" aria-label="What to record" value={option?.key ?? ''} disabled={locked || rec.loadingTargets} onChange={v => chooseScreen(v)}>
+              {options.length ? <>{!option ? <option value="">Choose a window or display…</option> : null}
+                {groups.map(group => <optgroup key={group} label={group}>{options.filter(item => item.group === group).map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</optgroup>)}</>
+                : <option value="">{rec.loadingTargets ? 'Finding windows…' : 'No windows found'}</option>}
+            </StudioSelect>
+            <span className="sx-s">{option?.ownApp ? 'This is Native Intelligence itself, so this window shows in the picture until you switch away.' : option?.choice.kind === 'display' ? 'Everything on this display is recorded.' : option ? 'Only this window. Your clicks and typing guide the zooms.' : 'A window or a whole display.'}</span>
           </div>}
 
       {/* The other sources, one row each. */}
-      <h3 className="rd-section">Also record</h3>
-      <ul className="rd-sources">
+      <ul className="sx-card rd-list" aria-label="Also record">
+        <SourceRow icon="mic" name="Your voice" state={!prefs.microphone ? 'Off' : mic.missing ? <span className="rd-warn">{mic.missing} isn’t connected. {mic.name ?? 'The one your computer uses'} records instead.</span> : mic.name ?? 'The one your computer uses'} change={prefs.microphone ? 'Change' : undefined} onChange={() => props.setChoosing(true)} disabled={locked}
+          control={<RowSwitch label="Record your voice" checked={prefs.microphone} disabled={locked} onChange={microphone => setPrefs({ microphone })} />} />
+        <SourceRow icon="camera" name="Your cameras" state={!cameraOn ? 'Off' : now.ready.length > 1 ? `${now.ready.length} cameras, all at once` : now.ready[0]?.name ?? (now.missing.length ? 'Not connected' : now.own ?? 'The one your computer uses')} change="Change" onChange={() => props.setChoosing(true)} disabled={locked}
+          control={<RowSwitch label="Record your camera" checked={cameraOn} disabled={locked} onChange={camera => { if (camera && noneChosen) setInputs({ cameras: undefined }); else setPrefs({ camera }); }} />}>
+          {null}
+        </SourceRow>
+        {cameraOn && now.ready.length > 1 ? <li className="sx-li rd-pics"><CameraPictures cameras={now.ready} open={named && !locked} /></li> : null}
         {kind === 'browser'
-          ? <SourceRow icon="audio" name="Tab or computer sound" off={!prefs.shareSound}
-              state={!prefs.shareSound ? 'Off' : shared ? (shared.hasAudio ? 'Comes with this share' : 'This share has no sound') : 'When the share carries it'}
-              control={<RowSwitch label="Include the tab's or computer's sound" checked={prefs.shareSound} disabled={locked} onChange={shareSound => setPrefs({ shareSound })} />} />
-          : <SourceRow icon="audio" name="Computer sound" off={!prefs.systemAudio} state={prefs.systemAudio ? 'On' : 'Off'}
-              control={<RowSwitch label="Record the computer's sound" checked={prefs.systemAudio} disabled={locked} onChange={systemAudio => setPrefs({ systemAudio })} />} />}
-        <SourceRow icon="mic" name="Microphone" off={!prefs.microphone} state={prefs.microphone ? 'Your voice' : 'Off'}
-          control={<RowSwitch label="Record your microphone" checked={prefs.microphone} disabled={locked} onChange={microphone => setPrefs({ microphone })} />}>
-          {prefs.microphone ? <>
-            <StudioSelect size="normal" aria-label="Microphone" value={microphoneId} disabled={locked} onChange={v => setPrefs({ microphoneId: v })}>
-              <option value="">System default{defaultName(microphones) ? ` (${defaultName(microphones)})` : ''}</option>
-              {microphones.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </StudioSelect>
-            {unnamed ? <button type="button" className="rd-link" disabled={locked} onClick={() => void rec.unlockDevices(prefs.camera, prefs.microphone)}>Show device names</button> : null}
-          </> : null}
-        </SourceRow>
-        <SourceRow icon="camera" name="Camera" off={!prefs.camera} state={prefs.camera ? 'A bubble you can move in the edit' : 'Off'}
-          control={<RowSwitch label="Record your camera" checked={prefs.camera} disabled={locked} onChange={camera => setPrefs({ camera })} />}>
-          {prefs.camera ? <div className="rd-camera">
-            <StudioSelect size="normal" aria-label="Camera" value={cameraId} disabled={locked} onChange={v => setPrefs({ cameraId: v })}>
-              <option value="">System default{defaultName(cameras) ? ` (${defaultName(cameras)})` : ''}</option>
-              {cameras.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </StudioSelect>
-            {!locked ? <CameraPreview deviceId={cameraId || null} /> : null}
-          </div> : null}
-        </SourceRow>
+          ? <SourceRow icon="audio" name="Sound from what you share" state={!prefs.shareSound ? 'Off' : shared ? (shared.hasAudio ? 'On' : 'This share has no sound') : 'When there is any'}
+              control={<RowSwitch label="Sound from what you share" checked={prefs.shareSound} disabled={locked} onChange={shareSound => setPrefs({ shareSound })} />} />
+          : <SourceRow icon="audio" name={/Windows/.test(navigator.userAgent) ? 'Sound from your computer' : 'Sound from your Mac'} state={prefs.systemAudio ? 'On' : 'Off'}
+              control={<RowSwitch label="Record your computer’s sound" checked={prefs.systemAudio} disabled={locked} onChange={systemAudio => setPrefs({ systemAudio })} />} />}
         {slidesOffered ? (() => {
           // The same test as the script's: a tab, or a window other than this one, leaves this page out of the share.
           const where = slidesWhere(kind, prefs.slides, !!decks.chosen, kind === 'browser' && !!rec.share && !prompter.allowed);
@@ -588,48 +601,51 @@ function Setup(props: Props & Extra) {
           const value = listed.some(deck => deck.id === prefs.deckId) || local?.deckId === prefs.deckId ? prefs.deckId : '';
           const busy = locked || decks.importing || !!decks.reading;
           const slidesWord = (n: number) => `${n} ${n === 1 ? 'slide' : 'slides'}`;
-          return <SourceRow icon="slides" name="Slides" off={!prefs.slides} state={<span className={where.warn ? 'rd-note-warn' : undefined}>{where.text}</span>}
+          return <SourceRow icon="slides" name="Slides" state={<span className={where.warn ? 'rd-warn' : undefined}>{where.text}</span>}
             control={<RowSwitch label="Present slides while you record" checked={prefs.slides} disabled={locked} onChange={slides => setPrefs({ slides })} />}>
             {prefs.slides ? <>
               <StudioSelect size="normal" aria-label="Slide deck" value={value} disabled={busy || decks.decks === null} onChange={v => setPrefs({ deckId: v })}>
-                {!value ? <option value="">{decks.decks === null ? 'Finding your decks…' : listed.length || local ? 'Choose a deck…' : 'No decks yet: open or import one'}</option> : null}
-                {local ? <option value={local.deckId}>{local.name} · {slidesWord(local.pictures.length)} · from this computer</option> : null}
-                {listed.map(deck => <option key={deck.id} value={deck.id}>{deck.name} · {slidesWord(deck.pageAssetIds.length)}</option>)}
+                {!value ? <option value="">{decks.decks === null ? 'Finding your decks…' : listed.length || local ? 'Choose a deck…' : 'No decks yet'}</option> : null}
+                {local ? <option value={local.deckId}>{local.name}, {slidesWord(local.pictures.length)}, from this computer</option> : null}
+                {listed.map(deck => <option key={deck.id} value={deck.id}>{deck.name}, {slidesWord(deck.pageAssetIds.length)}</option>)}
               </StudioSelect>
-              <button type="button" className="rd-link" disabled={busy} onClick={() => localDeckFile.current?.click()}>
+              <div className="rd-ask"><button type="button" className="sx-b is-sm" disabled={busy} onClick={() => localDeckFile.current?.click()}>
                 {decks.reading ? (decks.reading.total ? `Reading the deck… ${decks.reading.done} of ${decks.reading.total}` : 'Reading the deck…') : 'Open a PDF from this computer'}</button>
+              <button type="button" className="sx-b is-sm" disabled={busy} onClick={() => deckFile.current?.click()}>{decks.importing ? 'Adding the slides…' : 'Add slides (PDF or PowerPoint)'}</button></div>
               <input ref={localDeckFile} type="file" hidden accept={LOCAL_DECK_TYPES} aria-label="Slide deck on this computer" onChange={event => { const file = event.target.files?.[0]; event.target.value = '';
                 if (file) void decks.openLocal(file).then(id => { if (id) setPrefs({ deckId: id }); }); }} />
-              <button type="button" className="rd-link" disabled={busy} onClick={() => deckFile.current?.click()}>{decks.importing ? 'Importing the deck…' : 'Import a deck (PDF or PowerPoint)'}</button>
               <input ref={deckFile} type="file" hidden accept={DECK_TYPES} aria-label="Slide deck file" onChange={event => { const file = event.target.files?.[0]; event.target.value = '';
                 if (file) void decks.importDeck(file).then(id => { if (id) setPrefs({ deckId: id }); }); }} />
-              {decks.error ? <small className="rd-note rd-note-warn" role="alert">{decks.error}</small> : null}
-              {local?.state === 'failed' && local.deckId === prefs.deckId ? <small className="rd-note rd-note-warn" role="alert">These slides could not be saved to the Studio ({local.error}), so they show while you record but won’t be in the video.</small> : null}
+              {decks.error ? <p className="sx-s rd-warn" role="alert">{decks.error}</p> : null}
+              {local?.state === 'failed' && local.deckId === prefs.deckId ? <p className="sx-s rd-warn" role="alert">These slides couldn’t be saved ({local.error}), so they show while you record but won’t be in the video.</p> : null}
             </> : null}
           </SourceRow>;
         })() : null}
-        <SourceRow icon="prompter" name="Script & checklist" off={!prompter.lines.length && !prompter.items.length}
-          state={prompterWhere(kind, props.panel, prompter.allowed, prompter.lines.length + prompter.items.length > 0)}>
-          <PrompterSetup store={props.store} scripts={prompter.scripts} beatLines={prompter.beats ? prompter.lines : null} disabled={locked} />
-        </SourceRow>
+        <li className="sx-li rd-row"><Icon name="prompter" />
+          <div className="sx-main"><p className="sx-t">Your script</p><p className="sx-s">{!prefs.script && !prompter.beats ? 'Off' : prompterWhere(kind, props.panel, prompter.allowed, prompter.has)}</p></div>
+          <button type="button" className="sx-b is-sm is-quiet" aria-label="Edit your script" disabled={locked} onClick={() => props.setScript(true)}>Edit</button>
+          {prompter.beats ? null : <RowSwitch label="Show your script while you record" checked={prefs.script} disabled={locked} onChange={script => setPrefs({ script })} />}
+        </li>
       </ul>
+      {props.punch ? null : <p className="sx-s">It becomes its own video when you stop.</p>}
     </> : null}
 
-    {rec.error ? <p className="rd-error" role="alert"><Icon name="warning" size={14} />{rec.error}</p> : null}
-    <div className="rd-foot">
-      <span className={cn('rd-foot-hint', !ready && 'rd-foot-blocked')} id={hintId}>{hint}</span>
-      <div className="rd-foot-actions">
-        <Button className="st-app-button rd-start" data-autofocus="" disabled={!ready || locked} aria-describedby={hintId} onClick={begin}><span className="rd-start-dot" aria-hidden="true" />Start recording</Button>
-      </div>
+    {cameraOn && oneOnly ? <p className="sx-note is-warn" role="status"><Icon name="warning" /><span>{MORE_CAMERAS_NEED_UPDATE} This one records Camera {chosen.ready[0]!.slot}.</span></p> : null}
+    {missingCameras ? <div className="sx-note is-warn is-ask" role="status"><Icon name="warning" /><span><b>{missingCameras.title}</b> {missingCameras.text}</span>
+      <div className="rd-ask"><button type="button" className="sx-b is-sm" disabled={locked || rec.loadingTargets} onClick={lookAgain}>Look again</button></div></div> : null}
+    {rec.error ? <p className="sx-note is-warn" role="alert"><Icon name="warning" /><span>{rec.error}</span></p> : null}
+    <div className="sx-foot xd-foot">
+      <span className="sx-s rd-hint" id={hintId}>{hint}</span>
+      <button type="button" className="sx-b is-main" data-autofocus="" disabled={!ready || locked} aria-describedby={hintId} onClick={begin}><Icon name="record" />{missingCameras ? startWord(now) : 'Start recording'}</button>
     </div>
   </div>;
 }
 
 /** Where the script and checklist will show while recording, said in the setup row. */
 export function prompterWhere(kind: string, panel: boolean | null, allowedHere: boolean, has: boolean): string {
-  if (!has) return 'Optional. Read it while you record, never in the picture.';
+  if (!has) return 'Only you see it';
   if (kind === 'desktop') {
-    if (panel === true) return 'In the floating control while you record. Never in the picture.';
+    if (panel === true) return 'Only you see it, in the floating control';
     if (panel === null) return 'Shown while you record.';
     return allowedHere ? 'Shown here while you record.' : 'Update the app to see it while you record a display or this app.';
   }

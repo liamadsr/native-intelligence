@@ -38,6 +38,17 @@ export const WIDE_COLUMNS: Record<WideColumn, ColumnSpec> = {
   right: { initial: 380, min: 300, max: 760 },
 }
 
+/** On <html> while Studio's tab is in the right column (side-panels.tsx): four tabs need more room. */
+export const SIDE_STUDIO_ATTR = 'data-side-studio'
+/** The right column's least width then, px (styles/app-layout-wide.css has the same). */
+export const STUDIO_MIN_RIGHT_PX = 340
+
+/** The least the column is now, px. */
+export function columnMin(id: WideColumn): number {
+  const studio = id === 'right' && typeof document !== 'undefined' && document.documentElement.hasAttribute(SIDE_STUDIO_ATTR)
+  return studio ? STUDIO_MIN_RIGHT_PX : WIDE_COLUMNS[id].min
+}
+
 const IDS = Object.keys(WIDE_COLUMNS) as WideColumn[]
 
 export function columnVar(id: WideColumn): string {
@@ -59,29 +70,33 @@ function setWidth(id: WideColumn): number | null {
   return Number.isFinite(px) ? px : null
 }
 
-/** The least the middle and the right columns keep beside the left one: what it gives way to in a small window. */
-const BESIDE_LIST_PX = MIN_WIDE_MAIN_PX + WIDE_COLUMNS.right.min
-
 function windowCap(id: WideColumn): number {
   const { initial, min, max } = WIDE_COLUMNS[id]
   if (id === 'right') return max
-  return Math.max(min, Math.min(max, Math.max(initial, LIST_SHARE * window.innerWidth), window.innerWidth - BESIDE_LIST_PX))
+  // It gives way to the least the middle and the right columns keep beside it.
+  return Math.max(min, Math.min(max, Math.max(initial, LIST_SHARE * window.innerWidth), window.innerWidth - MIN_WIDE_MAIN_PX - columnMin('right')))
 }
 
 /** How wide the column is drawn, px. The right one also gives way to the middle: rightWithin. */
 export function columnWidth(id: WideColumn): number {
   const width = setWidth(id) ?? WIDE_COLUMNS[id].initial
-  return typeof window === 'undefined' ? width : Math.max(WIDE_COLUMNS[id].min, Math.min(width, windowCap(id)))
+  return typeof window === 'undefined' ? width : Math.max(columnMin(id), Math.min(width, windowCap(id)))
 }
 
 /** The right column's width where it and the middle one share `room` px: it gives way first, down to its least. */
 export function rightWithin(width: number, room: number): number {
-  return Math.min(width, Math.max(WIDE_COLUMNS.right.min, room - MIN_WIDE_MAIN_PX))
+  return Math.min(width, Math.max(columnMin('right'), room - MIN_WIDE_MAIN_PX))
 }
 
 /** `px` within the column's limits, and within `room`: the most it can have beside what stands next to it. */
 export function clampColumn(id: WideColumn, px: number, room = Infinity): number {
-  return Math.round(Math.max(WIDE_COLUMNS[id].min, Math.min(px, windowCap(id), room)))
+  return Math.round(Math.max(columnMin(id), Math.min(px, windowCap(id), room)))
+}
+
+/** Studio's tab is in the right column, or gone: its least width changes, and with it what is laid out beside it. */
+export function setStudioInColumn(on: boolean): void {
+  document.documentElement.toggleAttribute(SIDE_STUDIO_ATTR, on)
+  for (const listener of [...listeners]) listener()
 }
 
 /** Draw the column at `px` (null: its default). Kept only by saveColumns. */

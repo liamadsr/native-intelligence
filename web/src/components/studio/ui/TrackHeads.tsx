@@ -13,7 +13,7 @@ export type TrackParams = Record<string, string>;
 export const defaultTrackParams: TrackParams = { audio: 'volume', video: 'zoom' };
 /** Heights the person dragged a track to, in px at lane zoom 1. Tracks not listed use the shared default height. */
 export type TrackHeights = Record<string, number>;
-export const TRACK_HEIGHT = 44;
+export const TRACK_HEIGHT = 34;
 type Head = { key: string; top: number; height: number };
 
 /** Live level of the recording's audio at a frame (from the waveform), after gain, mute and Volume automation. */
@@ -25,7 +25,7 @@ function levelAt(project: EditorProject, schedule: ScheduledClip[], frame: numbe
   return Math.min(1.4, peak * s.clip.audio.gain * automationValue(project, 'volume', frame));
 }
 
-const shotNames: Record<string, string> = { screen: 'Screen', slides: 'Slides', camera: 'Camera', bubble: 'Bubble' };
+const shotNames: Record<string, string> = { screen: 'Screen', slides: 'Slides', camera: 'Camera', bubble: 'Camera bubble' };
 
 /** Whether two measurements show the same headers. Inside a page that is scaled or still moving into place, a
  *  lane's edge can land a pixel either side of where it was from one measurement to the next; a header that followed
@@ -95,38 +95,38 @@ export function TrackHeads({ area, project, schedule, frame, automationView, par
     if (custom && key in custom) return custom[key];
     if (key === 'layout') { const segment = shotSegments(project).find(item => frame >= item.from && frame < item.to);
       const label = segment ? presetShort(layoutPresets.find(item => item.id === layoutPresetOf(segment.view))?.label ?? 'Single') : '';
-      return <><div className="th-row"><span className="th-chip layout" /><span className="th-name">Layout</span></div><span className="th-sub" title="Drag across the Layout track to choose a layout for that stretch">{label || 'Drag across to set'}</span></>; }
-    if (key === 'words') return <div className="th-row"><span className="th-chip words" /><span className="th-name">Words</span></div>;
+      return <><div className="th-row"><span className="th-name">Layout</span></div><span className="th-sub" title="Drag across the Layout track to choose a layout for that stretch">{label || 'Drag across to set'}</span></>; }
+    if (key === 'words') return <div className="th-row"><span className="th-name">Words</span></div>;
     if (key === 'keys') return <div className="th-row"><span className="th-name">Keys</span></div>;
-    if (key === 'clipzoom') return <div className="th-row"><span className="th-name">Clip zooms</span></div>;
-    if (key === 'layers') return <div className="th-row"><span className="th-name">Layers</span></div>;
-    if (key === 'animation') return <div className="th-row"><span className="th-name">Animation</span></div>;
+    if (key === 'clipzoom') return <div className="th-row"><span className="th-name">Zoom</span></div>;
+    if (key === 'layers') return <div className="th-row"><span className="th-name">On top</span></div>;
+    if (key === 'animation') return <div className="th-row"><span className="th-name">Movement</span></div>;
     if (key === 'audio') return <>
-      <div className="th-row"><span className="th-chip audio" /><span className="th-name">Audio</span>
-        <button className={`th-btn ${allMuted ? 'on mute' : ''}`} aria-pressed={allMuted} title="Mute the recording's audio" disabled={!change}
+      <div className="th-row"><span className="th-name">Clips</span>
+        <button className={`th-btn ${allMuted ? 'on mute' : ''}`} aria-pressed={allMuted} aria-label="Mute Clips" title="Mute the clips' own sound" disabled={!change}
           onClick={() => change?.(p => ({ ...p, clips: p.clips.map(clip => ({ ...clip, audio: { ...clip.audio, muted: !allMuted } })) }))}>M</button></div>
       <div className="th-meter" title={Number.isFinite(db) ? `${db.toFixed(1)} dB` : 'Silent'}><span style={{ width: `${Math.min(100, level / 1.4 * 100)}%` }} /></div>
-      {automationView ? <div className="th-row"><StudioSelect aria-label="Audio automation" title="What this track's automation line controls" value={params.audio ?? 'volume'} onChange={v => setParams({ ...params, audio: v })}>
+      {automationView ? <div className="th-row"><StudioSelect aria-label="Audio automation" title="What this row’s curve changes" value={params.audio ?? 'volume'} onChange={v => setParams({ ...params, audio: v })}>
         <option value="off">Off</option><option value="volume" data-dot={lanePoints(project, 'volume').length ? 'has automation' : undefined}>Volume</option></StudioSelect>{(params.audio ?? 'volume') !== 'off' ? <output>{value('volume')}</output> : null}</div> : null}
     </>;
     if (key.startsWith('video:')) { const lane = key.slice(6);
       return <>
         <div className="th-row"><span className={`th-chip shot-${lane.startsWith('src-') ? (project.sources?.find(item => item.id === lane)?.kind ?? 'window') : lane}`} /><span className="th-name th-layer-name" title={shotNames[lane] ?? sourceLabel(project, lane)}>{shotNames[lane] ?? sourceLabel(project, lane)}</span></div>
-        {automationView && key === firstShot ? <div className="th-row"><StudioSelect aria-label="Picture automation" title="Automates the whole picture: screen, slides and camera (a dot marks one that has automation)" value={params.video ?? 'zoom'} onChange={v => setParams({ ...params, video: v })}>
+        {automationView && key === firstShot ? <div className="th-row"><StudioSelect aria-label="Picture automation" title="The whole picture: screen, slides and camera (a dot marks one that has a curve)" value={params.video ?? 'zoom'} onChange={v => setParams({ ...params, video: v })}>
           <option value="off">Off</option>{automationParams.filter(item => item.target === 'video').map(item => <option key={item.id} value={item.id} data-dot={lanePoints(project, item.id).length ? 'has automation' : undefined}>{item.label}</option>)}</StudioSelect>
           {(params.video ?? 'zoom') !== 'off' ? <output>{value((params.video ?? 'zoom') as AutomationParam)}</output> : null}</div> : null}
       </>; }
     if (key.startsWith('layer:')) { const members = (project.layers ?? []).filter(item => trackKeyOf(item) === key), layer = members[0]; if (!layer) return null;
-      const param = params[key] ?? 'opacity', title = trackTitle(members);
+      const param = params[key] ?? 'opacity', named = trackTitle(members), title = members.length === 1 && layer.kind === 'text' ? 'Text' : named;
       return <>
         <div className="th-row"><span className="th-chip" style={{ background: layerTone[layer.kind] }} /><span className="th-name th-layer-name" title={title}>{title}</span></div>
-        {automationView ? <div className="th-row"><StudioSelect aria-label={`${title} automation`} title={members.length > 1 ? 'One curve for every layer on this track (a dot marks one that has automation)' : 'What this layer\'s automation line controls (a dot marks one that has automation)'} value={param} onChange={v => setParams({ ...params, [key]: v })}>
+        {automationView ? <div className="th-row"><StudioSelect aria-label={`${title} curve`} title={members.length > 1 ? 'One curve for everything on this row (a dot marks one that has a curve)' : 'What this layer\'s automation line controls (a dot marks one that has automation)'} value={param} onChange={v => setParams({ ...params, [key]: v })}>
           <option value="off">Off</option>{layerParams.map(item => <option key={item} value={item} data-dot={layerLanePoints(layer, item).length ? 'has automation' : undefined}>{layerParamInfo(layer, item).label}</option>)}</StudioSelect>
           {param !== 'off' ? <output>{layerParamInfo(layer, param as LayerParam).format(layerValue(layer, param as LayerParam, frame))}</output> : null}</div>
-          : <span className="th-sub">{members.length > 1 ? `${members.length} ${layerKindInfo[layer.kind].label.toLowerCase()} layers` : `${layerKindInfo[layer.kind].label} · ${layer.enter.preset} in`}{layer.automation.length ? ` · ${layer.automation.length} automated` : ''}</span>}
+          : <span className="th-sub">{members.length > 1 ? `${members.length} ${layerKindInfo[layer.kind].label.toLowerCase()} layers` : `${layerKindInfo[layer.kind].label} · ${layer.enter.preset} in`}{layer.automation.length ? ` · ${layer.automation.length} with a curve` : ''}</span>}
       </>; }
     if (key.startsWith('audiotrack:')) { const track = project.audioTracks.find(item => item.id === key.slice(11));
-      return track ? <div className="th-row"><span className="th-chip voice" /><span className="th-name">{track.name}</span>
+      return track ? <div className="th-row"><span className="th-name">{track.name}</span>
         <button className={`th-btn ${track.muted ? 'on mute' : ''}`} aria-pressed={track.muted} aria-label={`Mute ${track.name}`} title={`Mute ${track.name}`} disabled={!change}
           onClick={() => change?.(p => ({ ...p, audioTracks: p.audioTracks.map(item => item.id === track.id ? { ...item, muted: !item.muted } : item) }))}>M</button></div> : null; }
     return null;

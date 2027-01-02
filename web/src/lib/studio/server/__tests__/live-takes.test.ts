@@ -828,6 +828,24 @@ describe('a track that did not make it, sent again', () => {
     return write.key
   }
 
+  it('a camera left out because it was not saved yet: the video is made without it, and it goes in when it is sent', async () => {
+    const take = await newTake(env.ctx, ['screen'])
+    await send(take.id, 'screen', 0, mp4(6000))
+    const later = { role: 'camera-2', name: 'Camera C.mp4', offsetSeconds: 0.25, slot: 'C', gaps: [[2, 3]] }
+    await expect(startRecording(env.ctx, { screen: { uploadKey: take.keys.screen, name: 'Screen.mp4', pieces: 1 }, left: [later, later] }, 0)).rejects.toThrow()
+    const { recording } = await startRecording(env.ctx, { recorder: 'desktop', screen: { uploadKey: take.keys.screen, name: 'Screen.mp4', pieces: 1 }, left: [later] }, 0)
+    await finishImport((await claimJob(deps(), 'w', ['import']))!.id, 'w', asset('a'))
+    const made = (await advanceRecording(env.ctx, recording.id, 0)).recording
+    expect(made).toMatchObject({ status: 'done', lost: [{ role: 'camera-2', reason: 'it was not saved yet' }], note: 'Camera C could not be added to this take: it was not saved yet.' })
+    await attachTrack(env.ctx, recording.id, { role: 'camera-2', uploadKey: await upload(50) })
+    const job = (await claimJob(deps(), 'w', ['import']))!
+    expect(job.input).toMatchObject({ name: 'Camera C.mp4', provenance: { role: 'camera-2', gaps: [[2, 3]] } })
+    await finishImport(job.id, 'w', asset('c'))
+    const after = await advanceRecording(env.ctx, recording.id, 0)
+    expect(after.recording.lost).toBeUndefined()
+    expect(after.project!.sources).toMatchObject([{ name: 'Camera C', assetId: 'c'.repeat(64), sync: { offsetSeconds: 0.25 } }])
+  })
+
   it('a microphone whose bytes are not the recorder’s is lost, said so, and sent again whole: the voice arrives in the video', async () => {
     const take = await newTake(env.ctx, ['screen', 'microphone'])
     await send(take.id, 'screen', 0, mp4(6000))
@@ -915,5 +933,78 @@ describe('a take the engine cannot build', () => {
     try { buildTakeProject({ id: crypto.randomUUID(), title: 't', media: { screen: audio as never, camera: null, microphone: null, systemAudio: null }, transcript: null }) } catch (e) { error = e }
     expect(error).toBeInstanceOf(StudioError)
     expect(error).toMatchObject({ status: 400 })
+  })
+})
+
+describe('a take with more than one camera', () => {
+  /** A screen, camera A, and two extra cameras chosen as B and D. */
+  async function recorded() {
+    const { take } = await startLiveTake(env.ctx, { recorder: 'desktop', tracks: [
+      { role: 'screen', name: 'Screen.mp4' }, { role: 'camera', name: 'Camera A.mp4' },
+      { role: 'camera-1', name: 'Camera B.mp4', slot: 'B' }, { role: 'camera-2', name: 'Camera D.mp4', slot: 'D' },
+    ] })
+    await send(take.id, 'screen', 0, mp4(6000))
+    await send(take.id, 'camera', 0, mp4(300), { offsetSeconds: 0.1 })
+    await send(take.id, 'camera-1', 0, mp4(200), { offsetSeconds: 0.2 })
+    await send(take.id, 'camera-2', 0, mp4(100), { offsetSeconds: -0.3 })
+    return take
+  }
+  const extra = (take: { keys: Record<string, string> }, role: string, slot: string, offsetSeconds: number) => ({ uploadKey: take.keys[role], name: `Camera ${slot}.mp4`, offsetSeconds, pieces: 1, slot })
+  const body = (take: { keys: Record<string, string> }) => ({
+    recorder: 'desktop',
+    screen: { uploadKey: take.keys.screen, name: 'Screen.mp4', pieces: 1 },
+    camera: { uploadKey: take.keys.camera, name: 'Camera A.mp4', offsetSeconds: 0.1, pieces: 1 },
+    'camera-1': extra(take, 'camera-1', 'B', 0.2),
+    'camera-2': extra(take, 'camera-2', 'D', -0.3),
+  })
+  const camerasOf = (project?: { sources?: { name: string; assetId: string; sync: { offsetSeconds: number } }[] }) => project?.sources?.map((s) => [s.name, s.assetId[0], s.sync.offsetSeconds])
+
+  it('imports every camera and puts each in the video under its letter', async () => {
+    const take = await recorded()
+    expect(take.keys['camera-1']).toBe(`live/${take.id}/camera-1`)
+    const { recording } = await startRecording(env.ctx, body(take), 0)
+    for (const letter of ['a', 'b', 'c', 'd']) {
+      const job = (await claimJob(deps(), 'w', ['import']))!
+      // Every camera is made the same kind of file as the main one.
+      if (letter !== 'a') expect(job.input).toMatchObject({ conform: { fps: 30 } })
+      await finishImport(job.id, 'w', asset(letter))
+    }
+    const made = await advanceRecording(env.ctx, recording.id, 0)
+    expect(made.recording).toMatchObject({ status: 'done' })
+    expect(Object.keys(made.recording.received!)).toEqual(['screen', 'camera', 'camera-1', 'camera-2'])
+    expect(camerasOf(made.project)).toEqual([['Camera B', 'c', 0.2], ['Camera D', 'd', -0.3]])
+  })
+
+  it('makes the video without a camera that failed, says which, and takes it when it is sent again', async () => {
+    const take = await recorded()
+    const { recording } = await startRecording(env.ctx, body(take), 0)
+    for (const letter of ['a', 'b']) await finishImport((await claimJob(deps(), 'w', ['import']))!.id, 'w', asset(letter))
+    await failJob(deps(), (await claimJob(deps(), 'w', ['import']))!.id, 'w', 'The file could not be read')
+    await finishImport((await claimJob(deps(), 'w', ['import']))!.id, 'w', asset('d'))
+    const made = await advanceRecording(env.ctx, recording.id, 0)
+    expect(made.recording.note).toBe('Camera B could not be added to this take: The file could not be read.')
+    expect(camerasOf(made.project)).toEqual([['Camera D', 'd', -0.3]])
+    const write = await createBlobWrite(env.ctx, { key: `uploads/${crypto.randomUUID()}`, bytes: 200, contentType: 'video/mp4' })
+    for (const part of write.parts) env.storage.put(part.url.replace('fake://upload/', ''), filler(part.bytes))
+    await attachTrack(env.ctx, recording.id, { role: 'camera-1', uploadKey: write.key })
+    const again = (await claimJob(deps(), 'w', ['import']))!
+    expect(again.input).toMatchObject({ conform: { fps: 30 } })
+    await finishImport(again.id, 'w', asset('c'))
+    const after = await advanceRecording(env.ctx, recording.id, 0)
+    expect(after.recording.lost).toBeUndefined()
+    expect(camerasOf(after.project)).toEqual([['Camera D', 'd', -0.3], ['Camera B', 'c', 0.2]])
+  })
+
+  it('keeps every camera’s letter when a take is brought back', async () => {
+    const take = await recorded()
+    await recoverTake(env.ctx, take.id, 0, later())
+    const record = env.tables.studio_record!.find((r) => r.collection === 'recordings')!.value as { input: Record<string, unknown> }
+    expect(record.input['camera-1']).toMatchObject({ slot: 'B', offsetSeconds: 0.2 })
+    expect(record.input['camera-2']).toMatchObject({ slot: 'D', offsetSeconds: -0.3 })
+  })
+
+  it('refuses two cameras under one letter', async () => {
+    const take = await recorded()
+    await expect(startRecording(env.ctx, { ...body(take), 'camera-2': extra(take, 'camera-2', 'B', 0) }, 0)).rejects.toThrow(/letter/)
   })
 })

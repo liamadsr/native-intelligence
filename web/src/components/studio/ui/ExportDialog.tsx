@@ -1,28 +1,29 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { EditorJob } from '@/lib/studio/engine/api';
 import type { EditorProject } from '@/lib/studio/engine/contracts';
 import { exportPresets } from '@/lib/studio/engine/formats';
 import { request } from './client';
-import { Modal, StudioSelect } from './controls';
+import { useOtherShapes } from './FormatPicker';
+import { hasDownload } from '@/lib/app-download';
+import { Modal, Segments } from './controls';
 import { Icon } from './icons';
 import { studioWorkspaceId } from '../studio-env';
 import { exportFileName, saveExport, saveWay, type SaveResult, type SaveWay } from './save-export';
 import { studioLocalExport, studioRefusal, type StudioExportDestination } from '@/lib/tauri-bridge';
-import { LocalDone, LocalRunning, LocalWhere, RevealButton, SavingHere, forgetLocalCapability, platformOf, useLocalCapability, useRunner } from './ExportLocal';
+import { LocalDone, LocalRunning, LocalWhere, Bar, Progress, RevealButton, SavingHere, forgetLocalCapability, platformOf, useLocalCapability, useRunner } from './ExportLocal';
 import { LOCAL_WORDS, asSavedAgain, canSaveAgain, destinationOf, isMissingCommand, localView, markSavedAgain, rememberDestination, savesParts, sizeWords, type LocalCapability, type LocalView, type RunnerState } from './local-export';
 
 /*
  * The Export dialog: what will be made and how big, then the render's progress, then the finished video and a way to
  * put it on the computer.
  *
- * Setting up leads with what the export makes (an MP4: its size, frame rate, length, codec, shape), then the one
- * choice that changes it (the resolution), then the other formats (each one makes a new video, reframed, which opens
- * when it is made), and says where the video goes before the person presses Export. The video is made on the person's
+ * Setting up leads with what the export makes (an MP4: its length, shape and frame rate), then the one choice that
+ * changes it (the size), where the video goes, and the exports made before. "Another shape" is its own step: each
+ * shape makes a new video, reframed, which opens when it is made. The video is made on the person's
  * own computer, in the desktop app, never on our server (./local-export.ts), and saved where they chose; uploaded for
  * sharing, it is also kept in the Studio for 30 days, and a copy can be saved from there (./save-export.ts). Styles:
- * the "Export dialog" section of studio.css (`xd-`).
+ * studio-next.css (`sx-` and `xd-`).
  */
 
 /** What the editor knows about the export it started (the job alone does not carry the title or size). */
@@ -97,12 +98,14 @@ type Props = {
   beforeServerEdit: () => Promise<boolean>;
   /** Open a video the dialog made (another format). */
   openVideo: (projectId: string) => void;
+  /** A scene whose still waits for the person's yes: said here, since the export uses the still. */
+  waiting?: { scene: number; look: () => void } | null;
   say: (text: string, error?: boolean) => void;
 };
 
+/** "24 seconds", "1 minute 5 seconds": how long the video is. */
+const lengthOf = (seconds: number) => { const s = Math.max(0, Math.round(seconds)), m = Math.floor(s / 60), r = s % 60, part = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`; return m ? (r ? `${part(m, 'minute')} ${part(r, 'second')}` : part(m, 'minute')) : part(r, 'second'); };
 const clock = (seconds: number) => { const s = Math.max(0, Math.round(seconds)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-/** "412 MB": a first-time download's size. */
-const sizeWordsOf = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 const megabytes = (bytes: unknown) => { const n = Number(bytes); return Number.isFinite(n) && n > 0 ? `${n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(0.1, Math.round(n / 1e5) / 10) + ' MB'}` : null; };
 const ratio = (w: number, h: number) => { const g = (a: number, b: number): number => b ? g(b, a % b) : a, d = g(w, h); const r = `${w / d}:${h / d}`; return ['16:9', '9:16', '4:5', '1:1', '4:3', '3:4'].includes(r) ? r : (w / h).toFixed(2).replace(/\.?0+$/, '') + ':1'; };
 /** An outline of a shape, `w` by `h`, fitted in a `box` px square. */
@@ -111,9 +114,9 @@ const Shape = ({ w, h, box = 16 }: { w: number; h: number; box?: number }) => { 
 /** Where the video goes, in words, for this page's way of saving (the desktop app's depends on the size, not known yet). */
 function whereItGoes(): string {
   const way = saveWay();
-  return way === 'downloads' ? 'When it is ready, you download it here. Your browser puts it in its downloads folder. We keep it for 30 days.'
-    : way === 'picker' ? 'When it is ready, you choose where to save it on your computer. We keep it for 30 days.'
-    : 'When it is ready, you save it to your computer from here. We keep it for 30 days.';
+  return way === 'downloads' ? 'When it’s ready, you can download it here. It’s kept for 30 days.'
+    : way === 'picker' ? 'When it’s ready, you choose where to save it. It’s kept for 30 days.'
+    : 'When it’s ready, you can save it from here. It’s kept for 30 days.';
 }
 /** What saving does, said before the person presses Save, for the way this file goes. */
 function howItSaves(way: SaveWay): string {
@@ -175,13 +178,20 @@ export function ExportDialog(props: Props) {
   const view = made ? (again ? 'setup' : 'done') : job?.status === 'running' ? 'running' : job?.status === 'completed' && !again ? 'done' : 'setup';
   // The finished export the dialog is showing is not listed again under it.
   const others = (finished ?? []).filter(item => view !== 'done' || item.id !== job?.id);
-  const list = listError ? <p className="xd-error xd-list-error" role="alert"><Icon name="warning" size={14} /><span>Your finished exports could not be loaded.</span><Button size="sm" variant="ghost" className="st-app-button" onClick={() => setReads(n => n + 1)}>Try again</Button></p>
-    : others.length ? <FinishedList items={others} projectId={props.project.id} platform={local.platform} parts={capability ? savesParts(capability) : false} heading={view === 'done' ? 'Earlier exports' : 'Ready to save'} /> : null;
+  const list = listError ? <p className="sx-note is-warn" role="alert"><Icon name="warning" /><span>Your earlier exports didn’t load.</span><button type="button" className="sx-b is-sm" onClick={() => setReads(n => n + 1)}>Try again</button></p>
+    : others.length ? <FinishedList items={others} projectId={props.project.id} platform={local.platform} parts={capability ? savesParts(capability) : false} /> : null;
   const ended = !again && !made && (job?.status === 'failed' || job?.status === 'cancelled') ? job : null;
-  return <Modal title="Export video" description={<>“{props.project.title || 'Untitled video'}”</>} close={props.close} className="xd-dialog">
-    {props.notice ? <p className={cn('xd-notice', props.notice.tone === 'ok' ? 'xd-saved' : 'xd-error')} role="status"><Icon name={props.notice.tone === 'ok' ? 'check' : 'warning'} size={14} /><span>{props.notice.text}</span></p> : null}
+  // Another shape is a step of its own in this window, and Back returns to the export.
+  const [shapes, setShapes] = useState(false);
+  // An app too old to save it again somewhere else shows it as an export that stopped.
+  const [cannotSave, setCannotSave] = useState(false);
+  const failed = ended?.status === 'failed', picking = shapes && view === 'setup';
+  const title = picking ? 'Make it in another shape' : view === 'running' ? (localNow?.kind === 'failed' ? 'The export stopped' : 'Exporting') : view === 'done' ? (made?.kind === 'save-failed' ? (cannotSave ? 'The export stopped' : 'Pick another place') : made?.kind === 'saving' || made?.kind === 'lost' ? 'Your video is made' : 'It’s ready') : failed ? 'The export stopped' : 'Export';
+  return <Modal title={title} close={props.close} className="sx-dialog xd-dialog">
+    {props.notice && !picking ? <p className={cn('sx-note', props.notice.tone === 'warn' && 'is-warn')} role="status"><Icon name={props.notice.tone === 'ok' ? 'check' : 'warning'} /><span>{props.notice.text}</span></p> : null}
     {view === 'running' && job ? (job.where === 'computer' && localNow ? <RunningHere {...props} job={job} local={local} view={localNow} /> : <Running {...props} job={job} list={list} />)
-      : view === 'done' && job ? <Done {...props} job={job} list={list} local={local} localDone={made} again={() => setAgain(true)} savedAgain={() => setSavedAgain(n => n + 1)} /> : <Setup {...props} ended={ended} list={list} local={local} />}
+      : view === 'done' && job ? <Done {...props} job={job} list={list} local={local} localDone={made} again={() => setAgain(true)} savedAgain={() => setSavedAgain(n => n + 1)} cannotSave={() => setCannotSave(true)} />
+      : picking ? <OtherShapes {...props} back={() => setShapes(false)} /> : <Setup {...props} ended={ended} list={list} local={local} shapes={() => setShapes(true)} />}
   </Modal>;
 }
 
@@ -225,23 +235,26 @@ function SaveExport({ job, title, projectId, big, parts = false }: { job: Editor
     void studioLocalExport.saveCancel(savingTo).catch(cause => { if (!alive.current) return; setCancelling(false); if (isMissingCommand(cause)) setCanCancel(false); else setError(studioRefusal(cause).message); });
   };
   const label = saving ? (way === 'desktop' || way === 'desktop-parts' ? 'Getting the video…' : way === 'desktop-browser' ? 'Opening your browser…' : 'Saving…')
-    : way === 'downloads' ? (big ? 'Download MP4' : 'Download') : way === 'desktop-browser' ? (big ? 'Open in your browser to download' : 'Open in browser…')
-    : big ? (saved ? 'Save another copy…' : 'Save to your computer…') : 'Save…';
-  const said = saved ? <p className="xd-saved" role="status"><Icon name="check" size={14} /><span>{saved.kind === 'saved' ? (way === 'desktop' || way === 'desktop-parts' ? <>Saved to <code>{saved.where}</code></> : <>Saved as <code>{saved.where}</code> in the folder you chose.</>)
-    : saved.kind === 'downloads' ? <>Sent to your browser’s downloads folder as <code>{saved.name}</code>.</>
+    : way === 'downloads' ? ('Download') : way === 'desktop-browser' ? (big ? 'Open in your browser to download' : 'Open in browser')
+    : big ? (saved ? 'Save another copy' : 'Save to your computer') : 'Save';
+  const said = saved ? <p className="sx-s xd-ok" role="status"><Icon name="check" size={14} /><span>{saved.kind === 'saved' ? (way === 'desktop' || way === 'desktop-parts' ? <>Saved to <strong className="xd-file">{saved.where}</strong></> : <>Saved as <strong className="xd-file">{saved.where}</strong> in the folder you chose.</>)
+    : saved.kind === 'downloads' ? <>Sent to your browser’s downloads folder as <strong className="xd-file">{saved.name}</strong>.</>
     : saved.kind === 'browser' ? <>Opened in your browser. The download starts there, in its downloads folder, once you are signed in.</> : null}</span></p> : null;
-  const failed = error ? <p className="xd-error" role="alert"><Icon name="warning" size={14} /><span>{error}</span></p> : null;
+  const failed = error ? <Failed text={error} /> : null;
   const icon = way === 'downloads' || way === 'desktop-browser' ? 'download' : 'saveTo';
   const percent = progress && progress.total > 0 ? Math.round(Math.min(1, progress.received / progress.total) * 100) : 0;
   const saveBar = saving && progress ? <div className="xd-save-progress">
-    <div className="xd-progress" role="progressbar" aria-label="Saving the video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${Math.max(2, percent)}%` }} /></div>
-    <span className="xd-local-meta">{cancelling ? 'Stopping…' : `${sizeWords(progress.received)} of ${sizeWords(progress.total)}`}</span>
-    {canCancel ? <Button size="sm" variant="ghost" className="st-app-button" disabled={cancelling} onClick={cancel}>Cancel</Button> : null}
+    <Bar label="Saving the video" percent={percent} />
+    <span className="sx-s">{cancelling ? 'Stopping…' : `${sizeWords(progress.received)} of ${sizeWords(progress.total)}`}</span>
+    {canCancel ? <button type="button" className="sx-b is-sm is-quiet" disabled={cancelling} onClick={cancel}>Cancel</button> : null}
   </div> : null;
   return big
-    ? <><Button size="lg" className="st-app-button xd-save" data-autofocus="" disabled={saving} onClick={save}><Icon name={icon} />{progress && saving ? 'Saving…' : label}</Button>{saveBar}{said}{failed}<p className="xd-note">{howItSaves(way)} We keep the video for 30 days, so you can save another copy until then.</p></>
-    : <><Button size="sm" variant="outline" className="st-app-button xd-row-save" disabled={saving} onClick={save} title={howItSaves(way)}><Icon name={icon} />{progress && saving ? 'Saving…' : label}</Button>{saveBar}{said || failed ? <div className="xd-row-said">{said}{failed}</div> : null}</>;
+    ? <div className="sx-group"><button type="button" className="sx-b is-main xd-save" data-autofocus="" disabled={saving} onClick={save}><Icon name={icon} />{progress && saving ? 'Saving…' : label}</button>{saveBar}{said}{failed}<p className="sx-s">{howItSaves(way)} There’s a copy here for 30 days, so you can save it again until then.</p></div>
+    : <><button type="button" className="sx-b is-sm" disabled={saving} onClick={save} title={howItSaves(way)}>{progress && saving ? 'Saving…' : label}</button>{saveBar}{said || failed ? <div className="xd-row-said">{said}{failed}</div> : null}</>;
 }
+
+/** What went wrong, in one line. */
+const Failed = ({ text }: { text: string }) => <p className="sx-note is-warn" role="alert"><Icon name="warning" /><span>{text}</span></p>;
 
 /** What a finished export is: size, length, file size. */
 function exportFacts(job: EditorJob, receipt?: ExportReceipt | null): string[] {
@@ -252,7 +265,8 @@ function exportFacts(job: EditorJob, receipt?: ExportReceipt | null): string[] {
 }
 /** How long an export's file is kept (lib/studio/server/sweep.ts). */
 const KEPT_MS = 30 * 24 * 3600 * 1000;
-const when = (iso: string) => { const at = new Date(iso); return Number.isNaN(at.getTime()) ? '' : at.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+const when = (iso: string) => { const at = new Date(iso); if (Number.isNaN(at.getTime())) return ''; const time = at.toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return at.toDateString() === new Date().toDateString() ? `Today, ${time}` : `${at.toLocaleString(undefined, { month: 'short', day: 'numeric' })}, ${time}`; };
 
 /**
  * An export kept only on the computer that made it: its file's name and Show in Finder or Explorer when this device
@@ -260,39 +274,38 @@ const when = (iso: string) => { const at = new Date(iso); return Number.isNaN(at
  */
 function KeptRow({ jobId, platform }: { jobId: string; platform: 'macos' | 'windows' | 'other' }) {
   const destination = destinationOf(jobId), { runner } = useRunner(destination ? jobId : null);
-  if (!destination) return <span className="xd-row-kept"><span className="xd-row-gone">Kept on the computer it was made on</span></span>;
+  if (!destination) return <span className="sx-s">Kept there</span>;
   // This device started it: saved only once its app says so (`done`), with the name the app gave it.
   const said = asSavedAgain(jobId, runner);
   const words = said.done ? null
-    : said.saveFailed !== null ? 'Made here, but it could not be saved where you chose'
+    : said.saveFailed !== null ? 'Made here, but it couldn’t be saved where you chose'
     : !said.replayed ? 'Kept on this computer'
     : said.lastAt !== null ? <>Saving to <strong className="xd-file">{destination.name}</strong>…</>
     : 'Made here. The app no longer knows where it is';
-  if (words) return <span className="xd-row-kept"><span className="xd-row-gone">{words}</span></span>;
+  if (words) return <span className="sx-s xd-kept">{words}</span>;
   const name = said.savedName ?? destination.name;
-  return <span className="xd-row-kept">
-    <span className="xd-row-gone" title={name}>Saved here as <strong className="xd-file">{name}</strong></span>
-    <RevealButton destinationId={destination.destinationId} platform={platform} variant="outline" />
-  </span>;
+  return <><span className="sx-s xd-kept" title={name}>Saved as <strong className="xd-file">{name}</strong></span>
+    <RevealButton destinationId={destination.destinationId} platform={platform} /></>;
 }
 
 /** This video's finished exports, newest first, each with Save. */
-function FinishedList({ items, projectId, heading, parts, platform }: { items: FinishedExport[]; projectId: string; heading: string; parts: boolean; platform: 'macos' | 'windows' | 'other' }) {
+function FinishedList({ items, projectId, parts, platform }: { items: FinishedExport[]; projectId: string; parts: boolean; platform: 'macos' | 'windows' | 'other' }) {
   const onServer = items.some(item => item.kept !== 'computer');
-  return <section className="xd-finished" aria-label={heading}>
-    <h3 className="xd-section">{heading}{onServer ? <span>Kept for 30 days</span> : null}</h3>
-    <ul>{items.map(item => <li key={item.id}>
-      <span className="xd-row-icon" aria-hidden="true"><Icon name="clip" size={16} /></span>
-      <div className="xd-row-text"><span className="xd-row-title">{item.title}</span><span className="xd-facts">{[when(item.finishedAt), item.where === 'computer' ? 'Made on a computer' : null, ...exportFacts(item)].filter(Boolean).map(fact => <span key={fact as string}>{fact}</span>)}</span></div>
+  return <section className="sx-lab xd-finished" aria-label="Earlier exports">Earlier exports
+    <ul className="sx-card">{items.map(item => <li key={item.id} className="sx-li">
+      <Icon name="clip" />
+      <div className="sx-main"><p className="sx-t">{item.title}</p><p className="sx-s">{[when(item.finishedAt), megabytes((item.result as { bytes?: unknown } | undefined)?.bytes), item.kept === 'computer' && !destinationOf(item.id) ? 'on another computer' : null].filter(Boolean).join(', ')}</p></div>
       {item.kept === 'computer' ? <KeptRow jobId={item.id} platform={platform} />
-        : item.downloadUrl && item.stillKept !== false ? <SaveExport job={item} title={item.title} projectId={projectId} parts={parts} /> : <span className="xd-row-gone">No longer kept</span>}
+        : item.downloadUrl && item.stillKept !== false ? <SaveExport job={item} title={item.title} projectId={projectId} parts={parts} /> : <span className="sx-s">No longer kept</span>}
     </li>)}</ul>
+    {onServer ? <span className="sx-s">Kept for 30 days.</span> : null}
   </section>;
 }
 
-function Setup(props: Props & { ended: EditorJob | null; list: React.ReactNode; local: Local }) {
-  const { project, output, local } = props, fps = project.output.fps, seconds = props.durationFrames / fps;
+function Setup(props: Props & { ended: EditorJob | null; list: React.ReactNode; local: Local; shapes: () => void }) {
+  const { project, output, local, ended } = props, fps = project.output.fps, seconds = props.durationFrames / fps;
   const here = runsHere(local), preparing = here && local.capability?.kind === 'prepare';
+  const [picture, setPicture] = useState(true);
   // On this computer: the file it saves to first (the save panel), the one-time download if it is needed, then export.
   // Nowhere else: where this computer can't, Export is off and LocalWhere says why.
   const exportNow = async () => {
@@ -303,80 +316,61 @@ function Setup(props: Props & { ended: EditorJob | null; list: React.ReactNode; 
     props.start({ where: 'computer', destination });
     local.used();
   };
-  const exportLabel = local.downloading ? 'Downloading…' : preparing && local.capability?.kind === 'prepare' ? `Download ${sizeWordsOf(local.capability.bytes)} and export` : 'Export MP4';
-  const native = props.size === 'native', resolutionId = React.useId();
-  return <div className="xd-setup">
+  const failed = ended?.status === 'failed', browser = local.capability?.kind === 'browser', getApp = browser && hasDownload('mac');
+  const exportLabel = local.downloading ? 'Downloading…' : preparing ? 'Download and export' : failed ? 'Try again' : 'Export';
+  // Only when it changes the file: a video that is 1080 high already has one size.
+  const small = { width: Math.max(64, Math.round(project.output.width * Math.min(1080, project.output.height) / project.output.height / 2) * 2), height: Math.min(1080, project.output.height) };
+  return <div className="xd-body">
     {props.filing ? <FilingNotice filing={props.filing} retry={props.retryFiling} /> : null}
-    {props.ended ? <div className="xd-banner xd-banner-warn" role="alert"><Icon name="warning" /><div><strong>{props.ended.status === 'cancelled' ? 'The export was cancelled' : props.ended.where === 'computer' ? 'The export did not finish on this computer' : 'The export did not finish'}</strong><span>{props.ended.status === 'cancelled' ? 'Nothing new was made. Your finished exports are still here.' : props.ended.error ?? 'Something went wrong while rendering. Try again.'}</span></div></div> : null}
-    {props.otherExport ? <p className="xd-other" role="status"><Icon name="export" size={14} /><span>{props.otherExport.title ? `“${props.otherExport.title}”` : 'Another video'} is exporting ({Math.round(Math.max(0, Math.min(1, props.otherExport.progress)) * 100)}%). You can export this one too.</span></p> : null}
+    {failed ? <p className="xd-say" role="alert">{sentence(ended!.error ?? 'Something went wrong while it was being made.')} Nothing new was saved, and your video is fine.</p> : null}
+    {ended?.status === 'cancelled' ? <p className="sx-note" role="status"><Icon name="info" /><span>You stopped the export. Nothing new was saved.</span></p> : null}
+    {props.otherExport ? <p className="sx-note" role="status"><Icon name="export" /><span>{props.otherExport.title ? `“${props.otherExport.title}”` : 'Another video'} is exporting ({Math.round(Math.max(0, Math.min(1, props.otherExport.progress)) * 100)}%). You can export this one too.</span></p> : null}
+    <div className="xd-what" aria-label="What the export makes">
+      {picture ? <img alt="" src={`/api/account/studio/projects/${encodeURIComponent(project.id)}/thumbnail.jpg`} onError={() => setPicture(false)} /> : null}
+      <div><p className="sx-h">{project.title || 'Untitled video'}</p><p className="sx-s">MP4, {lengthOf(seconds)}, {ratio(output.width, output.height)}, {fps} frames a second</p></div>
+    </div>
+    {browser ? null : project.output.height > 1080
+      ? <div className="sx-lab">Size<Segments label="Size" value={props.size === '1080' ? '1080' : 'native'} options={[['native', `${project.output.width} × ${project.output.height}`], ['1080', `Smaller file, ${small.width} × ${small.height}`]]} onChange={size => props.setSize(size)} /></div>
+      : <div className="sx-f"><span>Size</span><span className="sx-v">{output.width} × {output.height}</span></div>}
+    {props.waiting ? <div className="sx-note is-warn"><Icon name="warning" /><span>Scene {props.waiting.scene} still needs your yes. It exports with the still.</span><button type="button" className="sx-b is-sm is-quiet" onClick={props.waiting.look}>Look at it</button></div> : null}
+    <LocalWhere capability={local.capability} platform={local.platform} destination={local.destination} choose={() => void local.choose()} downloading={local.downloading} received={local.received} />
+    {local.error ? <Failed text={local.error} /> : null}
     {props.list}
-    <div className="xd-product" aria-label="What the export makes">
-      <span className="xd-product-icon" aria-hidden="true"><Icon name="clip" size={20} /></span>
-      <div className="xd-product-text">
-        <span className="xd-product-kind">MP4 video</span>
-        <span className="xd-product-size">{output.width} × {output.height}</span>
-        <span className="xd-facts"><span>{fps} fps</span><span>{clock(seconds)}</span><span>H.264</span></span>
-      </div>
-      <span className="xd-product-shape" title={`Shape ${ratio(output.width, output.height)}`}><Shape w={output.width} h={output.height} box={28} />{ratio(output.width, output.height)}</span>
-    </div>
-
-    <div className="xd-field">
-      <div className="xd-field-text"><span className="xd-field-name" id={resolutionId}>Resolution</span><span className="xd-field-help">{native ? 'The size you edited at.' : 'Smaller file, same shape.'} The shape of the video stays as it is.</span></div>
-      <StudioSelect size="normal" aria-labelledby={resolutionId} value={props.size} onChange={props.setSize} className="xd-select">
-        <option value="native">Original · {project.output.width} × {project.output.height}</option>
-        <option value="1080">1080p · {Math.max(64, Math.round(project.output.width * Math.min(1080, project.output.height) / project.output.height / 2) * 2)} × {Math.min(1080, project.output.height)}</option>
-      </StudioSelect>
-    </div>
-
-    <OtherFormats {...props} />
-
-    <LocalWhere capability={local.capability} destination={local.destination} choose={() => void local.choose()} downloading={local.downloading} received={local.received} />
-    {local.error ? <p className="xd-error" role="alert"><Icon name="warning" size={14} /><span>{local.error}</span></p> : null}
-    <div className="xd-foot">
-      <Button variant="ghost" className="st-app-button" onClick={props.close}>Cancel</Button>
-      <Button className="st-app-button" data-autofocus="" disabled={props.busy || local.downloading || !!props.filing || !here} title={props.filing ? 'Export is ready when the recording has finished uploading' : undefined} onClick={() => void exportNow()}><Icon name="export" />{exportLabel}</Button>
+    <div className="sx-foot xd-foot">
+      <button type="button" className="sx-b is-quiet" onClick={props.shapes}><Icon name="shape" />Another shape</button><span className="sx-push" />
+      <button type="button" className="sx-b" onClick={props.close}>{browser && !getApp ? 'Close' : 'Cancel'}</button>
+      {browser ? (getApp ? <a className="sx-b is-main" href="/api/download?platform=mac">Get the app</a> : null)
+        : <button type="button" className="sx-b is-main" data-autofocus="" disabled={props.busy || local.downloading || !!props.filing || !here} title={props.filing ? 'Export is ready when the recording has finished uploading' : undefined} onClick={() => void exportNow()}>{exportLabel}</button>}
     </div>
   </div>;
 }
+/** A reason as a sentence of its own. */
+const sentence = (text: string) => { const t = text.trim(); return /[.!?]$/.test(t) ? t : `${t}.`; };
 
 /** Why Export waits for a take opened before it was filed, how far the filing is, and Try again when it failed. */
 function FilingNotice({ filing, retry }: { filing: { fraction: number; failed?: string }; retry?: () => void }) {
   const percent = Math.max(0, Math.min(100, Math.round(filing.fraction * 100)));
   return filing.failed
-    ? <div className="xd-banner xd-banner-warn" role="alert"><Icon name="warning" /><div><strong>Export waits for the recording</strong><span>{filing.failed}</span>
-        {retry ? <div className="xd-banner-actions"><Button size="sm" className="st-app-button" onClick={retry}>Try again</Button></div> : null}</div></div>
-    : <div className="xd-banner" role="status"><Icon name="export" /><div><strong>Export is ready when the recording has finished uploading</strong>
-        <span>{percent}% there. You can keep editing: Export can be started here once it has finished.</span>
-        <div className="xd-filing-bar" role="progressbar" aria-label="Recording filed" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></div></div></div>;
+    ? <div className="sx-note is-warn" role="alert"><Icon name="warning" /><span>Export waits for the recording. {filing.failed}</span>
+        {retry ? <button type="button" className="sx-b is-sm" onClick={retry}>Try again</button> : null}</div>
+    : <div className="sx-note is-stack" role="status"><span>Your recording is still uploading, {percent}% so far. You can export it when it’s done, and keep editing until then.</span>
+        <Bar label="Recording filed" percent={percent} /></div>;
 }
 
-/** The other formats: each one is made into a new video of its own, reframed for that shape, and opened. */
-function OtherFormats({ project, beforeServerEdit, openVideo, say }: Props) {
-  const [presets, setPresets] = useState<{ id: string; label: string }[]>([]), [making, setMaking] = useState<string | null>(null);
-  useEffect(() => { void request<{ presets: { id: string; label: string }[] }>('/api/account/studio/formats').then(r => setPresets(r.presets ?? [])).catch(() => setPresets([])); }, []);
-  const make = async (id: string) => {
-    if (!await beforeServerEdit()) return;
-    setMaking(id);
-    try {
-      const out = await request<{ projectId: string; warnings: string[] }>(`/api/account/studio/projects/${encodeURIComponent(project.id)}/formats`, { preset: id });
-      const notes = out.warnings.filter(w => !/check the length/.test(w));
-      say(notes.length ? `Made the version. Before posting: ${notes.join(' · ')}` : 'Made the version. It opens now.', notes.length > 0);
-      openVideo(out.projectId);
-    } catch (error) { say(error instanceof Error ? error.message : String(error), true); }
-    finally { setMaking(null); }
-  };
-  if (!presets.length) return null;
-  return <details className="xd-formats">
-    <summary><span className="xd-formats-title">Other formats</span><span className="xd-formats-help">Each one becomes its own video, reframed for that shape. It opens when it is made.</span><Icon name="chevron" /></summary>
-    <div className="xd-format-grid" role="group" aria-label="Make a video in another format">
-      {presets.map(preset => {
-        const known = exportPresets.find(p => p.id === preset.id), name = preset.label.replace(/\s*\(.*\)$/, ''), shape = known ? ratio(known.width, known.height) : (/\(([^)]+)\)/.exec(preset.label)?.[1] ?? '');
-        return <button type="button" key={preset.id} className={cn('xd-format', making === preset.id && 'xd-format-busy')} disabled={!!making} onClick={() => void make(preset.id)}>
-          {known ? <Shape w={known.width} h={known.height} /> : null}<span className="xd-format-name">{making === preset.id ? 'Making…' : name}</span><span className="xd-format-ratio">{shape}</span>
-        </button>;
-      })}
-    </div>
-  </details>;
+/** The other shapes: each one is made into a new video of its own, reframed for that app, and opened. */
+function OtherShapes({ project, beforeServerEdit, openVideo, say, back }: Props & { back: () => void }) {
+  const { presets, making, make } = useOtherShapes({ projectId: project.id, beforeServerEdit, open: openVideo, say });
+  const [picked, setPicked] = useState<string | null>(null);
+  return <div className="xd-body">
+    <p className="xd-say">You get a second video, reframed for that app. This one stays as it is.</p>
+    <div className="xd-shapes" role="group" aria-label="Shape">{presets.map(preset => {
+      const known = exportPresets.find(p => p.id === preset.id), shape = known ? ratio(known.width, known.height) : (/\(([^)]+)\)/.exec(preset.label)?.[1] ?? '');
+      return <button type="button" key={preset.id} className="sx-shape" aria-pressed={picked === preset.id} disabled={!!making} onClick={() => setPicked(preset.id)}>
+        {known ? <Shape w={known.width} h={known.height} box={22} /> : null}<span className="sx-t">{preset.label.replace(/\s*\(.*\)$/, '')}</span><span className="sx-s">{shape}</span>
+      </button>; })}</div>
+    <div className="sx-foot xd-foot"><span className="sx-push" /><button type="button" className="sx-b" disabled={!!making} onClick={back}>Back</button>
+      <button type="button" className="sx-b is-main" disabled={!picked || !!making} onClick={() => { if (picked) void make(picked); }}>{making ? 'Making it…' : 'Make it'}</button></div>
+  </div>;
 }
 
 /** An export on our server still running from before exports left it (lib/studio/server/server-export.ts): how far it is. */
@@ -385,17 +379,14 @@ function Running({ job, receipt, cancel, close, list }: Props & { job: EditorJob
   // Asked to stop: the worker stops at its next step, which takes a moment; until then it says so.
   const [stopping, setStopping] = useState(false), [stopFailed, setStopFailed] = useState(false);
   const stop = () => { setStopping(true); setStopFailed(false); void cancel().then(asked => { if (!asked) { setStopping(false); setStopFailed(true); } }); };
-  return <div className="xd-running">
-    <div className="xd-progress-head"><span className="xd-progress-label" role="status">{stopping ? 'Stopping the export…' : percent ? 'Rendering your video' : 'Starting the render'}</span><span className="xd-progress-value">{percent}%</span></div>
-    <div className={cn('xd-progress', stopping && 'xd-progress-stopping')} role="progressbar" aria-label="Export progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${Math.max(2, percent)}%` }} /></div>
-    {stopFailed ? <p className="xd-error" role="alert"><Icon name="warning" size={14} /><span>The export could not be stopped. It is still rendering. Try again.</span></p> : null}
-    <p className="xd-running-what">{mine ? <>An MP4 video · {mine.width} × {mine.height} · {clock(mine.durationFrames / mine.fps)}</> : 'An MP4 video of your saved edit'}</p>
-    <p className="xd-note">You can close this and keep editing. The Export button shows how far it is. If you leave the Studio before it is done, you get a note in For you.</p>
-    <p className="xd-where"><Icon name="saveTo" size={16} /><span>{whereItGoes()}</span></p>
+  return <div className="xd-body">
+    <Progress percent={percent} says={stopping ? 'Stopping…' : percent ? 'Making your video' : 'Starting'} stopping={stopping} />
+    {stopFailed ? <Failed text="It couldn’t be stopped, so it’s still exporting. Try again." /> : null}
+    <p className="sx-s">{mine ? <>MP4, {mine.width} × {mine.height}, {lengthOf(mine.durationFrames / mine.fps)}. </> : null}You can close this and keep editing. {whereItGoes()}</p>
     {list}
-    <div className="xd-foot xd-foot-split">
-      <Button variant="ghost" className="st-app-button" disabled={stopping} onClick={stop}>Cancel export</Button>
-      <Button variant="secondary" className="st-app-button" data-autofocus="" onClick={close}>Keep editing</Button>
+    <div className="sx-foot xd-foot"><span className="sx-push" />
+      <button type="button" className="sx-b" disabled={stopping} onClick={stop}>Stop</button>
+      <button type="button" className="sx-b is-main" data-autofocus="" onClick={close}>Keep editing</button>
     </div>
   </div>;
 }
@@ -409,7 +400,7 @@ function RunningHere(props: Props & { job: EditorJob; local: Local; view: LocalV
   if (view.kind === 'done' || view.kind === 'cancelled' || view.kind === 'save-failed' || view.kind === 'saving' || view.kind === 'lost') return null;
   return <LocalRunning view={view} job={job} platform={props.local.platform} actions={{
     stopping, working, error, close: props.close,
-    cancel: () => { setStopping(true); setError(null); void props.cancel().then(asked => { if (!asked) { setStopping(false); setError('The export could not be stopped. It is still running. Try again.'); } }); },
+    cancel: () => { setStopping(true); setError(null); void props.cancel().then(asked => { if (!asked) { setStopping(false); setError('It couldn’t be stopped, so it’s still exporting. Try again.'); } }); },
     continueHere: () => void act(() => props.continueHere?.(job.id, exportFileName('', props.project.title || 'video'))),
   }} />;
 }
@@ -417,7 +408,7 @@ function RunningHere(props: Props & { job: EditorJob; local: Local; view: LocalV
 /** What a finished export made on this computer shows when its app said nothing more (the file saved, the upload done or not). */
 const SAVED: RunnerState = { seq: -1, lastAt: null, progress: null, savedName: null, failed: null, cancelled: false, done: true, uploaded: false, uploadFailed: null, saveFailed: null, replayed: true };
 
-function Done(props: Props & { job: EditorJob; again: () => void; list: React.ReactNode; local: Local; localDone: Extract<LocalView, { kind: 'done' | 'save-failed' | 'saving' | 'lost' }> | null; savedAgain: () => void }) {
+function Done(props: Props & { job: EditorJob; again: () => void; list: React.ReactNode; local: Local; localDone: Extract<LocalView, { kind: 'done' | 'save-failed' | 'saving' | 'lost' }> | null; savedAgain: () => void; cannotSave: () => void }) {
   const { job, receipt, close, again, list } = props;
   if (props.localDone?.kind === 'save-failed') return <SaveFailedHere {...props} view={props.localDone} />;
   const localDone = props.localDone?.kind === 'done' ? props.localDone : null;
@@ -425,19 +416,17 @@ function Done(props: Props & { job: EditorJob; again: () => void; list: React.Re
   const pending = props.localDone?.kind === 'saving' || props.localDone?.kind === 'lost' ? props.localDone : null;
   const mine = receipt?.jobId === job.id ? receipt : null, result = (job.result ?? {}) as Record<string, unknown>;
   const facts = exportFacts(job, mine), title = mine?.title ?? (typeof result.title === 'string' ? result.title : 'video');
-  return <div className="xd-done">
-    <div className="xd-done-head">
-      <span className="xd-done-icon" aria-hidden="true"><Icon name="done" size={22} /></span>
-      <div><strong>{pending ? (mine ? 'Your video is made' : 'Your last export is made') : mine ? 'Your video is ready' : 'Your last export is ready'}</strong>{mine ? null : <span>The video from your last export.</span>}{facts.length ? <span className="xd-facts">{facts.map(fact => <span key={fact}>{fact}</span>)}</span> : null}</div>
-    </div>
-    {pending ? (pending.kind === 'saving' ? <SavingHere name={pending.name} /> : <p className="xd-note">{LOCAL_WORDS.lost}</p>)
-      : job.where === 'computer' && !localDone?.notHere ? <LocalDone view={localDone ?? localView(job, SAVED, 0, 0) as Extract<LocalView, { kind: 'done' }>} job={job} platform={props.local.platform} />
-      : job.downloadUrl ? <SaveExport job={job} title={title} projectId={props.project.id} parts={props.local.capability ? savesParts(props.local.capability) : false} big /> : <p className="xd-note">This export’s file is no longer kept. Exports are kept for 30 days. Export the video again.</p>}
-    {localDone?.notHere && localDone.note ? <p className="xd-local-note">{localDone.note}</p> : null}
+  return <div className="xd-body">
+    {mine ? null : <p className="sx-s">This is your last export of this video.</p>}
+    {pending ? (pending.kind === 'saving' ? <SavingHere name={pending.name} /> : <p className="xd-say">{LOCAL_WORDS.lost}</p>)
+      : job.where === 'computer' && !localDone?.notHere ? <LocalDone view={localDone ?? localView(job, SAVED, 0, 0) as Extract<LocalView, { kind: 'done' }>} job={job} platform={props.local.platform} size={megabytes(result.bytes)} />
+      : job.downloadUrl ? <SaveExport job={job} title={title} projectId={props.project.id} parts={props.local.capability ? savesParts(props.local.capability) : false} big /> : <p className="xd-say">This file is no longer kept. Exports stay here for 30 days. Export the video again.</p>}
+    {facts.length ? <p className="sx-s">{facts.join(', ')}</p> : null}
+    {localDone?.notHere && localDone.note ? <p className="sx-s xd-local-note">{localDone.note}</p> : null}
     {list}
-    <div className="xd-foot xd-foot-split">
-      <Button variant="ghost" className="st-app-button" onClick={again}>Change settings and export again</Button>
-      <Button variant="secondary" className="st-app-button" onClick={close}>Done</Button>
+    <div className="sx-foot xd-foot">
+      <button type="button" className="sx-b is-quiet" onClick={again}>Export again</button><span className="sx-push" />
+      <button type="button" className="sx-b" onClick={close}>Done</button>
     </div>
   </div>;
 }
@@ -448,11 +437,11 @@ function Done(props: Props & { job: EditorJob; again: () => void; list: React.Re
  * app no longer keeps it (`gone`), its sentence alone. An app without the command shows it as an export that did not
  * finish.
  */
-function SaveFailedHere(props: Props & { job: EditorJob; view: Extract<LocalView, { kind: 'save-failed' }>; list: React.ReactNode; local: Local; savedAgain: () => void }) {
+function SaveFailedHere(props: Props & { job: EditorJob; view: Extract<LocalView, { kind: 'save-failed' }>; list: React.ReactNode; local: Local; savedAgain: () => void; cannotSave: () => void }) {
   const { job, view } = props;
   const [support, setSupport] = useState<boolean | null>(null), [working, setWorking] = useState(false);
   const [gone, setGone] = useState<string | null>(null), [error, setError] = useState<string | null>(null);
-  useEffect(() => { let alive = true; void canSaveAgain(studioLocalExport).then(found => { if (alive) setSupport(found); }); return () => { alive = false; }; }, []);
+  useEffect(() => { let alive = true; void canSaveAgain(studioLocalExport).then(found => { if (!alive) return; setSupport(found); if (!found) props.cannotSave(); }); return () => { alive = false; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const saveAgain = async () => {
     setWorking(true); setError(null);
     try {
@@ -465,7 +454,7 @@ function SaveFailedHere(props: Props & { job: EditorJob; view: Extract<LocalView
       props.savedAgain();
     } catch (cause) {
       const said = studioRefusal(cause);
-      if (isMissingCommand(cause)) setSupport(false);
+      if (isMissingCommand(cause)) { setSupport(false); props.cannotSave(); }
       else if (said.code === 'gone') setGone(said.message);
       else setError(said.message);
     } finally { setWorking(false); }
@@ -473,14 +462,13 @@ function SaveFailedHere(props: Props & { job: EditorJob; view: Extract<LocalView
   if (support === false) return <LocalRunning view={{ kind: 'failed', message: view.message }} job={job} platform={props.local.platform} actions={{
     stopping: false, working, error, close: props.close, cancel: () => undefined, continueHere: () => undefined,
   }} />;
-  return <div className="xd-done">
-    <div className="xd-banner xd-banner-warn" role="alert"><Icon name="warning" /><div><strong>The video was made, but it could not be saved there</strong><span>{gone ?? view.message}</span></div></div>
-    {gone ? null : <p className="xd-note">The app keeps the video on this computer for 3 days, so you can save it somewhere else.</p>}
-    {error ? <p className="xd-error" role="alert"><Icon name="warning" size={14} /><span>{error}</span></p> : null}
+  return <div className="xd-body">
+    <p className="xd-say" role="alert">The video was made, but it couldn’t be saved there. {gone ?? view.message}{gone ? '' : ' The app keeps it for 3 days.'}</p>
+    {error ? <Failed text={error} /> : null}
     {props.list}
-    <div className="xd-foot">
-      {gone ? <Button variant="secondary" className="st-app-button" data-autofocus="" onClick={props.close}>Close</Button>
-        : <Button className="st-app-button" data-autofocus="" disabled={working || support === null} onClick={() => void saveAgain()}><Icon name="saveTo" />{working ? 'Saving…' : 'Save it again…'}</Button>}
+    <div className="sx-foot xd-foot"><span className="sx-push" />
+      <button type="button" className="sx-b" {...(gone ? { 'data-autofocus': '' } : {})} onClick={props.close}>Close</button>
+      {gone ? null : <button type="button" className="sx-b is-main" data-autofocus="" disabled={working || support === null} onClick={() => void saveAgain()}>{working ? 'Saving…' : 'Save it somewhere else'}</button>}
     </div>
   </div>;
 }

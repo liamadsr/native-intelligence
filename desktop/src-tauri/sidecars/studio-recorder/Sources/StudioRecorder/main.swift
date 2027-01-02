@@ -48,6 +48,8 @@ func handle(_ msg: [String: Any]) async -> [String: Any] {
             return try await recorder.stop(sessionId: msg["sessionId"] as? String)
         case "cancel":
             return try await recorder.cancel(sessionId: msg["sessionId"] as? String)
+        case "source":
+            return try await recorder.source(sessionId: msg["sessionId"] as? String, role: msg["role"] as? String ?? "", action: msg["action"] as? String ?? "")
         case "status":
             return recorder.statusSnapshot()
         case "now":

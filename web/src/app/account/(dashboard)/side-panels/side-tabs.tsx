@@ -5,7 +5,8 @@
  * could just have two tabs like this for recent and incoming and another one
  * that shows on other pages called chat"): Recent and Incoming on Home and
  * with the chat at full size, where the chat is the main column; Chat before
- * them beside a page or a live capture. In words, the chosen one in full ink
+ * them beside a page or a live capture; Studio last, beside Studio while
+ * something is picked there. In words, the chosen one in full ink
  * over a short line. The properties over them: none is chosen, and
  * a press brings the tabs back (side-panel-store.ts selectSideTab).
  *
@@ -28,9 +29,11 @@ import { useForYouDoubles, useForYouEntries } from '../chat/for-you-column'
 import { useCodeView } from '../chat/use-code-view'
 import { useChatFeed } from './chat-feed'
 import { columnAway, coverShown, selectSideTab, type SidePanelState, type SideTab } from './side-panel-store'
-import { SIDE_TAB_PANEL_ID } from './side-panels'
+import { SIDE_TAB_PANEL_ID, STUDIO_TAB_PANEL_ID } from './side-panels'
 
-const LABEL: Record<SideTab, string> = { chat: 'Chat', recent: 'Recent', inbox: 'Incoming' }
+const LABEL: Record<SideTab, string> = { chat: 'Chat', recent: 'Recent', inbox: 'Incoming', studio: 'Studio' }
+/** What each tab shows, for aria-controls. */
+const PANEL: Record<SideTab, string> = { chat: 'ni-chat-strip-slot', recent: SIDE_TAB_PANEL_ID, inbox: SIDE_TAB_PANEL_ID, studio: STUDIO_TAB_PANEL_ID }
 
 /** The tab under whatever the column shows, and whether it is the one on screen. */
 export function useSideTab(state: SidePanelState): { tab: SideTab; shown: boolean } {
@@ -90,11 +93,12 @@ export function SideTabs({ state, incoming, tabsRef }: { state: SidePanelState; 
   const { tab, shown } = useSideTab(state)
   const coding = useCodingNeedsYou()
   const unseen = useUnseenReply(!state.mainFilled || (shown && tab === 'chat'))
-  const tabs: SideTab[] = state.mainFilled ? ['chat', 'recent', 'inbox'] : ['recent', 'inbox']
+  const tabs: SideTab[] = state.mainFilled ? ['chat', 'recent', 'inbox', ...(state.studioTab ? (['studio'] as const) : [])] : ['recent', 'inbox']
   const dots: Record<SideTab, { tone: 'blue' | 'orange'; words: string; count?: number } | null> = {
     chat: unseen ? { tone: 'blue', words: 'new reply' } : null,
     recent: coding && !(shown && tab === 'recent') ? { tone: 'orange', words: 'a coding chat needs you' } : null,
     inbox: incoming.words ? { tone: 'blue', words: incoming.words, count: incoming.forYou } : null,
+    studio: null,
   }
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const at = tabs.indexOf((e.target as HTMLElement).dataset.sideTab as SideTab)
@@ -117,7 +121,7 @@ export function SideTabs({ state, incoming, tabsRef }: { state: SidePanelState; 
             role="tab"
             data-side-tab={t}
             aria-selected={on}
-            aria-controls={t === 'chat' ? 'ni-chat-strip-slot' : SIDE_TAB_PANEL_ID}
+            aria-controls={PANEL[t]}
             aria-label={dot ? `${LABEL[t]}, ${dot.words}` : undefined}
             tabIndex={t === tab ? 0 : -1}
             onMouseDown={(e) => e.stopPropagation()}

@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { studioPortal } from '../studio-env';
 import { Icon } from './icons';
 import { request } from './client';
+import { SideTool } from './SideTool';
 
 /** A product the agent set up from a folder the desktop app shares (src/lib/studio/server/products.ts). */
 type Product = { name: string; title: string; repo: string; captures: number; listedAt: string | null };
@@ -12,9 +11,8 @@ type Entry = { id: string; name: string; group: string; help: string; curated: b
 type Capture = { assetId: string; component: string; name: string; kind: 'video' | 'still'; seconds: number; width: number; height: number; capturedAt: string; current: boolean };
 type Catalog = { components: Entry[]; captures: Capture[]; listedAt: string | null; source: { folder: string; mac: string; commit: string | null } };
 
-const ago = (iso?: string | null) => { if (!iso) return ''; const s = (Date.now() - Date.parse(iso)) / 1000; return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
-/** Why a component does not render on its own, in a few words (the listing's status). */
-const need = (status: string) => status === 'ok' || status === 'unchecked' ? null : status === 'blank' ? 'needs data' : /must be used within|Provider|inside/i.test(status) ? 'needs the product around it' : 'does not render on its own';
+/** "Dec 28", and the year when it is another one. */
+const day = (iso?: string | null) => { if (!iso) return ''; const d = new Date(iso); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
 
 /**
  * Components: the person's own product, filmed from its code on their Mac. The agent sets a product up and films its
@@ -23,64 +21,52 @@ const need = (status: string) => status === 'ok' || status === 'unchecked' ? nul
  * product or asks for a path on the Mac: what needs the Mac is a sentence to say to the agent.
  */
 /**
- * `open` / `onOpenChange` / `trigger={false}`: opened from elsewhere (the timeline's Add menu, Liam, 11-24: "lets
+ * `open` / `onOpenChange`: opened from elsewhere (the timeline's Add menu, Liam, 11-24: "lets
  * have clear dropdown with clean groupings"), with no button of its own; `onStale` hears how many filmed layers the
  * product has moved on from, for that menu's line.
  */
-export function ComponentsGallery({ projectId, at, disabled, notify, beforeEdit, afterEdit, open: openProp, onOpenChange, trigger = true, onStale }: { projectId: string; at: number; disabled: boolean;
+export function ComponentsGallery({ projectId, at, disabled, notify, beforeEdit, afterEdit, open: openProp, onOpenChange, onStale }: { projectId: string; at: number; disabled: boolean;
   notify?: (text: string, error?: boolean) => void; beforeEdit?: () => Promise<boolean>; afterEdit?: () => void;
-  open?: boolean; onOpenChange?: (open: boolean) => void; trigger?: boolean; onStale?: (count: number) => void }) {
+  open?: boolean; onOpenChange?: (open: boolean) => void; onStale?: (count: number) => void }) {
   const [openOwn, setOpenOwn] = useState(false), [products, setProducts] = useState<Product[] | null>(null), [kit, setKit] = useState<string | null>(null);
   const open = openProp ?? openOwn
   const setOpen = useCallback((next: boolean) => { if (openProp === undefined) setOpenOwn(next); onOpenChange?.(next) }, [openProp, onOpenChange])
-  const [catalog, setCatalog] = useState<Catalog | null>(null), [query, setQuery] = useState(''), [pick, setPick] = useState<Entry | null>(null);
+  const [catalog, setCatalog] = useState<Catalog | null>(null), [query, setQuery] = useState(''), [group, setGroup] = useState<string | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [stale, setStale] = useState(0);
   const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
   const loadProducts = useCallback(async () => { try { const { kits } = await request<{ kits: Product[] }>('/api/account/studio/kits'); setProducts(kits); setKit(k => k ?? kits[0]?.name ?? null); } catch (e) { fail(e); } }, []);
-  const loadCatalog = useCallback(async (name: string) => { try { const r = await request<Catalog>(`/api/account/studio/kits/${encodeURIComponent(name)}/catalog`); if (!alive.current) return; setCatalog(r); setPick(p => p && r.components.some(e => e.id === p.id) ? p : r.components.find(e => r.captures.some(c => c.component === e.id)) ?? r.components[0] ?? null); } catch (e) { fail(e); } }, []);
+  const loadCatalog = useCallback(async (name: string) => { try { const r = await request<Catalog>(`/api/account/studio/kits/${encodeURIComponent(name)}/catalog`); if (!alive.current) return; setCatalog(r); } catch (e) { fail(e); } }, []);
   useEffect(() => { if (open) void loadProducts(); }, [open, loadProducts]);
   useEffect(() => { if (open && kit) void loadCatalog(kit); }, [open, kit, loadCatalog]);
   useEffect(() => { void request<{ stale: unknown[] }>(`/api/account/studio/projects/${encodeURIComponent(projectId)}/components/status`).then(r => setStale(r.stale.length)).catch(() => setStale(0)); }, [projectId, open]);
   useEffect(() => { onStale?.(stale) }, [stale, onStale]);
-  const place = async (capture: Capture) => {
+  const place = async (capture: Capture, name: string) => {
     if (!kit) return;
-    if (beforeEdit && !await beforeEdit()) { setError('Save your edit first'); return; }
+    if (beforeEdit && !await beforeEdit()) { setError('Your edit couldn’t be saved, so nothing was added. Try again.'); return; }
     setBusy(true); setError(null);
     try {
       await request(`/api/account/studio/projects/${encodeURIComponent(projectId)}/components`, { kit, assetId: capture.assetId, at });
-      afterEdit?.(); notify?.(`${pick?.name ?? 'The component'} added at ${at.toFixed(2)} s. Ask the agent to refresh it when the product changes.`); setOpen(false);
+      afterEdit?.(); notify?.(`${name} added at ${at.toFixed(1)} seconds`);
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
   const shown = useMemo(() => { const q = query.trim().toLowerCase(); return (catalog?.components ?? []).filter(e => !q || `${e.name} ${e.group} ${e.help}`.toLowerCase().includes(q)); }, [catalog, query]);
-  const groups = useMemo(() => { const m = new Map<string, Entry[]>(); for (const e of shown) m.set(e.group, [...(m.get(e.group) ?? []), e]); return [...m]; }, [shown]);
-  const captures = useMemo(() => (catalog?.captures ?? []).filter(c => c.component === pick?.id), [catalog, pick?.id]);
-  const product = products?.find(p => p.name === kit) ?? null;
-
-  return <div className="tl-menu components-gallery">
-    {trigger ? <button disabled={disabled} onClick={() => setOpen(true)} title="Your product's real interface, filmed from its code on your Mac: add it to the video"><Icon name="components" size={14}/>Components{stale ? ` · ${stale} to update` : ''}</button> : null}
-    {/* A dialog as the Studio's others are (controls.tsx Modal): over the whole window, Escape and outside close it. */}
-    <DialogPrimitive.Root open={open} onOpenChange={setOpen}><DialogPrimitive.Portal container={typeof document === 'undefined' ? null : studioPortal()}><DialogPrimitive.Overlay className="cg-overlay">
-      <DialogPrimitive.Content className="cg-panel" aria-describedby={undefined}>
-        <header className="cg-head"><DialogPrimitive.Title asChild><b>Components</b></DialogPrimitive.Title>
-          <div className="cg-kits">{(products ?? []).map(p => <button key={p.name} className={p.name === kit ? 'active' : ''} onClick={() => setKit(p.name)} title={p.repo}>{p.title}</button>)}</div>
-          <button onClick={() => setOpen(false)} aria-label="Close" title="Close"><Icon name="close"/></button></header>
-        {stale ? <p className="cg-stale">The product changed since {stale === 1 ? 'one layer was' : `${stale} layers were`} filmed. Ask the agent in the chat to refresh this video&apos;s product components: it films them again on your Mac.</p> : null}
-        {product && catalog ? <div className="cg-stage"><span>From {catalog.source.folder} on {catalog.source.mac}{catalog.listedAt ? `, listed ${ago(catalog.listedAt)}` : ''}{catalog.source.commit ? ` at ${catalog.source.commit.slice(0, 7)}` : ''}. Filmed on your Mac by the desktop app, read-only.</span></div> : null}
-        {products && !products.length ? <p className="cg-empty">No product yet. Share your product&apos;s folder with the desktop app on your Mac, then ask the agent in the chat to set it up for the Studio.</p> : null}
-        {error ? <p className="rec-error" role="alert">{error}</p> : null}
-        {kit && catalog ? <div className="cg-body">
-          <aside className="cg-list"><input type="search" placeholder={`Search ${catalog.components.length} components`} value={query} onChange={e => setQuery(e.target.value)} />
-            <div className="cg-groups">{groups.map(([g, list]) => <section key={g}><h4>{g}</h4>{list.map(e => <button key={e.id} className={pick?.id === e.id ? 'active' : ''} onClick={() => setPick(e)} title={e.file}>{e.name}{e.curated && e.help ? <small>{e.help}</small> : need(e.status) ? <small className="cg-need">{need(e.status)}</small> : null}</button>)}</section>)}</div></aside>
-          <section className="cg-preview">{pick ? <>
-            <div className="cg-meta"><b>{pick.name}</b><small>{pick.file} · {pick.width}×{pick.height}</small>{pick.help ? <p>{pick.help}</p> : null}</div>
-            {captures.length ? <ul className="cg-captures">{captures.map(c => <li key={c.assetId}>
-              <span>{c.kind === 'video' ? `${c.seconds.toFixed(1)} s footage` : 'Still'} · {c.width}×{c.height} · {ago(c.capturedAt)}{c.current ? '' : ' · the code changed since'}</span>
-              <button className="primary" disabled={busy || disabled} onClick={() => void place(c)}>Add at {at.toFixed(1)} s</button></li>)}</ul>
-              : <p className="cg-empty">Not filmed yet. Ask the agent in the chat to film {pick.name} from {product?.title ?? 'the product'}, with the data and cursor moves the video needs.</p>}
-          </> : <p className="cg-empty">Pick a component.</p>}</section>
-        </div> : null}
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Overlay></DialogPrimitive.Portal></DialogPrimitive.Root>
-  </div>;
+  const groups = useMemo(() => [...new Set((catalog?.components ?? []).map(e => e.group).filter(Boolean))], [catalog]);
+  const listed = group ? shown.filter(e => e.group === group) : shown, product = products?.find(p => p.name === kit) ?? null;
+  if (!open) return null;
+  return <SideTool id="product" title="Your product’s screens" detail={product?.title} onClosed={() => setOpen(false)}>
+    {products && products.length > 1 ? <div className="sx-chips" role="group" aria-label="Product">{products.map(p => <button type="button" className="sx-chip" key={p.name} aria-pressed={p.name === kit} onClick={() => { setKit(p.name); setGroup(null); }}>{p.title}</button>)}</div> : null}
+    {products && !products.length ? <p className="sx-t">Share your product’s folder in the Native Intelligence app on your Mac, then ask your agent to set it up for Studio. Its screens show here, filmed from your code.</p> : null}
+    {stale ? <p className="sx-note">Your product changed since {stale === 1 ? 'one screen in this video was' : `${stale} screens in this video were`} filmed. Ask your agent to film {stale === 1 ? 'it' : 'them'} again.</p> : null}
+    {error ? <p className="sx-note" role="alert">{error}</p> : null}
+    {kit && catalog ? <>
+      <label className="sx-search"><Icon name="search"/><input className="sx-in" type="search" aria-label="Search your product’s screens" placeholder={`Search ${catalog.components.length} parts`} value={query} onChange={e => setQuery(e.target.value)} /></label>
+      {groups.length > 1 ? <div className="sx-chips" role="group" aria-label="Part of the product">{groups.map(g => <button type="button" className="sx-chip" key={g} aria-pressed={g === group} onClick={() => setGroup(v => v === g ? null : g)}>{g}</button>)}</div> : null}
+      {listed.length ? <ul className="sx-card">{listed.flatMap<React.ReactNode>(e => { const takes = catalog.captures.filter(c => c.component === e.id);
+        if (!takes.length) return [<li key={e.id} className="sx-li" title={e.help || undefined}><Icon name="components"/><span className="sx-main"><span className="sx-t">{e.name}</span><span className="sx-s">Not filmed yet</span></span></li>];
+        return takes.map(c => <li key={c.assetId} className="sx-li" title={e.help || undefined}><Icon name="components"/><span className="sx-main"><span className="sx-t">{e.name}</span><span className={`sx-s${c.current ? '' : ' is-amber'}`}>{c.current ? `${c.kind === 'video' ? `${c.seconds.toFixed(1)} s` : 'A still'}, filmed ${day(c.capturedAt)}` : 'Changed since it was filmed'}</span></span>
+          <button type="button" className="sx-b is-sm" disabled={busy || disabled} aria-label={`Add ${e.name}`} onClick={() => void place(c, e.name)}>Add</button></li>); })}</ul> : <p className="sx-s">Nothing by that name.</p>}
+      <p className="sx-s">Filmed from your code on {catalog.source.mac}. It only reads the folder. Ask your agent to film another part, or to film a changed one again.</p>
+    </> : null}
+  </SideTool>;
 }

@@ -1,5 +1,6 @@
 import AppKit
 @preconcurrency import AVFoundation
+import CoreImage
 import CoreMedia
 import Foundation
 import ScreenCaptureKit
@@ -155,12 +156,33 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     }
 }
 
+/// A camera's latest picture as a small JPEG, for the floating control's row of cameras while several record. Holds at
+/// most one of the camera's own buffers, taken only when the last one has been used, so the recording is never starved.
+final class CameraStill: @unchecked Sendable {
+    private let latest = Locked<CVPixelBuffer?>(nil)
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+    func offer(_ picture: CVPixelBuffer) { latest.update { if $0 == nil { $0 = picture } } }
+    /// Base64 of a JPEG 320 wide; nil when no picture came since the last one.
+    func take() -> String? {
+        guard let picture = latest.update({ held -> CVPixelBuffer? in let p = held; held = nil; return p }) else { return nil }
+        let image = CIImage(cvPixelBuffer: picture), width: CGFloat = 320, scale = width / image.extent.width
+        let size = CGRect(x: 0, y: 0, width: width, height: (image.extent.height * scale).rounded())
+        let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale)).clampedToExtent().cropped(to: size)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        return Self.context.jpegRepresentation(of: small, colorSpace: space, options: [quality: 0.6])?.base64EncodedString()
+    }
+}
+
 /// Receives frames for one extra source from AVFoundation or ScreenCaptureKit.
 final class SourceSink: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let track: TrackWriter
     weak var session: AVCaptureSession?
+    /// Set when several cameras record.
+    var still: CameraStill?
     init(_ track: TrackWriter, session: AVCaptureSession? = nil) { self.track = track; self.session = session }
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        if let still, let picture = CMSampleBufferGetImageBuffer(sampleBuffer) { still.offer(picture) }
         track.append(sampleBuffer, hostSeconds: hostTime(CMSampleBufferGetPresentationTimeStamp(sampleBuffer), from: session?.synchronizationClock))
     }
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -194,7 +216,9 @@ final class MicSink: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @un
     }
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let seconds = hostTime(CMSampleBufferGetPresentationTimeStamp(sampleBuffer), from: session?.synchronizationClock)
-        guard writer.append(sampleBuffer, hostSeconds: seconds) else { return }
+        let written = writer.append(sampleBuffer, hostSeconds: seconds)
+        quiet()
+        guard written else { return }
         let (rms, mono) = audioRMS(sampleBuffer, collectFirstChannel: pcm != nil)
         level.update { $0 = max($0, rms) }
         guard let pcm, !mono.isEmpty else { return }
@@ -203,7 +227,175 @@ final class MicSink: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @un
         pcmSamples += Int64(out.count)
         out.withUnsafeBufferPointer { pcm.write(Data(buffer: $0)) }
     }
+    /// While the microphone is away (on its own queue): silence in the file and in the 16 kHz copy, so both keep time.
+    func hold(until seconds: Double) { writer.hold(until: seconds); quiet() }
+    private var quietSamples: Int64 = 0
+    /// The 16 kHz copy gets every silence the file got: its words are timed by counting samples.
+    private func quiet() {
+        guard let pcm, pcmFirstPTS != nil else { return }
+        let missing = Int64((writer.filledSeconds * 16_000).rounded()) - quietSamples
+        guard missing > 0 else { return }
+        quietSamples += missing; pcmSamples += missing
+        pcm.write(Data(count: Int(missing) * MemoryLayout<Float>.size))
+    }
     func close() { try? pcm?.close() }
+}
+
+/// What a source of a take tells the app when its device goes or comes: `lost`, or `live` again (with the name of the
+/// device it has now).
+struct SourceEvent { let role: String, state: String, name: String, at: Double }
+
+/// One camera or the microphone of a take, and the device behind it. A device that goes away mid-take (unplugged, out of
+/// reach, its session failed) never stops the take: its file goes on with the last picture, or in silence, and the device
+/// is opened again as soon as it is there. Everything here runs on `queue`.
+final class DeviceSource: @unchecked Sendable {
+    let role: String
+    private(set) var deviceID: String, name: String
+    private let queue: DispatchQueue
+    /// Opens a device into the source's own file; throws when it can't.
+    private let open: (String) throws -> (session: AVCaptureSession, name: String)
+    private let lost: (Double) -> Void, hold: (Double) -> Void
+    private let tell: (SourceEvent) -> Void
+    private let close: (AVCaptureSession) -> Void
+    private var session: AVCaptureSession?
+    private var away = false, ended = false
+    private var timer: DispatchSourceTimer?, ticks = 0
+    private var observers: [NSObjectProtocol] = []
+
+    init(role: String, deviceID: String, name: String, session: AVCaptureSession?, label: String,
+         open: @escaping (String) throws -> (session: AVCaptureSession, name: String), close: @escaping (AVCaptureSession) -> Void = { $0.stopRunning() },
+         lost: @escaping (Double) -> Void, hold: @escaping (Double) -> Void, tell: @escaping (SourceEvent) -> Void) {
+        self.role = role; self.deviceID = deviceID; self.name = name; self.session = session
+        self.open = open; self.close = close; self.lost = lost; self.hold = hold; self.tell = tell
+        queue = DispatchQueue(label: "studio-recorder.source.\(label)")
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: nil, queue: nil) { [weak self] note in
+            guard let self, let gone = (note.object as? AVCaptureDevice)?.uniqueID else { return }
+            self.queue.async { if gone == self.deviceID { self.wentAway() } }
+        })
+        observers.append(center.addObserver(forName: AVCaptureDevice.wasConnectedNotification, object: nil, queue: nil) { [weak self] note in
+            guard let self, let back = (note.object as? AVCaptureDevice)?.uniqueID else { return }
+            self.queue.async { if back == self.deviceID { _ = self.comeBack() } }
+        })
+        observers.append(center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: nil, queue: nil) { [weak self] note in
+            guard let self, let failed = note.object as? AVCaptureSession else { return }
+            self.queue.async { if failed === self.session { self.wentAway() } }
+        })
+    }
+
+    /// The device is gone (on `queue`).
+    private func wentAway() {
+        guard !away, !ended else { return }
+        away = true
+        if let session { close(session) }
+        session = nil
+        let now = hostNow()
+        lost(now)
+        tell(SourceEvent(role: role, state: "lost", name: name, at: now))
+        ticks = 0
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .milliseconds(500), repeating: .milliseconds(500))
+        timer.setEventHandler { [weak self] in
+            guard let self, self.away, !self.ended else { return }
+            // A little behind now: a picture or sound on its way still has its place.
+            self.hold(hostNow() - 0.3)
+            self.ticks += 1
+            // Not every device says it is back: look every two seconds.
+            if self.ticks % 4 == 0 { _ = self.comeBack() }
+        }
+        timer.resume()
+        self.timer = timer
+    }
+
+    /// Open the device again, if it is there (on `queue`).
+    private func comeBack() -> Bool {
+        guard away, !ended else { return !ended }
+        guard let opened = try? open(deviceID) else { return false }
+        session = opened.session; name = opened.name
+        away = false
+        timer?.cancel(); timer = nil
+        tell(SourceEvent(role: role, state: "live", name: name, at: hostNow()))
+        return true
+    }
+
+    func disconnected() { queue.sync { wentAway() } }
+    /// Look for the device now. Whether it records.
+    func retry() -> Bool { queue.sync { comeBack() } }
+    /// Go on with another device, in the same file. When it can't be opened, the one before is looked for again.
+    func use(_ id: String) -> Bool {
+        queue.sync {
+            guard !ended else { return false }
+            let before = deviceID
+            wentAway()
+            deviceID = id
+            if comeBack() { return true }
+            deviceID = before
+            _ = comeBack()
+            return false
+        }
+    }
+    /// The take ends: nothing is opened again.
+    func end() {
+        queue.sync {
+            ended = true
+            timer?.cancel(); timer = nil
+            if let session { close(session) }
+            session = nil
+        }
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers = []
+    }
+}
+
+/// A session for `device` writing into `sink`, running; throws in plain words.
+func cameraSession(_ device: AVCaptureDevice, into sink: SourceSink, queue: DispatchQueue) throws -> AVCaptureSession {
+    let session = AVCaptureSession()
+    session.beginConfiguration()
+    session.sessionPreset = .high
+    let source = try AVCaptureDeviceInput(device: device)
+    guard session.canAddInput(source) else { throw Fail("\(device.localizedName) could not be opened. It may be in use by another app.", code: "device") }
+    session.addInput(source)
+    let output = AVCaptureVideoDataOutput()
+    output.alwaysDiscardsLateVideoFrames = true
+    // 4:2:0 in limited range, what the file is encoded as (a camera's
+    // own full-range frames would be written full range).
+    output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
+    output.setSampleBufferDelegate(sink, queue: queue)
+    guard session.canAddOutput(output) else { throw Fail("\(device.localizedName) could not be opened.", code: "device") }
+    session.addOutput(output)
+    session.commitConfiguration()
+    sink.session = session
+    session.startRunning()
+    guard session.isRunning else { throw Fail("\(device.localizedName) did not start. It may be in use by another app.", code: "device") }
+    return session
+}
+
+func microphoneSession(_ device: AVCaptureDevice, into sink: MicSink, queue: DispatchQueue) throws -> AVCaptureSession {
+    let session = AVCaptureSession()
+    session.beginConfiguration()
+    let source = try AVCaptureDeviceInput(device: device)
+    guard session.canAddInput(source) else { throw Fail("\(device.localizedName) could not be opened.", code: "device") }
+    session.addInput(source)
+    let output = AVCaptureAudioDataOutput()
+    // 48 kHz mono float: the level and the 16 kHz copy read it as is, and every microphone gives the file the same.
+    output.audioSettings = [
+        AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1,
+        AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false,
+    ]
+    output.setSampleBufferDelegate(sink, queue: queue)
+    guard session.canAddOutput(output) else { throw Fail("\(device.localizedName) could not be opened.", code: "device") }
+    session.addOutput(output)
+    session.commitConfiguration()
+    sink.session = session
+    session.startRunning()
+    guard session.isRunning else { throw Fail("\(device.localizedName) did not start.", code: "device") }
+    return session
+}
+
+/// The computer's own microphone, else its sound input now.
+func ownMicrophone() -> AVCaptureDevice? {
+    AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio, position: .unspecified).devices
+        .first { $0.transportType == 0x626C_746E /* 'bltn' */ } ?? AVCaptureDevice.default(for: .audio)
 }
 
 // MARK: - the take
@@ -234,14 +426,16 @@ final class Take: @unchecked Sendable {
     var t0: Double = 0
     var stream: SCStream?
     var screen: ScreenRecorder?
-    var micSession: AVCaptureSession?
     var mic: MicSink?
-    var cameraSessions: [AVCaptureSession] = []
+    /// The microphone and the cameras, each watching its device.
+    var devices: [DeviceSource] = []
     var tracks: [TrackWriter] = []
     var sinks: [SourceSink] = []
     var extraStreams: [SCStream] = []
     var trace: InputTrace?
     var statusTimer: DispatchSourceTimer?
+    var stills: [(role: String, still: CameraStill)] = []
+    var stillTimer: DispatchSourceTimer?
     var exclusionTimer: DispatchSourceTimer?
     var display: SCDisplay?
     var excludedIds: Set<CGWindowID> = []
@@ -250,9 +444,17 @@ final class Take: @unchecked Sendable {
     var scale = 2.0
     var warnings: [String] = []
     var startedPayload: [String: Any] = [:]
-    let cameraQueue = DispatchQueue(label: "studio-recorder.camera")
     let micQueue = DispatchQueue(label: "studio-recorder.microphone", qos: .userInteractive)
     init(options: StartOptions) { self.options = options }
+    /// Said to the app as it happens (`source`), timed on the take's clock.
+    var tell: (SourceEvent) -> Void {
+        { [weak self] event in
+            guard let self else { return }
+            log("\(event.role) \(event.state): \(event.name)")
+            emit(["event": "source", "sessionId": self.options.sessionId, "role": event.role, "state": event.state, "name": event.name,
+                  "atMs": self.t0 > 0 ? max(0, (event.at - self.t0) * 1000) : 0])
+        }
+    }
     func file(_ name: String) -> String { (options.outputDir as NSString).appendingPathComponent(name) }
     var knownPaths: [String] {
         var paths = [file("screen.mp4"), file("microphone.m4a"), file("system-audio.m4a"), file("trace.jsonl"), file("mic-16k.f32")]
@@ -359,25 +561,17 @@ final class Recorder: @unchecked Sendable {
             let writer = AudioFileWriter(role: "microphone", path: take.file("microphone.m4a"), channels: 1, gate: take.gate)
             writer.onOpen = { file, start in announce(file, sessionId: options.sessionId, role: "microphone") { start } }
             let sink = MicSink(writer: writer, pcmPath: options.transcriptionPcm ? take.file("mic-16k.f32") : nil)
-            let session = AVCaptureSession()
-            session.beginConfiguration()
-            let source = try AVCaptureDeviceInput(device: device)
-            guard session.canAddInput(source) else { throw Fail("\(device.localizedName) could not be opened.", code: "device") }
-            session.addInput(source)
-            let output = AVCaptureAudioDataOutput()
-            // 48 kHz mono float: the level and the 16 kHz copy read it as is.
-            output.audioSettings = [
-                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1,
-                AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false,
-            ]
-            output.setSampleBufferDelegate(sink, queue: take.micQueue)
-            guard session.canAddOutput(output) else { throw Fail("\(device.localizedName) could not be opened.", code: "device") }
-            session.addOutput(output)
-            session.commitConfiguration()
-            sink.session = session
-            take.micSession = session; take.mic = sink
-            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in take.micQueue.async { session.startRunning(); done.resume() } }
-            guard session.isRunning else { throw Fail("\(device.localizedName) did not start.", code: "device") }
+            take.mic = sink
+            let queue = take.micQueue
+            let session = try await withCheckedThrowingContinuation { done in
+                DispatchQueue.global(qos: .userInitiated).async { done.resume(with: Result { try microphoneSession(device, into: sink, queue: queue) }) }
+            }
+            take.devices.append(DeviceSource(role: "microphone", deviceID: device.uniqueID, name: device.localizedName, session: session, label: "microphone",
+                open: { id in
+                    guard let device = AVCaptureDevice(uniqueID: id) else { throw Fail("not connected", code: "device") }
+                    return (try microphoneSession(device, into: sink, queue: queue), device.localizedName)
+                },
+                lost: { at in queue.sync { writer.lost(at: at) } }, hold: { at in queue.async { sink.hold(until: at) } }, tell: take.tell))
         }
         var cameraIDs: [(role: String, id: String)] = []
         if let camera = options.camera { cameraIDs.append(("camera", camera)) }
@@ -389,25 +583,19 @@ final class Recorder: @unchecked Sendable {
             let track = TrackWriter(role: role, kind: "camera", sourceID: device.uniqueID, name: device.localizedName,
                                     path: take.file("\(role).mp4"), gate: take.gate)
             track.onOpen = { file, start in announce(file, sessionId: options.sessionId, role: role) { start } }
-            let session = AVCaptureSession()
-            session.beginConfiguration()
-            session.sessionPreset = .high
-            let source = try AVCaptureDeviceInput(device: device)
-            guard session.canAddInput(source) else { throw Fail("\(device.localizedName) could not be opened. It may be in use by another app.", code: "device") }
-            session.addInput(source)
-            let output = AVCaptureVideoDataOutput()
-            output.alwaysDiscardsLateVideoFrames = true
-            // 4:2:0 in limited range, what the file is encoded as (a camera's
-            // own full-range frames would be written full range).
-            output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
-            let sink = SourceSink(track, session: session)
-            output.setSampleBufferDelegate(sink, queue: DispatchQueue(label: "studio-recorder.\(role)"))
-            guard session.canAddOutput(output) else { throw Fail("\(device.localizedName) could not be opened.", code: "device") }
-            session.addOutput(output)
-            session.commitConfiguration()
-            take.tracks.append(track); take.sinks.append(sink); take.cameraSessions.append(session)
-            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in take.cameraQueue.async { session.startRunning(); done.resume() } }
-            guard session.isRunning else { throw Fail("\(device.localizedName) did not start. It may be in use by another app.", code: "device") }
+            let sink = SourceSink(track)
+            if cameraIDs.count > 1 { let still = CameraStill(); sink.still = still; take.stills.append((role, still)) }
+            take.tracks.append(track); take.sinks.append(sink)
+            let queue = DispatchQueue(label: "studio-recorder.\(role)")
+            let session = try await withCheckedThrowingContinuation { done in
+                DispatchQueue.global(qos: .userInitiated).async { done.resume(with: Result { try cameraSession(device, into: sink, queue: queue) }) }
+            }
+            take.devices.append(DeviceSource(role: role, deviceID: device.uniqueID, name: device.localizedName, session: session, label: role,
+                open: { id in
+                    guard let device = AVCaptureDevice(uniqueID: id) else { throw Fail("not connected", code: "device") }
+                    return (try cameraSession(device, into: sink, queue: queue), device.localizedName)
+                },
+                lost: { track.lost(at: $0) }, hold: { track.hold(until: $0) }, tell: take.tell))
         }
 
         // 2. The screen. Screen Recording is granted (checked above), so this
@@ -556,6 +744,18 @@ final class Recorder: @unchecked Sendable {
         }
         timer.resume()
         take.statusTimer = timer
+        if !take.stills.isEmpty {
+            let pictures = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "studio-recorder.stills", qos: .utility))
+            pictures.schedule(deadline: .now() + .milliseconds(200), repeating: .milliseconds(400))
+            pictures.setEventHandler { [weak take] in
+                guard let take else { return }
+                var out: [String: String] = [:]
+                for (role, still) in take.stills { if let picture = still.take() { out[role] = picture } }
+                if !out.isEmpty { emit(["event": "previews", "sessionId": take.options.sessionId, "pictures": out]) }
+            }
+            pictures.resume()
+            take.stillTimer = pictures
+        }
         startExclusionRefresh(take)
         log("take \(sessionId) started: \(width)x\(height)@\(options.fps) \(screen.codec), t0 \(t0)")
     }
@@ -563,17 +763,16 @@ final class Recorder: @unchecked Sendable {
     /// Stop every source (best effort); writers are left for finish().
     private func stopSources(_ take: Take) async {
         take.statusTimer?.cancel(); take.statusTimer = nil
+        take.stillTimer?.cancel(); take.stillTimer = nil
         take.exclusionTimer?.cancel(); take.exclusionTimer = nil
         take.trace?.stop()
         if let stream = take.stream { try? await stream.stopCapture() }
         take.stream = nil
         for stream in take.extraStreams { try? await stream.stopCapture() }
         take.gate.halt()
-        if let session = take.micSession {
-            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in take.micQueue.async { session.stopRunning(); done.resume() } }
-        }
-        for session in take.cameraSessions {
-            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in take.cameraQueue.async { session.stopRunning(); done.resume() } }
+        let devices = take.devices
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async { for device in devices { device.end() }; done.resume() }
         }
         take.mic?.close()
     }
@@ -646,6 +845,26 @@ final class Recorder: @unchecked Sendable {
         lastStopped = (take.options.sessionId, payload)
         log("take \(take.options.sessionId) stopped: \(files.count) file(s), \(warnings.count) warning(s)")
         return payload
+    }
+
+    // MARK: a device that went away
+
+    /// `retry`: look for the source's device now. `own-microphone`: go on with the computer's own microphone, in the same file.
+    func source(sessionId: String?, role: String, action: String) async throws -> [String: Any] {
+        guard let take, sessionId == nil || sessionId == take.options.sessionId else { throw Fail("that take is not recording", code: "not-recording") }
+        guard let device = take.devices.first(where: { $0.role == role }) else { throw Fail("the take has no \(role)", code: "bad-request") }
+        let live = try await withCheckedThrowingContinuation { (done: CheckedContinuation<Bool, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                switch action {
+                case "retry": done.resume(returning: device.retry())
+                case "own-microphone" where role == "microphone":
+                    guard let own = ownMicrophone() else { done.resume(throwing: Fail("This computer has no microphone of its own.", code: "device")); return }
+                    done.resume(returning: device.use(own.uniqueID))
+                default: done.resume(throwing: Fail("unknown action \(action)", code: "bad-request"))
+                }
+            }
+        }
+        return ["live": live, "name": device.name]
     }
 
     // MARK: cancel / exit

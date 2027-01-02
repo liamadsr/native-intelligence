@@ -39,6 +39,7 @@ async function render(job: EditorJob | null, start = vi.fn(), extra: Record<stri
   await settle()
   return start
 }
+const exportButton = () => [...document.querySelectorAll('[role="dialog"] button')].find((b) => ['Export', 'Try again'].includes(b.textContent ?? '')) as HTMLButtonElement
 const text = () => document.querySelector('[role="dialog"]')!.textContent ?? ''
 const button = (label: string) => [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent?.includes(label)) as HTMLButtonElement
 // Any button that would make or finish an export on our server: there must never be one.
@@ -49,9 +50,9 @@ describe('before Export', () => {
     app.status.mockResolvedValue(ready)
     app.pickDestination.mockResolvedValue({ destinationId: 'd1', name: 'Spring launch.mp4' })
     const start = await render(null)
-    expect(text()).toContain('Exports on this computer. You choose where to save it.')
-    expect(text()).not.toContain('When it is ready')
-    await act(async () => { button('Export MP4').click() })
+    expect(text()).toContain('You choose when you press Export')
+    expect(text()).not.toContain('When it’s ready')
+    await act(async () => { exportButton().click() })
     await settle()
     expect(app.pickDestination).toHaveBeenCalledWith('Spring launch.mp4')
     expect(start).toHaveBeenCalledWith({ where: 'computer', destination: { destinationId: 'd1', name: 'Spring launch.mp4' } })
@@ -61,10 +62,10 @@ describe('before Export', () => {
     app.status.mockResolvedValue(ready)
     app.pickDestination.mockResolvedValueOnce({ destinationId: 'd1', name: 'Spring launch.mp4' }).mockResolvedValueOnce({ destinationId: 'd2', name: 'Spring launch 2.mp4' })
     const start = await render(null)
-    await act(async () => { button('Export MP4').click() })
+    await act(async () => { exportButton().click() })
     await settle()
-    expect(text()).toContain('You choose where to save it.')
-    await act(async () => { button('Export MP4').click() })
+    expect(text()).toContain('You choose when you press Export')
+    await act(async () => { exportButton().click() })
     await settle()
     expect(app.pickDestination).toHaveBeenCalledTimes(2)
     expect(start).toHaveBeenLastCalledWith({ where: 'computer', destination: { destinationId: 'd2', name: 'Spring launch 2.mp4' } })
@@ -74,10 +75,10 @@ describe('before Export', () => {
     app.status.mockResolvedValue(ready)
     app.pickDestination.mockResolvedValue({ destinationId: 'd1', name: 'Spring launch.mp4' })
     const start = await render(null)
-    expect(text()).toContain('Exports on this computer.')
+    expect(text()).toContain('Save it to')
     expect(text()).not.toMatch(/server/i)
     expect(servers()).toEqual([])
-    await act(async () => { button('Export MP4').click() })
+    await act(async () => { exportButton().click() })
     await settle()
     expect(start).toHaveBeenCalledWith({ where: 'computer', destination: { destinationId: 'd1', name: 'Spring launch.mp4' } })
   })
@@ -86,7 +87,7 @@ describe('before Export', () => {
     app.status.mockResolvedValue(ready)
     app.pickDestination.mockRejectedValue(new Error('busy: The app is saving another file. Try again in a moment.'))
     const start = await render(null)
-    await act(async () => { button('Choose…').click() })
+    await act(async () => { button('Choose').click() })
     await settle()
     expect(text()).toContain('The app is saving another file. Try again in a moment.')
     expect(text()).not.toContain('busy:')
@@ -98,8 +99,8 @@ describe('before Export', () => {
     const start = await render(null)
     expect(text()).toContain('Update the app to export.')
     expect(text()).not.toMatch(/server/i)
-    expect(button('Export MP4').disabled).toBe(true)
-    await act(async () => { button('Export MP4').click() })
+    expect(exportButton().disabled).toBe(true)
+    await act(async () => { exportButton().click() })
     expect(start).not.toHaveBeenCalled()
     expect(app.pickDestination).not.toHaveBeenCalled()
   })
@@ -109,7 +110,7 @@ describe('before Export', () => {
     await render(null)
     expect(text()).toContain('FFmpeg is not available for this version yet.')
     expect(text()).not.toMatch(/server/i)
-    expect(button('Export MP4').disabled).toBe(true)
+    expect(exportButton().disabled).toBe(true)
   })
 
   it('first use: asks once with the size, downloads with progress, then exports here; no server choice', async () => {
@@ -120,9 +121,9 @@ describe('before Export', () => {
     let finish: () => void = () => {}
     app.prepare.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve }))
     const start = await render(null)
-    expect(text()).toContain('one-time download of 412 MB')
+    expect(text()).toContain('one download of 412 MB before it can make videos')
     expect(servers()).toEqual([])
-    await act(async () => { button('Download 412 MB and export').click() })
+    await act(async () => { button('Download and export').click() })
     await settle()
     await act(async () => { progress!({ component: 'chrome', receivedBytes: 103_000_000, totalBytes: 412_000_000 }) })
     expect(text()).toContain('103 MB of 412 MB')
@@ -144,12 +145,12 @@ describe('while it runs and after', () => {
       localStorage.setItem('ni:studio:local-export-destinations', JSON.stringify({ [JOB]: { destinationId: 'd1', name: 'Spring launch.mp4' } }))
       const continueHere = vi.fn(async () => null)
       await render(running, vi.fn(), { continueHere })
-      expect(text()).toContain('Exporting on this computer')
+      expect(text()).toContain('Saving to Spring launch.mp4')
       await act(async () => { vi.advanceTimersByTime(35_000) })
       expect(text()).toContain('The export is waiting for this computer')
       expect(text()).not.toMatch(/server/i)
       expect(servers()).toEqual([])
-      await act(async () => { button('Continue on this computer').click() })
+      await act(async () => { button('Carry on here').click() })
       await settle()
       expect(continueHere).toHaveBeenCalledWith(JOB, 'Spring launch.mp4')
     } finally { vi.useRealTimers() }
@@ -167,7 +168,7 @@ describe('while it runs and after', () => {
       expect(document.activeElement?.textContent).toBe('Keep editing')
       await act(async () => { vi.advanceTimersByTime(10 * 60_000) })
       expect(text()).not.toContain('waiting for this computer')
-      expect(button('Cancel export')).toBeTruthy()
+      expect(button('Stop')).toBeTruthy()
       expect(servers()).toEqual([])
     } finally { vi.useRealTimers() }
   })
@@ -187,11 +188,11 @@ describe('while it runs and after', () => {
     const rows = [...document.querySelectorAll('.xd-finished li')]
     expect(rows).toHaveLength(3)
     // The server is where exports are made unless said otherwise: only a computer's export says where.
-    expect(rows[0]!.textContent).not.toContain('Made on')
-    expect(rows[0]!.textContent).toContain('Save…')
-    expect(rows[1]!.textContent).toContain('Saved here as Spring launch (cut 2).mp4')
+    expect(rows[0]!.textContent).not.toContain('another computer')
+    expect(rows[0]!.textContent).toContain('Save')
+    expect(rows[1]!.textContent).toContain('Saved as Spring launch (cut 2).mp4')
     expect(rows[1]!.textContent).toContain('Show in Finder')
-    expect(rows[2]!.textContent).toContain('Kept on the computer it was made on')
+    expect(rows[2]!.textContent).toContain('on another computerKept there')
     expect(rows[2]!.querySelector('button')).toBeNull()
     await act(async () => { (rows[1]!.querySelector('button') as HTMLButtonElement).click() })
     expect(app.reveal).toHaveBeenCalledWith('d9')
@@ -202,13 +203,13 @@ describe('while it runs and after', () => {
     localStorage.setItem('ni:studio:local-export-destinations', JSON.stringify({ [JOB]: { destinationId: 'd1', name: 'Spring launch.mp4' } }))
     app.events.mockResolvedValue([{ jobId: JOB, seq: 1, kind: 'started' }, { jobId: JOB, seq: 2, kind: 'done', savedName: 'Spring launch.mp4' }])
     await render({ ...running, status: 'completed', progress: 1, downloadUrl: '/api/account/studio/file/w/exports/x/1/video.mp4', result: { bytes: 1000 } })
-    expect(text()).toContain('Saved to Spring launch.mp4')
-    expect(text()).toContain('Also in the Studio, kept for 30 days')
+    expect(text()).toContain('Saved as Spring launch.mp4')
+    expect(text()).toContain('There’s a copy here for 30 days')
     await act(async () => { button('Show in Finder').click() })
     expect(app.reveal).toHaveBeenCalledWith('d1')
     act(() => root!.unmount()); root = null
     await render({ ...running, status: 'completed', progress: 1, kept: 'computer' })
-    expect(text()).toContain('Kept on this computer only')
+    expect(text()).toContain('It’s only on this computer.')
   })
 
   it('this device’s export is not called saved until its app says so: Saving to <name>… first, then saved with Show in Finder', async () => {
@@ -219,11 +220,11 @@ describe('while it runs and after', () => {
     app.events.mockResolvedValue([{ jobId: JOB, seq: 1, kind: 'started' }, { jobId: JOB, seq: 2, kind: 'progress', progress: 1 }])
     await render({ ...running, status: 'completed', progress: 1, kept: 'computer' })
     expect(text()).toContain('Saving to Spring launch.mp4…')
-    expect(text()).toContain('export is made')
-    expect(text()).not.toContain('Saved to')
+    expect(text()).toContain('Your video is made')
+    expect(text()).not.toContain('Saved as')
     expect(button('Show in Finder')).toBeUndefined()
     await act(async () => { live!({ jobId: JOB, seq: 3, kind: 'done', savedName: 'Spring launch (1).mp4' }) })
-    expect(text()).toContain('Saved to Spring launch (1).mp4')
+    expect(text()).toContain('Saved as Spring launch (1).mp4')
     expect(button('Show in Finder')).toBeTruthy()
   })
 
@@ -233,17 +234,17 @@ describe('while it runs and after', () => {
     app.events.mockResolvedValue([])
     await render({ ...running, status: 'completed', progress: 1, kept: 'computer' })
     expect(text()).toContain('The video was made on this computer, but the app no longer knows where it is.')
-    expect(text()).not.toContain('Saved to')
+    expect(text()).not.toContain('Saved as')
     expect(button('Show in Finder')).toBeUndefined()
     act(() => root!.unmount()); root = null
     await render({ ...running, status: 'completed', progress: 1, downloadUrl: '/api/account/studio/file/w/exports/x/1/video.mp4', result: { bytes: 1000 } })
-    expect(button('Save to your computer…')).toBeTruthy()
-    expect(text()).not.toContain('Saved to')
+    expect(button('Save to your computer')).toBeTruthy()
+    expect(text()).not.toContain('Saved as')
     act(() => root!.unmount()); root = null
     // Another device's export (nothing remembered here, nothing from the app): the server's word, as before.
     localStorage.clear()
     await render({ ...running, status: 'completed', progress: 1, kept: 'computer' })
-    expect(text()).toContain('Kept on this computer only')
+    expect(text()).toContain('It’s only on this computer.')
   })
 
   it('stopped by the app while the server still reads it running: Stopping the export…, never an empty dialog', async () => {
@@ -251,7 +252,7 @@ describe('while it runs and after', () => {
     localStorage.setItem('ni:studio:local-export-destinations', JSON.stringify({ [JOB]: { destinationId: 'd1', name: 'Spring launch.mp4' } }))
     app.events.mockResolvedValue([{ jobId: JOB, seq: 1, kind: 'started' }, { jobId: JOB, seq: 2, kind: 'progress', progress: 0.5 }, { jobId: JOB, seq: 3, kind: 'cancelled' }])
     await render(running)
-    expect(text()).toContain('Stopping the export…')
+    expect(text()).toContain('Stopping…')
     expect(button('Keep editing')).toBeTruthy()
   })
 
@@ -277,10 +278,10 @@ describe('while it runs and after', () => {
     ])
     for (const job of [running, { ...running, status: 'failed' as const, error: 'The upload did not arrive.' }]) {
       await render(job)
-      expect(text()).toContain('Saved to Spring launch.mp4')
-      expect(text()).toContain('Kept on this computer only.')
+      expect(text()).toContain('Saved as Spring launch.mp4')
+      expect(text()).toContain('It’s only on this computer.')
       expect(document.querySelector('.xd-local-note')?.textContent).toBe('The upload stopped: the network went away.')
-      expect(text()).not.toContain('did not finish')
+      expect(text()).not.toContain('The export stopped')
       expect(button('Show in Finder')).toBeTruthy()
       act(() => root!.unmount()); root = null
     }
@@ -296,7 +297,7 @@ describe('while it runs and after', () => {
     const rows = [...document.querySelectorAll('.xd-finished li')]
     expect(rows[0]!.textContent).toContain('Saving to Spring launch (3).mp4…')
     expect(rows[1]!.textContent).toContain('Made here. The app no longer knows where it is')
-    for (const r of rows) { expect(r.textContent).not.toContain('Saved here'); expect(r.querySelector('button')).toBeNull() }
+    for (const r of rows) { expect(r.textContent).not.toContain('Saved as'); expect(r.querySelector('button')).toBeNull() }
   })
 
   it('a kept-only file the app no longer knows: said once in the row, no error banner', async () => {
@@ -330,7 +331,7 @@ describe('while it runs and after', () => {
     // The workspace the Studio is open in: the app asks for new links there.
     setStudioWorkspace(SPACE)
     await render({ ...running, where: 'server', status: 'completed', progress: 1, downloadUrl: '/api/account/studio/file/w/exports/x/1/video.mp4', result: { bytes: 412_000_000 } })
-    await act(async () => { button('Save to your computer…').click() })
+    await act(async () => { button('Save to your computer').click() })
     await settle()
     expect(app.saveParts).toHaveBeenCalledWith(expect.objectContaining({ destinationId: 'd5', workspaceId: SPACE, videoId: VIDEO, jobId: JOB }))
     await act(async () => { emit!({ destinationId: 'other', receivedBytes: 1, totalBytes: 2 }) })
@@ -342,8 +343,8 @@ describe('while it runs and after', () => {
     await settle()
     expect(app.saveCancel).toHaveBeenCalledWith('d5')
     expect(document.querySelector('.xd-save-progress')).toBeNull()
-    expect(button('Save to your computer…').disabled).toBe(false)
-    expect(text()).not.toContain('Saved to')
+    expect(button('Save to your computer').disabled).toBe(false)
+    expect(text()).not.toContain('Saved as')
     expect(document.querySelector('[role="alert"]')).toBeNull()
   })
 
@@ -354,7 +355,7 @@ describe('while it runs and after', () => {
     const probeOk = (answer: (args: { jobId: string; destinationId: string }) => Promise<unknown>) =>
       app.saveAgain.mockImplementation(async (args: { jobId: string; destinationId: string }) => { if (!args.jobId) throw new Error('bad-request: jobId is not an id'); return answer(args) })
 
-    it('says so with the app’s sentence; Save it again… opens the panel with the same name, then shows it saved with Show in Finder', async () => {
+    it('says so with the app’s sentence; Save it somewhere else opens the panel with the same name, then shows it saved with Show in Finder', async () => {
       const id = 'save-again-1'
       app.status.mockResolvedValue(ready)
       localStorage.setItem('ni:studio:local-export-destinations', JSON.stringify({ [id]: { destinationId: 'd1', name: 'Spring launch.mp4' } }))
@@ -362,14 +363,14 @@ describe('while it runs and after', () => {
       app.pickDestination.mockResolvedValue({ destinationId: 'd2', name: 'Spring launch.mp4' })
       probeOk(async () => ({ name: 'Spring launch.mp4' }))
       const start = await render({ ...running, id, status: 'failed', error: 'The video could not be saved.' })
-      expect(text()).toContain('The video was made, but it could not be saved there')
+      expect(text()).toContain('The video was made, but it couldn’t be saved there')
       expect(text()).toContain('The old file is open in another app, so it could not be replaced.')
-      expect(text()).not.toContain('did not finish')
-      await act(async () => { button('Save it again…').click() })
+      expect(text()).not.toContain('The export stopped')
+      await act(async () => { button('Save it somewhere else').click() })
       await settle()
       expect(app.pickDestination).toHaveBeenCalledWith('Spring launch.mp4')
       expect(app.saveAgain).toHaveBeenLastCalledWith({ jobId: id, destinationId: 'd2' })
-      expect(text()).toContain('Saved to Spring launch.mp4')
+      expect(text()).toContain('Saved as Spring launch.mp4')
       await act(async () => { button('Show in Finder').click() })
       expect(app.reveal).toHaveBeenCalledWith('d2')
       expect(start).not.toHaveBeenCalled()
@@ -383,15 +384,15 @@ describe('while it runs and after', () => {
       probeOk(async () => { throw new Error('gone: The video is no longer kept on this computer. Export it again.') })
       const close = vi.fn()
       const start = await render({ ...running, id }, vi.fn(), { close })
-      await act(async () => { button('Save it again…').click() })
+      await act(async () => { button('Save it somewhere else').click() })
       await settle()
       expect(app.saveAgain).toHaveBeenCalledTimes(1)
-      expect(button('Save it again…')).toBeTruthy()
-      await act(async () => { button('Save it again…').click() })
+      expect(button('Save it somewhere else')).toBeTruthy()
+      await act(async () => { button('Save it somewhere else').click() })
       await settle()
       expect(text()).toContain('The video is no longer kept on this computer. Export it again.')
       expect(text()).not.toContain('gone:')
-      expect(button('Save it again…')).toBeUndefined()
+      expect(button('Save it somewhere else')).toBeUndefined()
       // Nothing is made again anywhere: Close, and the person exports it again if they want it.
       expect(servers()).toEqual([])
       await act(async () => { button('Close').click() })
@@ -405,9 +406,9 @@ describe('while it runs and after', () => {
       app.events.mockResolvedValue(made(id))
       app.saveAgain.mockRejectedValue(new Error('Command studio_local_export_save_again not found'))
       await render({ ...running, id, status: 'failed' })
-      expect(text()).toContain('The export did not finish on this computer')
+      expect(text()).toContain('The export stopped')
       expect(text()).toContain('The old file is open in another app')
-      expect(button('Save it again…')).toBeUndefined()
+      expect(button('Save it somewhere else')).toBeUndefined()
       expect(servers()).toEqual([])
     })
 
@@ -417,21 +418,21 @@ describe('while it runs and after', () => {
       app.events.mockResolvedValue(made(id, [{ jobId: id, seq: 4, kind: 'uploaded' }]))
       probeOk(async () => ({ name: 'x.mp4' }))
       await render({ ...running, id, status: 'completed', progress: 1, downloadUrl: '/api/account/studio/file/w/exports/x/1/video.mp4', result: { bytes: 41_900_000 } })
-      expect(text()).toContain('export is ready')
-      expect(button('Save to your computer…')).toBeTruthy()
+      expect(text()).toContain('It’s ready')
+      expect(button('Save to your computer')).toBeTruthy()
       expect(document.querySelector('.xd-local-note')?.textContent).toBe('The old file is open in another app, so it could not be replaced.')
-      expect(button('Save it again…')).toBeUndefined()
-      expect(text()).not.toContain('Saved to')
+      expect(button('Save it somewhere else')).toBeUndefined()
+      expect(text()).not.toContain('Saved as')
     })
   })
 
   it('failed on this computer: its sentence, and Export again here; no server', async () => {
     app.status.mockResolvedValue(ready)
     const start = await render({ ...running, status: 'failed', error: 'The video engine stopped: out of memory.' })
-    expect(text()).toContain('The export did not finish on this computer')
+    expect(text()).toContain('The export stopped')
     expect(text()).toContain('The video engine stopped: out of memory.')
     expect(servers()).toEqual([])
-    expect(button('Export MP4').disabled).toBe(false)
+    expect(exportButton().disabled).toBe(false)
     expect(start).not.toHaveBeenCalled()
   })
 })

@@ -1011,6 +1011,7 @@ pub fn run() {
             commands::studio_recorder::studio_recorder_control_size,
             commands::studio_recorder::studio_recorder_stop,
             commands::studio_recorder::studio_recorder_cancel,
+            commands::studio_recorder::studio_recorder_source,
             commands::studio_recorder::studio_recorder_upload,
             commands::studio_recorder::studio_recorder_segments,
             commands::studio_recorder::studio_recorder_link_live,

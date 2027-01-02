@@ -763,3 +763,88 @@ describe('the wide layout’s one right column: tabs, and views over them', () =
     expect(store.shownView(s())).not.toBe('recent')
   })
 })
+
+describe('Studio’s tab, beside Chat, Recent and Incoming', () => {
+  const s = store.getSidePanelState
+  beforeEach(() => {
+    window.localStorage.clear()
+    __resetHomeSideForTests()
+    store.resetSidePanelStore()
+    store.setSideColumn(true)
+    store.setMainFilled(true)
+  })
+
+  it('comes with a pick, and closing gives back the tab the person was on', () => {
+    store.selectSideTab('recent')
+    store.openStudioTab()
+    expect([s().studioTab, s().pageTab, store.sideCover(s())]).toEqual([true, 'studio', 'studio'])
+    store.closeStudioTab()
+    expect([s().studioTab, s().pageTab, store.sideCover(s())]).toEqual([false, 'recent', 'recent'])
+  })
+
+  it('waits while another tab shows, and closing it then moves nothing', () => {
+    store.openStudioTab()
+    store.selectSideTab('chat')
+    expect([s().studioTab, store.sideCover(s())]).toEqual([true, null])
+    store.selectSideTab('inbox')
+    store.selectSideTab('studio')
+    store.closeStudioTab()
+    expect(s().pageTab).toBe('inbox')
+    store.openStudioTab()
+    store.selectSideTab('chat')
+    store.closeStudioTab()
+    expect([s().studioTab, s().pageTab]).toEqual([false, 'chat'])
+  })
+
+  it('another pick goes to it, off the chat or the properties', () => {
+    store.openStudioTab()
+    store.selectSideTab('chat')
+    store.openStudioTab()
+    expect(s().pageTab).toBe('studio')
+    store.toggleSidePanelView('panel')
+    expect(store.shownView(s())).toBe('panel')
+    store.toggleSidePanelView('panel')
+    expect(store.shownView(s())).toBe('studio')
+    store.toggleSidePanelView('panel')
+    store.openStudioTab()
+    expect(store.shownView(s())).toBe('studio')
+  })
+
+  it('brings a hidden column back for as long as it is open, and hides it again', () => {
+    store.toggleColumn()
+    const saved = { ...window.localStorage }
+    store.openStudioTab()
+    expect([store.columnShown(s()), store.sideCover(s())]).toEqual([true, 'studio'])
+    expect({ ...window.localStorage }).toEqual(saved)
+    store.closeStudioTab()
+    expect(store.columnShown(s())).toBe(false)
+    // Another tab pressed meanwhile is the person's own choice: the column stays.
+    store.openStudioTab()
+    store.selectSideTab('chat')
+    store.closeStudioTab()
+    expect([store.columnShown(s()), s().pageTab]).toEqual([true, 'chat'])
+  })
+
+  it('Hide panel keeps what was picked: shown again, it is on Studio’s tab', () => {
+    store.openStudioTab()
+    store.toggleColumn()
+    expect([store.columnShown(s()), s().studioTab]).toEqual([false, true])
+    store.toggleColumn()
+    expect(store.sideCover(s())).toBe('studio')
+    // The same where the pick had brought the column.
+    store.closeStudioTab()
+    store.toggleColumn()
+    store.openStudioTab()
+    store.toggleColumn()
+    expect([store.columnShown(s()), s().studioTab]).toEqual([false, true])
+  })
+
+  it('the chat at full size and back keeps the tab, and which one was on', () => {
+    store.openStudioTab()
+    store.selectSideTab('chat')
+    store.setMainFilled(false)
+    expect(store.sideCover(s())).toBeNull()
+    store.setMainFilled(true)
+    expect([s().studioTab, s().pageTab]).toEqual([true, 'chat'])
+  })
+})

@@ -151,6 +151,7 @@ const APP_COMMANDS: &[&str] = &[
     "voice_stop",
     "auth_web_session_cmd",
     "studio_recorder_cancel",
+    "studio_recorder_source",
     "studio_recorder_discard",
     "studio_recorder_hide_control",
     "studio_recorder_permissions",

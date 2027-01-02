@@ -10,15 +10,32 @@ import { Icon, type IconName } from './icons';
 export function IconButton({ icon, label, ...props }: {icon: IconName; label: string} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" title={label} aria-label={label} {...props}><Icon name={icon}/></button>;
 }
-export function Slider({label, value, min = 0, max, step = 1, unit = '', resetValue, onChange}: {label: string; value: number; min?: number; max: number; step?: number; unit?: string; resetValue?:number; onChange: (n: number) => void}) {
-  const inputId=React.useId(),reset=Math.min(max,Math.max(min,resetValue??min));
-  return <div className="field"><label className="field-label" htmlFor={inputId}>{label}<output>{Math.round(value * 100) / 100}{unit}</output></label><div className="slider-row"><input id={inputId} type="range" aria-label={label} value={value} min={min} max={max} step={step} onKeyDown={e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key))e.stopPropagation();}} onChange={(e) => onChange(Number(e.target.value))}/><button type="button" className="slider-reset" title={`Reset ${label}`} aria-label={`Reset ${label}`} disabled={value===reset} onClick={()=>onChange(reset)}><Icon name="undo" size={14}/></button></div></div>;
+/** One setting on one line: its name, a slider, the value, and a way back once it was changed. `name`: said in full to a screen reader where the shown label is short. */
+export function Slider({label, name = label, value, min = 0, max, step = 1, unit = '', resetValue, onChange}: {label: string; name?: string; value: number; min?: number; max: number; step?: number; unit?: string; resetValue?:number; onChange: (n: number) => void}) {
+  const inputId=React.useId(),reset=Math.min(max,Math.max(min,resetValue??min)),at=max>min?Math.min(100,Math.max(0,(value-min)/(max-min)*100)):0;
+  return <div className="sx-f sx-slide"><label className="sx-l" htmlFor={inputId}>{label}</label><span className="sx-v"><input id={inputId} className="sx-range" type="range" aria-label={name} style={{['--at' as string]:`${at}%`}} value={value} min={min} max={max} step={step} onKeyDown={e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key))e.stopPropagation();}} onChange={(e) => onChange(Number(e.target.value))}/><output>{Math.round(value * 100) / 100}{unit}</output><button type="button" className="sx-back" title={`Reset ${name}`} aria-label={`Reset ${name}`} disabled={value===reset} onClick={()=>onChange(reset)}><Icon name="undo" size={14}/></button></span></div>;
 }
-export function NumberField({label, value, min = 0, max, step = .1, onChange}: {label: string; value: number; min?: number; max: number; step?: number; onChange: (n: number) => void}) {
-  return <label>{label}<input type="number" aria-label={label} min={min} max={max} step={step} value={Math.round(value * 1000) / 1000} onChange={(e) => { if (e.target.value !== '') { const n = Number(e.target.value); if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n))); } }}/></label>;
+export function NumberField({label, name = label, value, min = 0, max, step = .1, unit, onChange}: {label: string; name?: string; value: number; min?: number; max: number; step?: number; unit?: string; onChange: (n: number) => void}) {
+  return <label className="sx-f sx-num"><span className="sx-l">{label}</span><span className="sx-in"><input type="number" aria-label={name} min={min} max={max} step={step} value={Math.round(value * 1000) / 1000} onChange={(e) => { if (e.target.value !== '') { const n = Number(e.target.value); if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n))); } }}/>{unit ? <i>{unit}</i> : null}</span></label>;
 }
-export function Toggle({label, checked, onChange}: {label: string; checked: boolean; onChange: (v: boolean) => void}) {
-  return <label className="toggle-row">{label}<input className="toggle" type="checkbox" aria-label={label} checked={checked} onChange={(e) => onChange(e.target.checked)}/></label>;
+export function Toggle({label, name = label, checked, onChange, disabled, mixed, hint}: {label: React.ReactNode; name?: React.ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; mixed?: boolean; hint?: string}) {
+  return <label className="sx-f sx-switch"><span className="sx-main">{label}{hint ? <small className="sx-s">{hint}</small> : null}</span><input className="toggle" type="checkbox" role={mixed ? undefined : 'switch'} aria-label={typeof name === 'string' ? name : undefined} aria-checked={mixed ? 'mixed' : checked} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)}/></label>;
+}
+/** A setting's name beside its control (a list, a field, a color). */
+export function Field({label, children}: {label: string; children: React.ReactNode}) {
+  return <label className="sx-f"><span className="sx-l">{label}</span><span className="sx-v">{children}</span></label>;
+}
+/** Two to four choices in one pill. */
+export function Segments<T extends string>({label, value, options, onChange, disabled}: {label: string; value: T | null; options: readonly (readonly [T, string])[]; onChange: (value: T) => void; disabled?: boolean}) {
+  return <span className="sx-seg" role="group" aria-label={label}>{options.map(([id, words]) => <button type="button" key={id} aria-pressed={value === id} disabled={disabled} onClick={() => onChange(id)}>{words}</button>)}</span>;
+}
+/** A group of settings under a small heading. */
+export function Section({title, children, end}: {title?: string; children: React.ReactNode; end?: React.ReactNode}) {
+  return <section className="sx-sec">{title ? <div className="sx-row"><h3 className="sx-h">{title}</h3>{end ? <span className="sx-push">{end}</span> : null}</div> : null}{children}</section>;
+}
+/** Settings most people never open. */
+export function Fold({title, children, open}: {title: string; children: React.ReactNode; open?: boolean}) {
+  return <details className="sx-sec sx-folded" open={open}><summary><Icon name="chevronRight" size={14}/><h3 className="sx-h">{title}</h3></summary><div>{children}</div></details>;
 }
 /**
  * A Studio dialog, made the way the app makes its dialogs (src/components/ui/dialog): Radix's dialog, its overlay

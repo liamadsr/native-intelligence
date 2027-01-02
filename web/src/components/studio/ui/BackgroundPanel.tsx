@@ -4,7 +4,7 @@ import { defaultPresentation, type EditorAsset, type EditorProject } from '@/lib
 import { assetUrl } from '@/lib/studio/engine/api';
 import { STUDIO_API } from '../studio-env';
 import { request } from './client';
-import { Slider } from './controls';
+import { Field, Section, Segments, Slider } from './controls';
 
 type Presentation = EditorProject['presentation'];
 type Kind = 'image' | 'gradient' | 'color' | 'none';
@@ -32,9 +32,9 @@ function looks(short: number): { id: string; name: string; apply: (p: Presentati
 /**
  * The whole look on one page: pick a background, then shape the screen on top of it (space around, corners, shadow).
  */
-export function BackgroundPanel({ project, change, busy, importMedia }: {
+export function BackgroundPanel({ project, change, busy, importMedia, savedLooks }: {
   project: EditorProject; change: (fn: (p: EditorProject) => EditorProject) => void; busy: boolean;
-  importMedia: (kind: 'image') => void;
+  importMedia: (kind: 'image') => void; savedLooks?: React.ReactNode;
 }) {
   const p = project.presentation, bg = p.background, short = Math.min(project.output.width, project.output.height);
   const update = (fn: (p: Presentation) => Presentation) => change(s => ({ ...s, presentation: fn(s.presentation) }));
@@ -57,70 +57,49 @@ export function BackgroundPanel({ project, change, busy, importMedia }: {
   const pickImage = (asset: EditorAsset) => change(s => ({ ...s, assets: s.assets.some(a => a.id === asset.id) ? s.assets : [...s.assets, asset],
     presentation: roomy({ ...s.presentation, background: { ...s.presentation.background, kind: 'image', assetId: asset.id } }) }));
   const presets = looks(short);
-  const [more, setMore] = React.useState(false);
 
-  return <div className="bg-panel">
-    <h2>Look</h2>
-    <div className="bg-looks" role="group" aria-label="Looks">
+  const swatch = (key: string, label: string, on: boolean, background: string, pick: () => void) => <button type="button" key={key} className="sx-sw" aria-label={label} title={label} aria-pressed={on} style={{ background }} onClick={pick} />;
+  const blend = (on: string, i: number, [a, b]: readonly [string, string]) => swatch(a + b, `${on} ${i + 1}`, bg.kind === 'gradient' && bg.color === a && bg.color2 === b, `linear-gradient(135deg,${a},${b})`, () => { setShown('gradient'); setBackground({ kind: 'gradient', color: a, color2: b, angle: 135 }); });
+
+  return <>
+    <div className="sx-looks" role="group" aria-label="Looks">
       {presets.map(look => { const preview = look.apply(p), pad = preview.padding / short, radius = preview.radius / short;
-        return <button key={look.id} className="bg-look" onClick={() => update(look.apply)} aria-label={`Apply the ${look.name} look`}>
-          <span className="bg-look-canvas" style={{ background: preview.background.kind === 'none' ? '#000' : preview.background.kind === 'solid' ? preview.background.color
+        return <button type="button" key={look.id} className="sx-look" onClick={() => update(look.apply)} aria-label={`Use the ${look.name} look`}>
+          <span className="sx-look-pic" style={{ background: preview.background.kind === 'none' ? '#000' : preview.background.kind === 'solid' ? preview.background.color
             : preview.background.kind === 'gradient' ? `linear-gradient(${preview.background.angle}deg,${preview.background.color},${preview.background.color2})`
             : wallpaperAsset ? `center/cover url(${assetUrl(wallpaperAsset)})` : '#333' }}>
-            <span className="bg-look-screen" style={{ inset: `${Math.min(30, pad * 160)}%`, borderRadius: Math.max(1, radius * 60), boxShadow: preview.shadow.opacity ? `0 3px 10px rgba(0,0,0,${preview.shadow.opacity})` : 'none' }} />
-          </span>
-          <span>{look.name}</span>
-        </button>; })}
+            <i style={{ inset: `${Math.min(30, pad * 160)}%`, borderRadius: Math.max(1, radius * 60), boxShadow: preview.shadow.opacity ? `0 3px 10px rgba(0,0,0,${preview.shadow.opacity})` : 'none' }} />
+          </span>{look.name}</button>; })}
     </div>
 
-    <h3>Background</h3>
-    <div className="segmented bg-kinds" role="tablist" aria-label="Background type">
-      {(['image', 'gradient', 'color', 'none'] as const).map(name => <button key={name} role="tab" aria-selected={shown === name} className={shown === name ? 'active' : ''}
-        onClick={() => { setShown(name); if (name === 'none') set({ background: { ...bg, kind: 'none' } }); if (name === 'color') setBackground({ kind: 'solid' }); if (name === 'gradient') setBackground({ kind: 'gradient' });
-          if (name === 'image' && (wallpaperAsset?.kind === 'image')) setBackground({ kind: 'image', assetId: wallpaperAsset.id }); }}>
-        {name === 'image' ? 'Image' : name === 'gradient' ? 'Gradient' : name === 'color' ? 'Color' : 'None'}</button>)}
-    </div>
-    {shown === 'image' ? <>
-      <div className="bg-own">
-        <span className="field-label">Your images</span>
-        <div className="palette-grid">
-          {yourImages.map(a => <button key={a.id} className={`swatch ${a.id === bg.assetId && bg.kind === 'image' ? 'active' : ''}`} style={{ backgroundImage: `url(${assetUrl(a)})`, backgroundSize: 'cover' }}
-            aria-label={`Use ${a.name} as background`} title={a.name} onClick={() => pickImage(a)} />)}
-          <button className="swatch bg-upload" disabled={busy} onClick={() => importMedia('image')} aria-label="Upload an image" title="Upload an image"><Icon name="plus"/></button>
-        </div>
-        {!yourImages.length ? <p className="hint">Upload an image, or add one from the Browser. Images you add are kept in the Studio library for every video.</p> : null}
-      </div>
-      <div className="bg-own bg-starters">
-        <span className="field-label">Built in</span>
-        <div className="palette-grid">{starters.map(([a, b]) => <button key={a + b} className={`swatch ${bg.kind === 'gradient' && bg.color === a && bg.color2 === b ? 'active' : ''}`}
-          aria-label={`Built-in background ${a} to ${b}`} style={{ background: `linear-gradient(135deg,${a},${b})` }} onClick={() => { setShown('gradient'); setBackground({ kind: 'gradient', color: a, color2: b, angle: 135 }); }} />)}</div>
-      </div>
-    </> : null}
-    {shown === 'gradient' ? <><div className="palette-grid">{gradients.map(([a, b], i) => <button key={i} className={`swatch ${bg.kind === 'gradient' && bg.color === a && bg.color2 === b ? 'active' : ''}`}
-      aria-label={`Gradient ${i + 1}`} style={{ background: `linear-gradient(135deg,${a},${b})` }} onClick={() => setBackground({ kind: 'gradient', color: a, color2: b, angle: 135 })} />)}</div>
-      <div className="bg-inline"><input type="color" aria-label="First gradient color" value={bg.color.slice(0, 7)} onChange={e => setBackground({ kind: 'gradient', color: e.target.value })} />
-        <input type="color" aria-label="Second gradient color" value={bg.color2.slice(0, 7)} onChange={e => setBackground({ kind: 'gradient', color2: e.target.value })} />
-        <div className="bg-inline-slider"><Slider resetValue={135} label="Angle" value={bg.angle} max={360} unit="°" onChange={n => setBackground({ angle: n })} /></div></div></> : null}
-    {shown === 'color' ? <div className="palette-grid">{colors.map(c => <button key={c} className={`swatch ${bg.kind === 'solid' && bg.color.toLowerCase() === c ? 'active' : ''}`}
-      aria-label={`Color ${c}`} style={{ background: c }} onClick={() => setBackground({ kind: 'solid', color: c })} />)}
-      <label className="swatch bg-custom-color" title="Custom color"><input type="color" aria-label="Custom background color" value={bg.color.slice(0, 7)} onChange={e => setBackground({ kind: 'solid', color: e.target.value })} /></label></div> : null}
-    {shown === 'none' ? <p className="hint">Just the recording, edge to edge.</p> : null}
-    {bg.kind === 'image' ? <Slider label="Blur" value={p.blur} max={100} unit=" px" onChange={n => set({ blur: n })} /> : null}
+    <Section title="Background">
+      <Segments label="Background" value={shown} options={[['image', 'Picture'], ['gradient', 'Blend'], ['color', 'Color'], ['none', 'None']]} onChange={name => {
+        setShown(name); if (name === 'none') set({ background: { ...bg, kind: 'none' } }); if (name === 'color') setBackground({ kind: 'solid' }); if (name === 'gradient') setBackground({ kind: 'gradient' });
+        if (name === 'image' && wallpaperAsset?.kind === 'image') setBackground({ kind: 'image', assetId: wallpaperAsset.id }); }} />
+      {shown === 'image' ? <>
+        <div className="sx-swg">{yourImages.map(a => <button type="button" key={a.id} className="sx-sw" aria-pressed={a.id === bg.assetId && bg.kind === 'image'} style={{ background: `center/cover url(${assetUrl(a)})` }} aria-label={`Use ${a.name} as background`} title={a.name} onClick={() => pickImage(a)} />)}
+          <button type="button" className="sx-sw sx-addsw" disabled={busy} onClick={() => importMedia('image')} aria-label="Add a picture" title="Add a picture"><Icon name="plus"/></button></div>
+        {!yourImages.length ? <p className="sx-s">Add a picture. It’s kept for every video in this workspace.</p> : null}
+        <p className="sx-s">Ready to use</p><div className="sx-swg">{starters.map((pair, i) => blend('Ready-made background', i, pair))}</div></> : null}
+      {shown === 'gradient' ? <><div className="sx-swg">{gradients.map((pair, i) => blend('Blend', i, pair))}</div>
+        <Field label="Your own"><input type="color" className="sx-sw is-small" aria-label="First blend color" value={bg.color.slice(0, 7)} onChange={e => setBackground({ kind: 'gradient', color: e.target.value })} /><input type="color" className="sx-sw is-small" aria-label="Second blend color" value={bg.color2.slice(0, 7)} onChange={e => setBackground({ kind: 'gradient', color2: e.target.value })} /></Field>
+        <Slider resetValue={135} label="Angle" value={bg.angle} max={360} unit="°" onChange={n => setBackground({ angle: n })} /></> : null}
+      {shown === 'color' ? <div className="sx-swg">{colors.map(c => swatch(c, `Color ${c}`, bg.kind === 'solid' && bg.color.toLowerCase() === c, c, () => setBackground({ kind: 'solid', color: c })))}
+        <label className="sx-sw sx-any" title="Any color"><input type="color" aria-label="Any background color" value={bg.color.slice(0, 7)} onChange={e => setBackground({ kind: 'solid', color: e.target.value })} /></label></div> : null}
+      {shown === 'none' ? <p className="sx-s">The video fills the whole frame.</p> : null}
+      {bg.kind === 'image' ? <Slider label="Blur" name="Background blur" value={p.blur} max={100} onChange={n => set({ blur: n })} /> : null}
+    </Section>
 
-    <h3>Screen</h3>
-    <Slider label="Space around" value={p.padding} max={500} unit=" px" resetValue={0} onChange={n => set({ padding: n })} />
-    <Slider label="Corners" value={p.radius} max={300} unit=" px" resetValue={0} onChange={n => set({ radius: n })} />
-    <div className="radius-presets" aria-label="Corner presets">{[0, 12, 24, 40, 64].map(radius => <button key={radius} className={p.radius === radius ? 'active' : ''} aria-pressed={p.radius === radius}
-      onClick={() => set({ radius })}>{radius === 0 ? 'Square' : radius}</button>)}</div>
-    <Slider label="Shadow" value={Math.round(p.shadow.opacity * 100)} max={100} unit="%" resetValue={0} onChange={n => update(current => ({ ...current, shadow: { ...current.shadow, opacity: n / 100,
-      blur: current.shadow.blur || clamp(short * 0.03, 200), distance: current.shadow.distance || clamp(short * 0.01, 200) } }))} />
-    <button className="bg-more" aria-expanded={more} onClick={() => setMore(value => !value)}><Icon name={more ? 'chevron' : 'chevronRight'} size={14}/>More</button>
-    {more ? <div className="bg-more-body">
-      <Slider resetValue={defaultPresentation.shadow.blur} label="Shadow softness" value={p.shadow.blur} max={200} unit=" px" onChange={n => set({ shadow: { ...p.shadow, blur: n } })} />
-      <Slider resetValue={defaultPresentation.shadow.distance} label="Shadow distance" value={p.shadow.distance} max={200} unit=" px" onChange={n => set({ shadow: { ...p.shadow, distance: n } })} />
-      <Slider resetValue={defaultPresentation.shadow.angle} label="Shadow direction" value={p.shadow.angle} max={360} unit="°" onChange={n => set({ shadow: { ...p.shadow, angle: n } })} />
-      <Slider label="Extra inset" value={p.inset} max={200} unit=" px" resetValue={0} onChange={n => set({ inset: n })} />
-      <button className="full-button" onClick={() => set({ ...defaultPresentation, background: { ...defaultPresentation.background }, shadow: { ...defaultPresentation.shadow } })}>Reset look</button>
-    </div> : null}
-  </div>;
+    <Section title="Frame">
+      <Slider label="Space around" value={p.padding} max={500} resetValue={0} onChange={n => set({ padding: n })} />
+      <Slider label="Corners" value={p.radius} max={300} resetValue={0} onChange={n => set({ radius: n })} />
+      <Slider label="Shadow" value={Math.round(p.shadow.opacity * 100)} max={100} unit="%" resetValue={0} onChange={n => update(current => ({ ...current, shadow: { ...current.shadow, opacity: n / 100,
+        blur: current.shadow.blur || clamp(short * 0.03, 200), distance: current.shadow.distance || clamp(short * 0.01, 200) } }))} />
+      <Slider resetValue={defaultPresentation.shadow.blur} label="Shadow blur" value={p.shadow.blur} max={200} onChange={n => set({ shadow: { ...p.shadow, blur: n } })} />
+      <Slider resetValue={defaultPresentation.shadow.distance} label="Shadow distance" value={p.shadow.distance} max={200} onChange={n => set({ shadow: { ...p.shadow, distance: n } })} />
+      <Slider resetValue={defaultPresentation.shadow.angle} label="Shadow angle" value={p.shadow.angle} max={360} unit="°" onChange={n => set({ shadow: { ...p.shadow, angle: n } })} />
+      <Slider label="Extra inset" value={p.inset} max={200} resetValue={0} onChange={n => set({ inset: n })} />
+    </Section>
+    {savedLooks ? <Section title="Saved looks">{savedLooks}</Section> : null}
+  </>;
 }
