@@ -36,6 +36,7 @@
  *
  * Server only.
  */
+import { nameVisits, touchVisit } from '@/lib/site-visits/link'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { apiError, badRequest, notFound, rateLimited, serverError } from '@/lib/api-errors'
 import { readWorkingHours } from '@/lib/availability/schedule'
@@ -333,6 +334,12 @@ function bookFailure(result: LinkBookingFailure): Response {
   }
 }
 
+/** Their visit on the business's website, if that is where they came from (src/lib/site-visits). Never throws. */
+async function booked(db: SupabaseClient, workspaceId: string, request: Request, bookingId: string, now: number): Promise<void> {
+  await touchVisit(db, { workspaceId }, 'booked', request.headers, null, { booking_id: bookingId }, now)
+  await nameVisits(db, workspaceId)
+}
+
 /** POST /api/public/booking-links/<profile>/<slug>/book. Body: { start, name, email?, phone?, answers?, note?, time_zone?, pass? (a gated link's, ./form-gate.ts), website (honeypot) }. */
 export async function handleBookLink(request: Request, profile: string, slug: string, deps: LinkPublicDeps): Promise<Response> {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
@@ -390,6 +397,7 @@ export async function handleBookLink(request: Request, profile: string, slug: st
     if (made instanceof Response) return made
     forgetLink(link.id)
     const b = made.booking
+    await booked(deps.supabase, link.workspaceId, request, b.id, now)
     const out: PublicLinkBooked = {
       ok: true,
       status: 'requested',
@@ -441,6 +449,7 @@ export async function handleBookLink(request: Request, profile: string, slug: st
   }
   forgetLink(link.id)
   const b = result.booking
+  await booked(deps.supabase, link.workspaceId, request, b.id, now)
   const out: PublicLinkBooked = {
     ok: true,
     status: b.state === 'confirmed' ? 'confirmed' : b.state === 'requested' ? 'requested' : 'booking',

@@ -1,8 +1,10 @@
 'use client'
 
 /**
- * SEO's Search performance page: what Google Search Console and Google
- * Analytics know about how people find the workspace's site. Drawn by the
+ * SEO's Search performance page: what Google Search Console knows about how
+ * people find the workspace's site. Who then comes is on the Website page,
+ * under Visitors (components/site-visits); Google Analytics' property is
+ * still chosen here, for Opportunities, the agent and Visitors' older months. Drawn by the
  * page card (components/chat-cards/pages/seo-search-card.tsx), which keeps
  * the tab; the period, the "contains" filter and the pickers are transient.
  * Google's data is free: no spend line, no lookups, no cost dialogs. The
@@ -15,10 +17,8 @@
  *   Ready      the page's first row (DETAIL_TAB_ROW, in the card's corner
  *              and outside a card alike, as a project's sections; Liam,
  *              11-23: "everything looks the same as the projects page"):
- *              four tabs (the card's), Queries, Pages (./performance-tab.tsx),
- *              Opportunities (./opportunities-tab.tsx) and Analytics
- *              (./analytics-tab.tsx, optional, with its own small setup
- *              block), and at its end the period (7 days to 12 months,
+ *              three tabs (the card's), Queries, Pages (./performance-tab.tsx)
+ *              and Opportunities (./opportunities-tab.tsx), and at its end the period (7 days to 12 months,
  *              default 28; its short words where the row is narrow); then
  *              "<site> · chosen by <name>" and the tab in force.
  *   Header     the "…" menu (in a card, at the card header's right): change
@@ -45,20 +45,18 @@ import { CenteredError, CenteredLoader } from '../load-states'
 import { SeoHeaderMore, useInCard } from '../shared/header-controls'
 import { FilterChips, TabPills } from '../shared/tab-pills'
 import { clearSite, fetchGoogleStatus } from './api'
-import { AnalyticsTab } from './analytics-tab'
 import { DEFAULT_PERIOD, SEARCH_PERIODS, isMine, siteLabel, type SearchPeriod } from './helpers'
 import { OpportunitiesTab } from './opportunities-tab'
 import { PerformanceTab } from './performance-tab'
 import { ChoosePicker, ConnectBlock, ReconnectBlock, type ConnectFn } from './setup'
 
-export const SEARCH_TABS = ['queries', 'pages', 'opportunities', 'analytics'] as const
+export const SEARCH_TABS = ['queries', 'pages', 'opportunities'] as const
 export type SearchTab = (typeof SEARCH_TABS)[number]
 
 const TAB_LABEL: Record<SearchTab, string> = {
   queries: 'Queries',
   pages: 'Pages',
   opportunities: 'Opportunities',
-  analytics: 'Analytics',
 }
 
 const SEARCH_TAB_ITEMS = SEARCH_TABS.map((id) => ({ id, label: TAB_LABEL[id] }))
@@ -255,10 +253,8 @@ export function SearchPerformancePage({ tab, onTab, onCount }: SearchPerformance
               onConnect={connect}
               onChooseSite={chooseSite}
               onSetupGone={reread}
-              onOpenAnalytics={() => onTab('analytics')}
+              onChooseProperty={chooseProperty}
             />
-          ) : activeTab === 'analytics' ? (
-            <AnalyticsTab status={status.analytics} period={period} connecting={connecting} onConnect={connect} onChooseProperty={chooseProperty} onStatusChanged={reread} />
           ) : (
             <PerformanceTab
               key={activeTab}

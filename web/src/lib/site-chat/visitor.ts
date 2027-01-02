@@ -14,6 +14,7 @@
  * ids of people, no summaries and nothing written for the business. Logs ids
  * and outcomes, never words.
  */
+import { nameVisits, touchVisit } from '@/lib/site-visits/link'
 import { apiError, badRequest, notFound, rateLimited, serverError } from '@/lib/api-errors'
 import { agentMayAnswer, answerThread, putToPeople } from './answer'
 import { askForTime } from './booking'
@@ -82,6 +83,7 @@ interface Ctx {
   known: boolean
   now: number
   deps: VisitorDeps
+  headers?: Headers
 }
 
 /** The body, up to `max` bytes; null when there is more. What the browser says its length is isn't believed: it may say nothing. */
@@ -135,7 +137,7 @@ export async function visitorCall(request: Request, key: string, db: Db, deps: V
     if (!pass.trial && (site.state !== 'on' || !site.origins.includes(pass.origin))) return CLOSED()
     if (!isVisitor(body.visitor)) return badRequest('Open the chat again.')
 
-    const c: Ctx = { db, site, pass, visitor: hashVisitor(site.id, body.visitor), connection: hashConnection(site.id, connectionOf(request.headers)), known: connectionOf(request.headers) !== 'unknown', now, deps }
+    const c: Ctx = { db, site, pass, visitor: hashVisitor(site.id, body.visitor), connection: hashConnection(site.id, connectionOf(request.headers)), known: connectionOf(request.headers) !== 'unknown', now, deps, headers: request.headers }
     if (!pass.trial && (await isBlocked(db, site.id, c.visitor, c.connection, now))) return CLOSED()
     if (form) return await photo(c, form)
     switch (body.do) {
@@ -303,6 +305,9 @@ async function route(c: Ctx, t: Thread, text: string, hasPhoto: boolean): Promis
   else await updateThread(db, t, { need }, { state: 'waiting' })
 }
 
+/** Their visit on the website, for the Visitors page. Never throws. */
+const onVisit = (c: Ctx, body: Record<string, unknown>, t: Thread) => (c.pass.trial || !c.headers ? Promise.resolve() : touchVisit(c.db, c.site, 'chat', c.headers, body.visit, { thread_id: t.id }, c.now))
+
 async function send(c: Ctx, body: Record<string, unknown>): Promise<Response> {
   const clientId = typeof body.id === 'string' && /^[A-Za-z0-9_-]{8,60}$/.test(body.id) ? body.id : null
   if (!clientId) return badRequest('That message can’t be sent.')
@@ -338,6 +343,8 @@ async function send(c: Ctx, body: Record<string, unknown>): Promise<Response> {
     if (t.state === 'person') await tellHolder(c.db, c.site, now)
   } else await route(c, now, text, kept.length > 0)
   if (t.contactId) await chatToLeads(c.db, c.site, now, String(made.id), at)
+  await onVisit(c, body, t)
+  if (t.contactId) await nameVisits(c.db, c.site.workspaceId)
   console.info(`[site-chat] thread=${t.id} message=${made.id}`)
   return Response.json({ ok: true, ...(await view(c, await getThread(c.db, c.site.workspaceId, t.id), typeof body.seen === 'number' ? body.seen : 0, false)) })
 }
@@ -370,6 +377,10 @@ async function details(c: Ctx, body: Record<string, unknown>): Promise<Response>
   else if (typeof body.start === 'string' && (await offeredTime(c, t, body.start))) await picked(c, now, body.start, cast.owner)
   else if (t.state !== 'person') await addMessage(c.db, t, { author: 'agent', body: thanksWords(firstName(name), known, cast.owner, t.state === 'waiting'), clientId: line ? `thanks:${line.id}` : null })
   await chatToLeads(c.db, c.site, (await getThread(c.db, c.site.workspaceId, t.id)) ?? now, String(wrote?.id ?? line?.id ?? t.id), at)
+  if (!c.pass.trial) {
+    await onVisit(c, body, t)
+    await nameVisits(c.db, c.site.workspaceId)
+  }
   return Response.json({ ok: true, ...(await view(c, await getThread(c.db, c.site.workspaceId, t.id), typeof body.seen === 'number' ? body.seen : 0, false)) })
 }
 

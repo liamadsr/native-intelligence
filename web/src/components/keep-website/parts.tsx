@@ -107,7 +107,7 @@ export function Switcher<T extends string>({ label, value, options, onChange }: 
           role="radio"
           aria-checked={value === o.id}
           onClick={() => value !== o.id && onChange(o.id)}
-          className="h-7 rounded-full px-3 text-[13px] text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-background aria-checked:font-medium aria-checked:text-foreground aria-checked:shadow-sm sm:px-3.5"
+          className="h-7 whitespace-nowrap rounded-full px-3 text-[13px] text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-background aria-checked:font-medium aria-checked:text-foreground aria-checked:shadow-sm sm:px-3.5"
         >
           {o.label}
         </button>

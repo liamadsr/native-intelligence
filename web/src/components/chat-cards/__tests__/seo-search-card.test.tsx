@@ -409,7 +409,7 @@ describe('SeoSearchCard: Pages', () => {
 })
 
 describe('SeoSearchCard: Opportunities', () => {
-  it('two lists with captions, and without Analytics one line pointing to its tab', async () => {
+  it('two lists with captions, and without Analytics one line that leads to choosing its property', async () => {
     store.update('seo-s', { tab: 'opportunities' })
     await render()
     expect(posted('/opportunities')[0].body).toMatchObject({ limit: 25, start_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), end_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
@@ -417,8 +417,8 @@ describe('SeoSearchCard: Opportunities', () => {
     expect(q('[data-seo-search-striking="speckled glaze bowls"]')!.textContent).toBe('speckled glaze bowls/shop/bowls11.73,900')
     expect(q('[data-seo-search-low-ctr="handmade ceramic mugs"]')!.textContent).toContain('1.3%usually 3.1%')
     expect(q('[data-seo-search-pages-unavailable]')!.textContent).toContain('Google Analytics adds a third list here')
-    await click('[data-seo-search-open-analytics]')
-    expect(store.state('seo-s').tab).toBe('analytics')
+    await click('[data-seo-search-choose-property]')
+    expect(q('[data-seo-search-page]')!.dataset.seoSearchState).toBe('pick-analytics')
   })
 
   it('pages scored with Analytics; an unscored one is a dash, never zero', async () => {
@@ -455,62 +455,6 @@ describe('SeoSearchCard: Opportunities', () => {
     await render()
     expect(q('[data-seo-search-nothing]')!.textContent).toContain('Nothing stands out right now')
     expect(q('[data-seo-search-section]')).toBeNull()
-  })
-})
-
-describe('SeoSearchCard: Analytics', () => {
-  it('not connected: its own small connect block; the rest of the page carries on', async () => {
-    routes['/api/account/seo/google/status'] = { ...READY, analytics: none }
-    store.update('seo-s', { tab: 'analytics' })
-    await render()
-    expect(q('[data-seo-search-site]')).not.toBeNull()
-    await click('[data-seo-search-connect-button]')
-    expect(hoisted.connect).toHaveBeenCalledWith('google', 'analytics', undefined)
-  })
-
-  it('the overview: tiles with change, the daily trend over every day of the window', async () => {
-    store.update('seo-s', { tab: 'analytics' })
-    await render()
-    expect(posted('/analytics/report')[0].body).toMatchObject({ report: 'organic_overview', trend: 'daily' })
-    expect(q('[data-seo-search-property]')!.textContent).toBe('Fernhill Studio website · chosen by Mara Lindqvist')
-    expect(all('[data-seo-tile]').map((t) => t.textContent)).toEqual(['1,912Visits from searchUp 9%', '1,540PeopleUp 3%', '63%EngagedUp 3.6 points', '141Key eventsDown 6%'])
-    // Three days in the window, the missing middle one a zero (the report is not limited).
-    expect(q('[data-seo-trend]')!.textContent).toContain('Nov 11')
-    expect(q('[data-seo-search-limited]')).toBeNull()
-  })
-
-  it('a table from the report’s own columns: a host and a path joined into a link, labels from the map, a withheld number a dash', async () => {
-    store.update('seo-s', { tab: 'analytics' })
-    await render()
-    await click('[data-seo-filter="organic_landing_pages"]')
-    expect(posted('/analytics/report').at(-1)!.body).toMatchObject({ report: 'organic_landing_pages', limit: 50 })
-    const header = q('[data-seo-search-analytics-report="organic_landing_pages"] [aria-hidden]')!
-    expect(Array.from(header.children).map((c) => c.textContent)).toEqual(['Landing page', 'Visits', 'Engaged', 'Revenue'])
-    const row = q('[data-seo-search-analytics-row="0"]')!
-    expect(row.querySelector('a')!.href).toBe('https://fernhillstudio.example/shop/mugs')
-    expect(row.textContent).toBe('/shop/mugs40265%—')
-    expect(row.lastElementChild!.getAttribute('title')).toBe('Google withheld this number for this property')
-    expect(q('[data-seo-search-limited]')!.textContent).toBe('Google is still processing some of this. A missing row is unknown, not zero.')
-  })
-
-  it('measurement health: a checklist of what is set up and what is missing', async () => {
-    store.update('seo-s', { tab: 'analytics' })
-    await render()
-    await click('[data-seo-filter="measurement_health"]')
-    expect(all('[data-seo-search-health]').map((i) => `${i.dataset.seoSearchHealth}:${i.dataset.ok}`)).toEqual([
-      'no_web_stream:yes',
-      'enhanced_measurement_disabled:yes',
-      'site_search_measurement_disabled:yes',
-      'no_key_events_configured:no',
-    ])
-    expect(q('[data-seo-search-health="no_key_events_configured"]')!.textContent).toContain('No key events are set up')
-  })
-
-  it('a property no longer readable: says so and offers choosing a property', async () => {
-    answer = (method, path, body) => (path.endsWith('/analytics/report') ? fail(403, 'NO_ACCESS', { product: 'analytics' }) : defaultAnswer(method, path, body))
-    store.update('seo-s', { tab: 'analytics' })
-    await render()
-    expect(q('[data-seo-search-no-access="analytics"]')!.textContent).toContain('Your Google account can no longer read this property')
   })
 })
 

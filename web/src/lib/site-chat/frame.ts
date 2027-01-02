@@ -3,7 +3,7 @@ import { inkOn, type SiteChat } from './types'
 
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 /** Bumped with public/site-chat-ui, so a browser never runs an old script on a new page. */
-const V = '1'
+const V = '2'
 
 export function chatPage(site: Pick<SiteChat, 'key' | 'origins' | 'look'>): Response {
   const { look } = site

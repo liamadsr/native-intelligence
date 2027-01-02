@@ -100,7 +100,9 @@ export async function lookPass(db: Db, deps: { read?: typeof readSite; fetchPage
   const now = (deps.now ?? Date.now)()
   const at = new Date(now).toISOString()
   const out = { read: 0, gone: 0 }
-  for (const site of (await sitesWhere(db, 'on')).filter((s) => (deps.on ?? siteChatOn)(s.workspaceId))) {
+  // A chat that isn’t on still has its line looked for, where that line counts the visitors.
+  const counted = [...(await sitesWhere(db, 'off')), ...(await sitesWhere(db, 'setup'))].filter((s) => s.counting)
+  for (const site of [...(await sitesWhere(db, 'on')), ...counted].filter((s) => (deps.on ?? siteChatOn)(s.workspaceId))) {
     try {
       const home = site.origins[0]
       if (!home) continue
@@ -118,7 +120,7 @@ export async function lookPass(db: Db, deps: { read?: typeof readSite; fetchPage
       // A page that doesn't open says nothing; a script loaded by another script can't be seen here.
       if (!page?.text || page.text.includes(site.key) || /googletagmanager\.com|\/_next\/static\//.test(page.text)) continue
       if (!site.goneAt) await updateSite(db, site.workspaceId, { gone_at: at })
-      else if (now - Date.parse(site.goneAt) > 20 * 3_600_000) {
+      else if (site.state === 'on' && now - Date.parse(site.goneAt) > 20 * 3_600_000) {
         await updateSite(db, site.workspaceId, { told_gone_at: at })
         const to = await (deps.emailOf ?? (async (id) => (await db.auth.admin.getUserById(id)).data.user?.email ?? null))((await withOwnerHere(db, site)).createdBy)
         const m = goneMail(site)

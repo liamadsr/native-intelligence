@@ -204,7 +204,7 @@ export const CARD_PAGES: readonly CardPage[] = [
   { slug: 'sequences', label: 'Sequences', description: 'Your outreach sequences', kind: 'sequences', view: 'sequences', keywords: ['outreach'], spec: page('sequences', 'Sequences') },
   { slug: 'campaigns', label: 'Campaigns', description: 'Your campaigns', kind: 'campaigns', view: 'campaigns', spec: page('campaigns', 'Campaigns') },
   // The website the business keeps: its forms' entries are leads, so it is on wherever Leads is.
-  { slug: 'website', label: 'Website', description: 'Connect your website: its forms, its booking button and its changes', kind: 'website', view: 'contacts', keywords: ['site', 'web page', 'homepage', 'landing page', 'form', 'typeform', 'framer', 'jotform'], spec: page('website', 'Website') },
+  { slug: 'website', label: 'Website', description: 'Connect your website: its forms, its booking button and its changes', kind: 'website', view: 'contacts', keywords: ['site', 'web page', 'homepage', 'landing page', 'form', 'typeform', 'framer', 'jotform', 'visitors', 'visits', 'analytics', 'ga4', 'traffic'], spec: page('website', 'Website') },
   // SEO (the `seo` feature): one page per section, every one on the `seo` view (the rail's SEO group, rail/page-groups.ts).
   {
     slug: 'seo-audit',
@@ -217,7 +217,7 @@ export const CARD_PAGES: readonly CardPage[] = [
   },
   { slug: 'seo-keywords', label: 'Keywords', description: 'Find the words people search for', kind: 'seo_keywords', view: 'seo', keywords: ['seo', 'keywords', 'keyword research', 'search volume', 'serp'], spec: page('seo_keywords', 'Keywords') },
   { slug: 'seo-rankings', label: 'Rankings', description: 'Track where your site ranks on Google', kind: 'seo_rankings', view: 'seo', keywords: ['seo', 'rank', 'rankings', 'positions', 'tracking'], spec: page('seo_rankings', 'Rankings') },
-  { slug: 'seo-search', label: 'Search performance', description: 'Clicks and searches from Google Search Console and Analytics', kind: 'seo_search', view: 'seo', keywords: ['seo', 'search console', 'analytics', 'clicks', 'impressions', 'ga4'], spec: page('seo_search', 'Search performance') },
+  { slug: 'seo-search', label: 'Search performance', description: 'Clicks and searches from Google Search Console', kind: 'seo_search', view: 'seo', keywords: ['seo', 'search console', 'clicks', 'impressions'], spec: page('seo_search', 'Search performance') },
   { slug: 'seo-competitors', label: 'Competitors', description: 'See what any site ranks for, and who competes with yours', kind: 'seo_competitors', view: 'seo', keywords: ['seo', 'competitors', 'domain', 'ranked keywords', 'traffic'], spec: page('seo_competitors', 'Competitors') },
   { slug: 'seo-backlinks', label: 'Backlinks', description: 'Who links to your site', kind: 'seo_backlinks', view: 'seo', keywords: ['seo', 'backlinks', 'links', 'referring domains'], spec: page('seo_backlinks', 'Backlinks') },
   { slug: 'seo-ai-visibility', label: 'AI visibility', description: 'How AI assistants answer about your business', kind: 'seo_ai_visibility', view: 'seo', keywords: ['seo', 'ai', 'chatgpt', 'gemini', 'perplexity', 'mentions'], spec: page('seo_ai_visibility', 'AI visibility') },

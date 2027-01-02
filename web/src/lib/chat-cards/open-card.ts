@@ -176,6 +176,8 @@ export type OpenTarget =
   | { type: 'team_chat'; channelId?: string | null; messageId?: string | null; /** With neither: back to the channels, from a website chat. */ top?: boolean }
   /** Team chat, on a chat from the business's website (766), or on all of them. */
   | { type: 'website_chat'; id: string }
+  /** The Website page, on one visit (768). */
+  | { type: 'website_visit'; id: string }
   /** The Studio, on one video (on one of its tabs) or one Studio project. */
   | { type: 'studio_video' | 'studio_project'; id: string; title?: string | null; tab?: string | null }
   /** A canvas, open on the Canvases page's card (migration 676). */
@@ -230,7 +232,7 @@ export function cardForTarget(target: OpenTarget, now: Date = new Date()): Targe
     const spec = pageCard(target.slug, now)
     if (!spec) return null
     const tabs: readonly string[] = (PAGE_KINDS as Record<string, { tabs?: readonly string[] }>)[spec.kind]?.tabs ?? []
-    return target.tab && tabs.includes(target.tab) ? { spec: { ...spec, tab: target.tab } as CardSpec, seed: { tab: target.tab } } : { spec }
+    return target.tab && tabs.includes(target.tab) ? { spec: { ...spec, tab: target.tab } as CardSpec, seed: { tab: target.tab, ...(spec.kind === 'website' ? { at: null } : {}) } } : { spec }
   }
   if (target.type === 'bot') {
     if (!target.teammateId) return null
@@ -258,6 +260,7 @@ export function cardForTarget(target: OpenTarget, now: Date = new Date()): Targe
     }
   }
   if (target.type === 'website_chat') return { spec: { kind: 'team_chat', title: 'Team chat' }, seed: { at: { type: 'website_chat', id: target.id } } }
+  if (target.type === 'website_visit') return { spec: { kind: 'website', title: 'Website' }, seed: { at: { type: 'website_visit', id: target.id }, tab: 'visitors' } }
   if (target.type === 'team_chat') {
     // One team chat card: the one already in the chat comes back, moved to the place (sameCardPlace: no target).
     const at: PagePlace | null = target.messageId

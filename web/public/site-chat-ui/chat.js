@@ -76,6 +76,8 @@
     body.visitor = visitor
     body.page = at.page
     body.title = at.title
+    // Which visit to the website this is, where its owner counts them.
+    if (at.visit) body.visit = at.visit
     return fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit' }).then(function (r) {
       return r.json().catch(function () { return {} }).then(function (d) {
         if (r.ok) return d

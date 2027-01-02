@@ -12,6 +12,7 @@ import { openTarget } from '@/lib/chat-cards/open-card'
 import type { ChatAction, ChatView } from '@/lib/site-chat/people'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { HowTheyGotHere } from '@/components/site-visits/strip'
 import { Composer } from './composer'
 import { Messages } from './messages'
 import { NeedCard } from './need-card'
@@ -145,6 +146,7 @@ export function SiteChat({ id, onAll, onSettings }: { id: string; onAll: () => v
         </div>
       )}
       <Facts chat={chat} />
+      <div className={cn('shrink-0', SIDE)}><HowTheyGotHere chat={chat.id} name={chat.name?.split(/\s+/)[0] ?? null} /></div>
       <Messages chat={chat} unsent={unsent} now={now} me={chat.me} onRetry={retry} onDrop={(m) => drop(m.clientId)} onMailbox={() => onSettings('integrations')} />
       <div className={cn('flex shrink-0 flex-col gap-3.5 pb-3.5', SIDE)}>
         <Above chat={chat} busy={busy} other={other} onSend={(text) => void send(text)} run={run} />

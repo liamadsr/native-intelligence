@@ -137,6 +137,9 @@ services:
       # Every build's static files, for the proxy to answer from while a roll-out has
       # two web containers (keep-static.mjs). Made again at each start: no backup.
       - next-static:/app/next-static
+      # A visitor's connection to a town (places.sh). The folder, not its files: a
+      # new month's lists are renamed into place.
+      - ${VISITOR_PLACES:-./places}:/srv/places:ro
     # next start stops taking requests on SIGTERM and exits once those in flight end.
     stop_grace_period: 120s
     build:

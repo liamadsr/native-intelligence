@@ -32,14 +32,14 @@ export function OpportunitiesTab({
   onConnect,
   onChooseSite,
   onSetupGone,
-  onOpenAnalytics,
+  onChooseProperty,
 }: {
   period: SearchPeriod
   connecting: boolean
   onConnect: ConnectFn
   onChooseSite: () => void
   onSetupGone: () => void
-  onOpenAnalytics: () => void
+  onChooseProperty: () => void
 }) {
   const [data, setData] = React.useState<SearchOpportunities | null>(null)
   const [loading, setLoading] = React.useState(true)
@@ -206,8 +206,8 @@ export function OpportunitiesTab({
               ? 'Google Analytics adds a third list here: the pages worth improving, scored by what their visitors did.'
               : data.pages_unavailable.message}
           </p>
-          <button type="button" data-seo-search-open-analytics="" onClick={onOpenAnalytics} className="-my-1 h-7 shrink-0 rounded-lg px-2.5 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground">
-            Go to Analytics
+          <button type="button" data-seo-search-choose-property="" onClick={onChooseProperty} className="-my-1 h-7 shrink-0 rounded-lg px-2.5 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground">
+            {analyticsMissing ? 'Add Google Analytics' : 'Choose the property'}
           </button>
         </div>
       )}

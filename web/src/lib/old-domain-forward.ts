@@ -209,6 +209,7 @@ export const API_FAMILIES: Readonly<Record<string, string>> = {
   website: 'A business\'s own WordPress site handing back the login its owner approved (api/website/wordpress/callback, migration 724): a redirect to the app\'s address the connect link named, with the person\'s session cookie of that domain.',
   widget: 'The iPhone\'s Home Screen widget, with a key of its own (Bearer, no session; src/lib/widget).',
   'site-chat': 'The chat on businesses\' own websites: their pages and the chat\'s frame, no session, a signed pass.',
+  'site-visit': 'The same line on those websites, saying a page is open: no session, and the website never waits for it.',
   webhooks: 'Outside services\' webhooks (mail push, payments, issue trackers, code hosts), signed or registered per address.',
 }
 

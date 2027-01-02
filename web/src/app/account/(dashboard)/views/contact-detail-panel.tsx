@@ -104,6 +104,7 @@ import { startFindContactEmail } from '../prospecting/start-event'
 import { LinkedDeals } from '@/components/crm/linked-deals'
 import { useLead } from '@/components/leads/use-leads'
 import { useContactChats } from '@/components/site-chat/contact-chats'
+import { useContactVisits } from '@/components/site-visits/contact-visits'
 import { LeadBookedCard, LeadPhoneLine, LeadWaysChip, SamePersonCard } from '@/components/leads/lead-cards'
 import { LeadReplyCard } from '@/components/leads/lead-reply'
 import { LeadProperties } from '@/components/leads/lead-properties'
@@ -306,6 +307,7 @@ export function ContactDetailPanel({
   const propertiesOpen = usePropertiesVisible(panelBodyRef)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const websiteChats = useContactChats(contactId, contact?.full_name ?? '')
+  const websiteVisits = useContactVisits(contactId, contact?.full_name ?? '')
   const [deleting, setDeleting] = useState(false)
   const [duplicatesOpen, setDuplicatesOpen] = useState(false)
   const [activeTab, setActiveTab] = usePanelSection<ContactSection>(section, onSectionChange, 'overview', CONTACT_SECTIONS)
@@ -732,7 +734,7 @@ export function ContactDetailPanel({
             <EntityActionsMenu
               entity={{ type: 'contact', id: contactId, label: contact.full_name }}
               omit={PANEL_OMIT}
-              extra={[...websiteChats.items, { id: 'delete', label: 'Delete contact', icon: Trash2, danger: true, onSelect: () => setDeleteConfirm(true) }]}
+              extra={[...websiteChats.items, ...websiteVisits.items, { id: 'delete', label: 'Delete contact', icon: Trash2, danger: true, onSelect: () => setDeleteConfirm(true) }]}
             />
           )}
         </WindowActions>
@@ -1250,6 +1252,7 @@ export function ContactDetailPanel({
 
       {/* Delete confirmation */}
       {websiteChats.dialog}
+      {websiteVisits.dialog}
       <AlertDialog open={deleteConfirm} onOpenChange={setDeleteConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>

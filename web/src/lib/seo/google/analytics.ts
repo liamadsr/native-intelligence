@@ -433,3 +433,27 @@ export async function runAnalyticsReport(
     throw attributeFailure(err, 'analytics', session.read.owner)
   }
 }
+
+/** Visits month by month ("2026-11" → 561), from every channel: the months before a website counted its own (src/lib/site-visits). Throws GoogleSeoError. */
+export async function monthlySessions(svc: SupabaseClient, who: Who, from: string, to: string, deps: GoogleSeoDeps = {}): Promise<Map<string, number>> {
+  const session = await openSession(svc, who, deps)
+  try {
+    const got = await session.client.runReport(session.source.property_id, {
+      dateRanges: [{ startDate: from, endDate: to }],
+      dimensions: [{ name: 'yearMonth' }],
+      metrics: [{ name: 'sessions' }],
+      offset: '0',
+      limit: '24',
+      orderBys: [{ dimension: { dimensionName: 'yearMonth' } }],
+      keepEmptyRows: false,
+      returnPropertyQuota: true,
+    })
+    return new Map((got.rows ?? []).flatMap((r) => {
+      const month = /^(\d{4})(\d{2})$/.exec(r.dimensionValues?.[0]?.value ?? '')
+      const n = Number(r.metricValues?.[0]?.value)
+      return month && Number.isFinite(n) ? [[`${month[1]}-${month[2]}`, n] as const] : []
+    }))
+  } catch (err) {
+    throw attributeFailure(err, 'analytics', session.read.owner)
+  }
+}

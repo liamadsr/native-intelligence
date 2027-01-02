@@ -16,7 +16,7 @@ function fail(what: string, error: { message: string } | null): void {
   if (error) throw new Error(`${what} failed: ${error.message}`)
 }
 
-const SITE = 'id, workspace_id, key, origins, state, answers, ask_contact, offer_times, waits, hours, time_zone, look, tell, agent_daily_cap, keep_days, pages_read_at, other_chat, put_on_at, seen_at, gone_at, told_gone_at, created_by'
+const SITE = 'id, workspace_id, key, origins, state, answers, ask_contact, offer_times, waits, hours, time_zone, look, tell, agent_daily_cap, keep_days, pages_read_at, other_chat, put_on_at, seen_at, gone_at, told_gone_at, created_by, counting, counting_since, counting_stopped_at, counting_asked_at, visit_keep_days, visits_full_on'
 const THREAD =
   'id, workspace_id, site_id, visitor_hash, connection_hash, state, trial, page_url, page_title, visitor_name, visitor_email, visitor_phone, is_returning, contact_id, person_id, need, need_since, reminded_at, emailed_at, summary, last_text, last_at, visitor_seen_at, visitor_left_at, visitor_typing_at, person_typing_at, answering_at, mail_user_id, mail_thread_id, booking_id, finished_at, finished_why, person_seen_at, created_at'
 const MESSAGE = 'id, author, person_id, body, photos, extra, via, failed, created_at'
@@ -44,6 +44,12 @@ const site = (r: Row): SiteChat => ({
   goneAt: (r.gone_at as string) ?? null,
   toldGoneAt: (r.told_gone_at as string) ?? null,
   createdBy: r.created_by as string,
+  counting: r.counting === true,
+  countingSince: (r.counting_since as string) ?? null,
+  countingStoppedAt: (r.counting_stopped_at as string) ?? null,
+  countingAskedAt: (r.counting_asked_at as string) ?? null,
+  visitKeepDays: (r.visit_keep_days as number) ?? 90,
+  visitsFullOn: (r.visits_full_on as string) ?? null,
 })
 const thread = (r: Row): Thread => ({
   id: r.id as string,

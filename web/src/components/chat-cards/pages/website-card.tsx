@@ -8,12 +8,12 @@ import { PageCardSurface, usePageCardSurface, usePagePlace, type PageCardProps }
 
 export default function WebsiteCard(props: PageCardProps) {
   const surface = usePageCardSurface(props)
-  const { tab, setTab } = usePagePlace(props)
+  const { at, tab, setTab, go } = usePagePlace(props)
   const { openSettings } = useSettingsOverlay()
   const page = (slug: 'leads' | 'calendar') => () => openTarget({ type: 'page', slug }, { from: 'website' })
   return (
     <PageCardSurface surface={surface}>
-      <KeepWebsitePage inFront={!!props.fullScreen} at={tab} onAt={setTab} onLeads={page('leads')} onCalendar={page('calendar')} onSettings={openSettings} />
+      <KeepWebsitePage inFront={!!props.fullScreen} at={tab} onAt={(step) => (at ? go(null, step) : setTab(step))} visit={at?.type === 'website_visit' ? at.id : null} onVisit={(id) => go(id ? { type: 'website_visit', id } : null, tab && tab !== 'home' ? tab : 'visitors')} onLeads={page('leads')} onCalendar={page('calendar')} onSettings={openSettings} />
     </PageCardSurface>
   )
 }

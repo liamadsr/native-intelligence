@@ -1,11 +1,18 @@
 /*
  * The one line a business puts on its website:
  *   <script async src="https://nativeintelligence.dev/site.js" data-key="…"></script>
- * Today it is the chat. It asks us for the chat's button once the page has
- * loaded, draws it, and opens the chat in a frame of its own, so the website's
- * styles can't break it and it can't read the page. It sets no cookie. If we
- * don't answer, nothing shows and the page never waited. (Named for the
- * website, not the chat: what else the line may do later goes below `start`.)
+ * It does two things, each only where the owner has it on:
+ *
+ *   the chat      asks us for its button once the page has loaded, draws it,
+ *                 and opens the chat in a frame of its own, so the website's
+ *                 styles can't break it and it can't read the page.
+ *   the visitors  says which page is open, for how long it is on screen, which
+ *                 website sent them, and that they tapped a phone number or
+ *                 sent a form. Never what they type, and nothing is stored in
+ *                 their browser.
+ *
+ * It sets no cookie. If we don't answer, nothing shows and the page never
+ * waited.
  */
 (function () {
   'use strict'
@@ -20,7 +27,104 @@
 
   function start() {
     chat()
+    count()
   }
+
+  // ── The visitors ──
+
+  var VISIT = 1800000
+  var page = null, visit = null, off = false, from = null, tags = null
+
+  function random() {
+    var b = crypto.getRandomValues(new Uint8Array(9))
+    return btoa(String.fromCharCode.apply(null, b)).replace(/\+/g, '-').replace(/\//g, '_')
+  }
+  function count() {
+    try {
+      // The owner's own device, marked when they open their website from our app.
+      if (location.hash === '#ni-own') {
+        localStorage.setItem('ni-own', '1')
+        history.replaceState(history.state, '', location.pathname + location.search)
+      }
+      if (localStorage.getItem('ni-own')) return
+    } catch (e) {}
+    try { from = document.referrer ? new URL(document.referrer).host : '' } catch (e) { from = '' }
+    var q = new URLSearchParams(location.search)
+    tags = ['utm_source', 'utm_medium', 'utm_campaign'].map(function (k) { return (q.get(k) || '').slice(0, 120) })
+    if (!document.hidden) opened()
+    document.addEventListener('visibilitychange', seen)
+    window.addEventListener('pagehide', left)
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest && e.target.closest('a[href^="tel:"]')
+      if (a) say('called')
+    }, true)
+    document.addEventListener('submit', function (e) { sent(e.target) }, true)
+    // A website that changes its page without loading one, and the time on this one.
+    setInterval(function () {
+      if (off || document.hidden || !page) return
+      if (page.path !== location.pathname) { left(); from = location.host; tags = null; return opened() }
+      var s = spent()
+      if (s >= page.next) { page.next = s < 30 ? 30 : page.next + 30; say() }
+    }, 1000)
+  }
+  function opened() {
+    page = { id: random(), path: location.pathname, title: null, spent: 0, since: Date.now(), next: 5, first: true }
+    say()
+  }
+  function spent() { return Math.round((page.spent + (page.since ? Date.now() - page.since : 0)) / 1000) }
+  function seen() {
+    if (off) return
+    if (document.hidden) return left()
+    if (!page) return opened()
+    if (page.since) return
+    // Back after half an hour: another visit, from a tab they had left open.
+    if (Date.now() - page.away > VISIT) { visit = null; from = location.host; tags = null; return opened() }
+    page.since = Date.now()
+    say()
+  }
+  function left() {
+    if (off || !page || !page.since) return
+    page.spent += Date.now() - page.since
+    page.since = 0
+    page.away = Date.now()
+    say(null, true)
+  }
+  function say(act, last) {
+    if (off || !page) return
+    // The title while this page is the one showing: a page that has just changed already has the next one's.
+    if (page.path === location.pathname) page.title = document.title.slice(0, 200)
+    var body = { k: page.id, p: page.path, t: page.title, s: spent(), v: visit || undefined }
+    if (page.first) { page.first = false; body.n = 1; body.r = from; body.u = tags || undefined }
+    if (act) body.a = act
+    if (navigator.globalPrivacyControl) body.g = 1
+    if (navigator.webdriver) body.w = 1
+    var to = base + '/api/site-visit/' + encodeURIComponent(key), text = JSON.stringify(body)
+    if (last && navigator.sendBeacon) { navigator.sendBeacon(to, text); return }
+    fetch(to, { method: 'POST', body: text, credentials: 'omit', mode: 'cors', keepalive: true })
+      .then(function (r) { return r.ok ? r.json() : r.status < 500 && r.status !== 429 ? { stop: 1 } : null })
+      .then(function (d) {
+        if (!d) return
+        if (d.stop) off = true
+        else visit = d.only ? 'only' : d.v || visit
+      })
+      .catch(function () {})
+  }
+  // A form somebody writes to the business with: not a search, a sign-in or a newsletter.
+  function sent(form) {
+    if (!form || !form.querySelector || form.querySelector('input[type="password"]')) return
+    if (!form.querySelector('textarea,input[type="tel"]') && !(form.querySelector('input[type="email"]') && form.querySelector('input[type="text"],input:not([type])'))) return
+    say('form')
+    // A form that sends to us says which visit it was.
+    if (visit && String(form.getAttribute('action') || '').indexOf(base + '/in/') === 0) {
+      var i = form.querySelector('input[name="_visit"]') || document.createElement('input')
+      i.type = 'hidden'
+      i.name = '_visit'
+      i.value = visit
+      form.appendChild(i)
+    }
+  }
+
+  // ── The chat ──
 
   function ask(then) {
     fetch(base + '/api/site-chat/' + encodeURIComponent(key), { credentials: 'omit', mode: 'cors', cache: 'no-store' })
@@ -88,7 +192,7 @@
     show(el)
   })
 
-  function where() { return { page: location.origin + location.pathname, title: document.title } }
+  function where() { return { page: location.origin + location.pathname, title: document.title, visit: visit } }
   function tell(m) { if (frame && ready) frame.contentWindow.postMessage(m, base) }
 
   function show(from) {

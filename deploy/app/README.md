@@ -684,6 +684,23 @@ their finished runs on the server is still to be written ("Not done" under
 Backups: every other agent's two volumes, nightly, 7 days kept
 (`../backup/compose.app.yaml`).
 
+## Website visitors
+
+A business's website can count its visitors with the chat's own line of code
+(`web/src/lib/site-visits`). To switch it on for a workspace:
+
+1. Apply migration 768, before the code that needs it is rolled out.
+2. Fetch the two lists that turn a connection into a town: `./places.sh`, in this
+   folder. It writes `places/` (or the folder in `VISITOR_PLACES`), which web mounts
+   read-only at `/srv/places`. About 130 MB. Run it again once a month, from the
+   server's own crontab: DB-IP brings out new lists on the 1st.
+3. Put the workspace's id in `SITE_VISITS_WORKSPACES` (it needs the chat's switch,
+   `SITE_CHAT_WORKSPACES`, too) and roll out.
+
+Nothing is counted until the workspace's owner presses Start counting. Without the
+lists nobody's country is known, so every visit counts in the totals alone, as one
+from Europe does. To stop everywhere: empty the setting and roll out.
+
 ## Cron
 
 `cron/crontab` is generated from the `crons` array in `web/vercel.json`:
@@ -721,6 +738,7 @@ database: the one that hands over is switched off first (`../README.md`, step 21
 | `cron/` | The crontab, its generator, and the one authenticated call each job makes. |
 | `proxy/Caddyfile` | The stack's router, on the server and in the test. |
 | `compose.yaml`, `.env.example` | The stack on the server, and its settings. |
+| `places.sh` | Fetches the lists of towns and networks for website visitors. |
 | `deploy.sh` | Build and roll out on the server, or go back. |
 | `drain.sh` | Stops one old container of a roll-out, saying how many live calls it waits for (`deploy.sh` runs it); `tests/test_drain.py` is its test. |
 | `auto-deploy.sh`, `ni-auto-deploy.service`, `ni-auto-deploy.timer` | Automatic deploys of `main`, off unless switched on; `tests/test_auto_deploy.py` is its test. |

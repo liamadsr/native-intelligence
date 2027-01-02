@@ -14,6 +14,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/safety/approvals', () => ({ createToolApproval: vi.fn() }))
 vi.mock('@/lib/inngest/client', () => ({ inngest: { send: vi.fn(async () => ({ ids: [] })), createFunction: vi.fn() } }))
 
+vi.mock('@/lib/site-visits/link', () => ({ touchVisit: vi.fn(async () => undefined), nameVisits: vi.fn(async () => 0) }))
+
+import { nameVisits, touchVisit } from '@/lib/site-visits/link'
 import { issuePass } from '../form-gate'
 import { __clearLinkTimesCacheForTests, handleBookLink, handleGetLink, handleLegacySlug, handleLinkTimes, loadLinkPage, resolveLegacySlug, timesRange, type LinkPublicDeps } from '../public'
 import { clientKeyOf } from '../client'
@@ -328,5 +331,19 @@ describe('an old /book/<slug> address', () => {
     const { db } = setup()
     expect(await resolveLegacySlug(db, 'ava-lin')).toBeNull()
     expect(await resolveLegacySlug(db, 'not-a-handle')).toBeNull()
+  })
+})
+
+describe('a visit to the business’s website', () => {
+  it('gets the booking made in the same browser, and nothing from one that failed', async () => {
+    const { deps } = setup()
+    vi.mocked(touchVisit).mockClear()
+    vi.mocked(nameVisits).mockClear()
+    expect((await handleBookLink(post({ start: T1 }), 'ava-lin', 'intro', deps)).ok).toBe(false)
+    expect(touchVisit).not.toHaveBeenCalled()
+    const res = await handleBookLink(post({ start: T1, name: 'Maya Torres', email: 'maya@example.com' }), 'ava-lin', 'intro', deps)
+    expect(res.ok).toBe(true)
+    expect(touchVisit).toHaveBeenCalledExactlyOnceWith(deps.supabase, { workspaceId: WS }, 'booked', expect.any(Headers), null, { booking_id: expect.any(String) }, NOW)
+    expect(nameVisits).toHaveBeenCalledWith(deps.supabase, WS)
   })
 })
