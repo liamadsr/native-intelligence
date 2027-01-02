@@ -188,6 +188,8 @@ async function finishLive(svc: Svc, change: WebsiteChange, site: WebsiteSite, ch
   const nowIso = new Date((deps.now ?? Date.now)()).toISOString()
   const moved = await updateChange(svc, change.workspaceId, change.id, { state: 'live', live_at: nowIso, check_result: checkResultOf(change, check) }, ['deploying'])
   if (!moved) return
+  // The site audit's fixes (or their undo): the live pages are read again before any of them is called fixed.
+  await (await import('@/lib/seo/fixes/settle')).fixesWentLive(svc, moved).catch((err) => console.error('[seo-fix] the second read was not started:', err instanceof Error ? err.message : err))
   let text: string
   if (change.kind === 'wire_form') {
     if (check.outcome === 'passed') {

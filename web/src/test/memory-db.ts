@@ -10,7 +10,7 @@
  *   matching row as it is),
  *   eq, neq, in, is, gt, gte, lt, lte, not(col, 'is', null | true | false), not(col, 'in', '(a,b)'), contains, overlaps,
  *   ilike ('%suffix' / 'prefix%' / '%mid%' / '%a%b%'), or('a.eq.x,b.cs.{"y"},c.is.null,d.ilike.*z*,e.lt.5,e.lte.5,f.gt.5'),
- *   order (strings or numbers), limit, range (fetchAllRows' pages), single,
+ *   order (strings or numbers, one key after another), limit, range (fetchAllRows' pages), single,
  *   maybeSingle.
  *
  * `unique[table](a, b)` true makes an insert or update that would collide
@@ -27,7 +27,7 @@ type Filter = (r: Row) => boolean
 function orFilter(expr: string): Filter {
   const parts = expr.split(',').map((p) => p.trim()).filter(Boolean)
   const tests = parts.map((part): Filter => {
-    const m = /^([a-z_]+(?:->>[a-z_]+)?)\.(eq|cs|neq|is|ilike|lte|lt|gt)\.(.*)$/.exec(part)
+    const m = /^([a-z_]+(?:->>[a-z_]+)?)\.(eq|cs|neq|is|ilike|lte|lt|gte|gt)\.(.*)$/.exec(part)
     if (!m) throw new Error(`memory-db: or ${part}`)
     const [, col, op, raw] = m
     if (col.includes('->>')) {
@@ -42,6 +42,7 @@ function orFilter(expr: string): Filter {
     if (op === 'lt') return (r) => r[col] != null && String(r[col]) < raw
     if (op === 'lte') return (r) => r[col] != null && String(r[col]) <= raw
     if (op === 'gt') return (r) => r[col] != null && String(r[col]) > raw
+    if (op === 'gte') return (r) => r[col] != null && String(r[col]) >= raw
     if (op === 'is') {
       if (raw !== 'null') throw new Error(`memory-db: or ${part}`)
       return (r) => r[col] === null || r[col] === undefined
@@ -106,7 +107,7 @@ export function memoryDb(
     let head = false
     let max = Infinity
     let offset = 0
-    let sort: { key: string; ascending: boolean } | null = null
+    const sorts: Array<{ key: string; ascending: boolean }> = []
     const rows = () => (tables[table] ??= [])
     const run = async (): Promise<{ data: Row[] | null; error: { message: string; code?: string } | null; count?: number }> => {
       if (op.kind === 'insert') {
@@ -149,9 +150,14 @@ export function memoryDb(
         tables[table] = rows().filter((r) => !hit.includes(r))
         return { data: hit, error: null }
       }
-      if (sort) {
-        const { key, ascending } = sort
-        hit = [...hit].sort((a, b) => compare(a[key], b[key]) * (ascending ? 1 : -1))
+      if (sorts.length) {
+        hit = [...hit].sort((a, b) => {
+          for (const { key, ascending } of sorts) {
+            const by = compare(a[key], b[key]) * (ascending ? 1 : -1)
+            if (by) return by
+          }
+          return 0
+        })
       }
       if (head) return { data: null, error: null, count: hit.length }
       return { data: hit.slice(offset, offset + max), error: null }
@@ -192,7 +198,7 @@ export function memoryDb(
       overlaps: (k: string, vs: unknown[]) => (filters.push((r) => Array.isArray(r[k]) && vs.some((v) => (r[k] as unknown[]).includes(v))), chain),
       ilike: (k: string, pattern: string) => (filters.push(likeFilter(k, pattern)), chain),
       or: (expr: string) => (filters.push(orFilter(expr)), chain),
-      order: (key: string, opts?: { ascending?: boolean }) => ((sort = { key, ascending: opts?.ascending !== false }), chain),
+      order: (key: string, opts?: { ascending?: boolean }) => (sorts.push({ key, ascending: opts?.ascending !== false }), chain),
       limit: (n: number) => ((max = n), chain),
       range: (from: number, to: number) => ((offset = from), (max = to - from + 1), chain),
       single: async () => {

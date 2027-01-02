@@ -328,7 +328,7 @@ export function openChangeWords(open: WebsiteChange): string {
 }
 
 /** A coding run for a change, and what the agent tells the owner. */
-async function launchRun(svc: Svc, who: Who, site: WebsiteSite, change: WebsiteChange, title: string, deps: StartDeps): Promise<Outcome> {
+export async function launchRun(svc: Svc, who: Who, site: WebsiteSite, change: WebsiteChange, title: string, deps: StartDeps): Promise<Outcome> {
   // Re-checked every time: someone may have added env vars to the site's environment since.
   const ready = await ensureSiteWorkspace(svc, site)
   const markFailed = async (error: string) => {

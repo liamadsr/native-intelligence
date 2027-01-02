@@ -111,7 +111,7 @@ export function buildRule(inspection: Pick<SiteInspection, 'framework' | 'buildS
 }
 
 /** The owner's own words, fenced: the fence's markers never appear inside it, so the words can't close it and add rules of their own. Pure. */
-function fence(words: string, max: number): string {
+export function fence(words: string, max: number): string {
   return words.replace(/\r\n?/g, '\n').trim().slice(0, max).replace(/<{3,}/g, '‹‹‹').replace(/>{3,}/g, '›››')
 }
 

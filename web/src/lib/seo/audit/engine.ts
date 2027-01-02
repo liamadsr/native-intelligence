@@ -58,7 +58,7 @@ export type AuditStatus =
   | 'completed'
   | 'failed'
   | 'canceled'
-export type AuditPhase = 'discovery' | 'crawl' | 'analysis' | 'done'
+export type AuditPhase = 'discovery' | 'crawl' | 'readers' | 'questions' | 'analysis' | 'done'
 export type CrawlStopReason = (typeof CRAWL_STOP_ISSUE_TYPES)[number]
 
 /** What the crawl carries between chunks (seo_audit.crawl_state). */

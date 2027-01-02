@@ -11,9 +11,9 @@
  *
  * Every call goes through the globally patched `window.fetch` (plain `fetch`).
  */
+import type { FixListView } from '@/lib/seo/fixes/types'
 import type {
   SiteAuditDetail,
-  SiteAuditIssueRow,
   SiteAuditPageRow,
   SiteAuditView,
 } from '@/lib/seo/audit/view'
@@ -156,23 +156,6 @@ export async function deleteAudit(id: string): Promise<void> {
   await jsonOrThrow<{ deleted: boolean }>(await fetch(`${BASE}/${id}`, { method: 'DELETE' }))
 }
 
-/** One issue type's findings in an audit, a page at a time. */
-export async function fetchAuditIssues(
-  id: string,
-  opts: { type?: string; severity?: string; offset?: number; limit?: number } = {},
-): Promise<Paged<SiteAuditIssueRow>> {
-  const qs = new URLSearchParams()
-  if (opts.type) qs.set('type', opts.type)
-  if (opts.severity) qs.set('severity', opts.severity)
-  if (opts.offset) qs.set('offset', String(opts.offset))
-  if (opts.limit) qs.set('limit', String(opts.limit))
-  const q = qs.toString()
-  const data = await jsonOrThrow<{ issues: SiteAuditIssueRow[]; next_offset: number | null }>(
-    await fetch(`${BASE}/${id}/issues${q ? `?${q}` : ''}`),
-  )
-  return { rows: data.issues, next_offset: data.next_offset }
-}
-
 /** An audit's crawled pages, narrowed by `show`, a page at a time. */
 export async function fetchAuditPages(
   id: string,
@@ -188,3 +171,19 @@ export async function fetchAuditPages(
   )
   return { rows: data.pages, next_offset: data.next_offset }
 }
+
+// ── The fix list ─────────────────────────────────────────────────────────
+
+/** GET …/[id]/fixes: the list, the work going on, who can read the site, the questions. */
+export async function fetchFixList(id: string): Promise<FixListView> {
+  return (await jsonOrThrow<{ list: FixListView }>(await fetch(`${BASE}/${id}/fixes`))).list
+}
+
+const post = async (path: string, body: unknown) =>
+  jsonOrThrow<Record<string, unknown>>(await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
+
+/** One press on the fix list (the route's header lists them). */
+export const pressFix = (id: string, body: { action: string } & Record<string, unknown>) => post(`${BASE}/${id}/fixes`, body)
+
+/** One press on a question: answer, use_note, skip, unskip, add. */
+export const pressQuestion = (id: string, body: { action: string } & Record<string, unknown>) => post(`${BASE}/${id}/questions`, body)

@@ -1224,6 +1224,8 @@ function slimCrawled(
     h5Count: 0,
     h6Count: 0,
     headingOrder: [1],
+    h1Text: '',
+    bodyText: '',
     wordCount: 200,
     contentHash: null,
     isHtml: true,

@@ -13,14 +13,19 @@
  *                until the page budget is spent or the queue is empty. When
  *                the site asks for a pause (a 429's Retry-After) the function
  *                sleeps through it instead of holding a request open.
+ *   readers      who can read the site: robots.txt, and the home page under each
+ *                name on a site that is the workspace's own.
+ *   questions    what customers ask that the site doesn't answer, its own site
+ *                only (two small model calls).
  *   finalize     the cross-page checks, the tally, the cleanup.
  *
  * ONE AUDIT PER WORKSPACE AT A TIME, a few at once overall. The crawl is
  * polite to the site it reads (about a request a second), and this bounds
  * what it asks of our own server.
  *
- * NOTHING HERE COSTS MONEY: the crawl is our own requests to a public site.
- * No model call, no paid API.
+ * NO PAID API. The crawl is our own requests to a public site; the questions
+ * step makes two small model calls. Both extra steps are best effort: one that
+ * fails is left out of the report, and the audit still ends.
  *
  * FAILURES. A failure the engine names (AuditFailure: nothing to crawl,
  * robots.txt refuses us, the site never answered) is final: it is written to
@@ -35,6 +40,7 @@ import {
   runDiscovery,
   stopCrawl,
 } from '@/lib/seo/audit/engine'
+import { checkAuditQuestions, checkAuditReaders, countToFix } from '@/lib/seo/fixes/audit-steps'
 import { createAuditStore } from '@/lib/seo/audit/store'
 import { getServiceClient } from '@/lib/supabase/service'
 import {
@@ -142,10 +148,14 @@ export const seoAuditRun = inngest.createFunction(
       })
     }
 
+    await step.run('readers', () => checkAuditReaders(supabase, { auditId, workspaceId }))
+    await step.run('questions', () => checkAuditQuestions(supabase, { auditId, workspaceId }))
+
     const finished = await step.run('finalize', () =>
       named(() => finalizeAudit(store, auditId)),
     )
     if (isNamed(finished)) return fail(finished.failure)
+    await step.run('count', () => countToFix(supabase, { auditId, workspaceId }))
     return { status: 'completed', auditId, issues: finished.issues }
   },
 )

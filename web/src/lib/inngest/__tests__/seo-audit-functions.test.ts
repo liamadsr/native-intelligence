@@ -46,6 +46,7 @@ const hoisted = vi.hoisted(() => {
     db: { from: vi.fn(() => chain) },
     store: { kind: 'audit-store' },
     createAuditStore: vi.fn(),
+    extra: { checkAuditReaders: vi.fn(async () => {}), checkAuditQuestions: vi.fn(async () => {}), countToFix: vi.fn(async () => 1) },
     engine: {
       runDiscovery: vi.fn(),
       runCrawlChunk: vi.fn(),
@@ -73,6 +74,7 @@ vi.mock('@/lib/seo/audit/engine', async (orig) => ({
     .AuditFailure,
   ...hoisted.engine,
 }))
+vi.mock('@/lib/seo/fixes/audit-steps', () => hoisted.extra)
 vi.mock('@/lib/seo/audit/store', () => ({
   createAuditStore: hoisted.createAuditStore,
 }))
@@ -179,8 +181,12 @@ describe('seo-audit-run', () => {
       'crawl-1',
       'crawl-2',
       'crawl-3',
+      'readers',
+      'questions',
       'finalize',
+      'count',
     ])
+    expect(hoisted.extra.checkAuditQuestions).toHaveBeenCalledWith(hoisted.db, { auditId: AUDIT, workspaceId: 'ws-1' })
     expect(hoisted.engine.runDiscovery).toHaveBeenCalledWith(
       hoisted.store,
       AUDIT,
@@ -226,7 +232,7 @@ describe('seo-audit-run', () => {
       AUDIT,
       'crawl-time-limit',
     )
-    expect(stepIds(step).slice(-2)).toEqual(['crawl-ceiling', 'finalize'])
+    expect(stepIds(step).slice(-5)).toEqual(['crawl-ceiling', 'readers', 'questions', 'finalize', 'count'])
   })
 
   it('a crawl that ends by itself never records the ceiling', async () => {
@@ -259,7 +265,7 @@ describe('seo-audit-run', () => {
       [
         'finalize',
         () => hoisted.engine.finalizeAudit.mockRejectedValue(failure),
-        ['claim', 'discover', 'crawl-0', 'finalize', 'record-failure'],
+        ['claim', 'discover', 'crawl-0', 'readers', 'questions', 'finalize', 'record-failure'],
       ],
     ])(
       'from %s is recorded once through failAudit and not rethrown',
