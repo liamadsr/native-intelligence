@@ -256,26 +256,21 @@
 .ni-studio .sx-empty>.sx-mark{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--sx-fill);color:var(--sx-ink)}
 .ni-studio .sx-soft{color:var(--sx-soft)}
 
-/* Studio's own side panel, part of its page (SidePanel.tsx): beside the page, at its foot, or over it. */
+/* What is picked, in Studio's tab of the app's right column (StudioTab.tsx), on the chat's own ground; on the page where there is no column. */
 .ni-studio .sx-body{position:relative;flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}
 .ni-studio .sx-body[hidden]{display:none}
-.ni-studio .sx-side{display:flex;flex-direction:column;min-height:0;background:var(--sx-page);color:var(--sx-ink);border-top:1px solid var(--sx-line);z-index:5}
-.ni-studio .sx-sidehead{flex:none;display:flex;align-items:flex-start;gap:2px;min-height:48px;padding:9px 8px 7px 16px}
+.ni-studio.sx-side{height:100%;background:none}
+:is(.ni-studio.sx-side,.ni-studio .sx-side.is-over){display:flex;flex-direction:column;min-height:0;color:var(--sx-ink)}
+.ni-studio .sx-side.is-over{position:absolute;inset:0;z-index:31;background:var(--sx-page)}
+/* In the Floating layout: at the page's right edge, and the page keeps clear of it. */
+@media (min-width:48rem){.ni-studio .sx-side.is-over{left:auto;width:360px;border-left:1px solid var(--sx-line)}.ni-studio .sx-body:has(>.sx-side.is-over){padding-right:360px}}
+.ni-studio .sx-sidehead{flex:none;display:flex;align-items:flex-start;gap:2px;min-height:48px;padding:14px 12px 10px 20px}
 .ni-studio .sx-sidehead h2,.ni-studio .sx-sidehead .sx-ib{min-height:30px}
 .ni-studio .sx-sidehead p{margin-top:-4px}
 .ni-studio .sx-sidehead h2{margin:0;letter-spacing:normal;font-size:15px;line-height:30px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ni-studio .sx-body[data-side=beside]>.sx-side{position:absolute;top:0;right:0;bottom:var(--sx-below,0px);width:300px;border-left:1px solid var(--sx-line)}
-.ni-studio .sx-body[data-side=beside]>:is(.film-pages,.sx-page,.edit-body.is-overview),.ni-studio .sx-body[data-side=beside]>.is-timeline .workspace{margin-right:300px}
-.ni-studio .sx-body[data-side=under]>.sx-side{flex:none;max-height:50%}
-.ni-studio .sx-body[data-side=under]>.is-timeline .editor-timeline-shell{display:none}
-.ni-studio .sx-body[data-side=under]>.sx-side .sx-props{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;align-items:start;align-content:start}
-.ni-studio .sx-body[data-side=under]>.sx-side .sx-sec{border-top:0;padding-top:0}
-.ni-studio .sx-side .inspector-container>.sx-props{padding-top:14px}
-.ni-studio .sx-body[data-side=over]>.sx-side{position:absolute;inset:0}
-.ni-studio .sx-side .sx-props{padding:6px 16px 24px}
-.ni-studio .sx-side .sx-f>span:first-child{width:82px}
-.ni-studio .sx-side .sx-seg button{padding:0 9px}
-.ni-studio .sx-side .sx-switch>span:first-child{width:auto}
+.ni-studio .sx-sidehead~.sx-props,.ni-studio .sx-sidehead~* .sx-props{padding:6px 20px 28px}
+.ni-studio .sx-sidehead~.inspector-container>.sx-props{padding-top:14px}
+.ni-studio .sx-sidehead~.asset-browser{padding:0 4px}
 
 /* What a clip or a scene can show, as pictures (SourcePictures.tsx). */
 .ni-studio .sx-angles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 8px}
@@ -324,7 +319,7 @@
 .ni-studio .sx-f small{display:block}
 .ni-studio .sx-b.is-danger{background:var(--sx-red);color:#fff}
 .dark .ni-studio .sx-b.is-danger{color:#1a1a1a}
-.ni-studio .sx-paneltabs{padding:4px 16px 12px;border-bottom:1px solid hsl(var(--border)/.8);flex:none}
+.ni-studio .sx-paneltabs{padding:4px 20px 12px;border-bottom:1px solid hsl(var(--border)/.8);flex:none}
 @media (max-width:767px){.ni-studio .sx-page>.sx-wrap{padding-inline:16px}.ni-studio .sx-board{grid-template-columns:repeat(2,minmax(0,1fr))}.ni-studio .sx-grid.is-2{grid-template-columns:1fr}.ni-studio .sx-line2{grid-template-columns:84px minmax(0,1fr)}.ni-studio .sx-line2 .sx-pic{width:84px}.ni-studio .sx-line2>.sx-num{grid-column:2}}
 @media (prefers-reduced-motion:reduce){.ni-studio [class*='sx-']{transition:none!important}}
 .ni-studio.ni-studio .sx-push{margin-left:auto}
@@ -630,7 +625,7 @@
 /* Speed up typing, over a mark on the Keys row. */
 .ni-studio .typing-popover{position:fixed;width:344px;z-index:45;display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid hsl(var(--border));border-radius:24px;background:hsl(var(--popover));color:hsl(var(--popover-foreground));box-shadow:0 4px 14px rgb(0 0 0/.12)}
 .ni-studio .typing-popover p{margin:0}.ni-studio .typing-popover-actions{display:flex;align-items:center;gap:6px}
-.ni-studio .sx-tool{padding:2px 18px 20px}.ni-studio .sx-tool .sx-agent{padding:0}
+.ni-studio .sx-tool{padding:2px 20px 28px}.ni-studio .sx-tool .sx-agent{padding:0}
 
 /* Where the keyboard is. The app takes every focus ring away (styles/tailwind.css, with !important); Studio is worked
    with the keyboard, so its controls keep theirs. Fields show it with their border, sliders on their thumb, menus and

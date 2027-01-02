@@ -96,6 +96,8 @@ export function studioHears(event: Event): boolean {
   const target = event.target
   if (!(target instanceof Element)) return true
   if (root.contains(target) || (portal?.contains(target) ?? false)) return true
+  // What is picked, in the app's right column (ui/StudioTab.tsx).
+  if (target.closest('[data-studio-tab]')) return true
   if (event.type === 'contextmenu') return false
   // A key pressed with the focus on nothing in particular is the Studio's; one typed into a field of the app's is not.
   if (target === document.body || target === document.documentElement) return true

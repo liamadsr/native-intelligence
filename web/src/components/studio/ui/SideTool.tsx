@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 /**
- * A panel the Timeline fills in Studio's side panel: a check's results, the product's screens. The panel holds one
+ * A panel the Timeline fills in Studio's side tab: a check's results, the product's screens. The tab holds one
  * thing at a time, so the Studio's App owns which one is open (its id, its heading and the element to draw in); the
  * tool draws itself there, and hears it when something else takes the panel or the person closes it.
  */

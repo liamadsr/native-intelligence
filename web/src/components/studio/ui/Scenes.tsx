@@ -1,5 +1,5 @@
 // A video's Scenes tab (the Studio's design, 12-30): its plan, one scene after another, as pictures (Board) or as words
-// (Script). A press opens the scene's settings in Studio's side panel (ScenePanel.tsx); a drag changes the order;
+// (Script). A press opens the scene's settings in Studio's side tab (ScenePanel.tsx); a drag changes the order;
 // ⇧ click (or Pick several) takes a run of them, to record in one take. A scene is a storyboard beat: what the agent, the
 // routes and the project call it is unchanged. Everything edits the same project through `change`, so undo and the
 // agent's edits work as on the timeline.

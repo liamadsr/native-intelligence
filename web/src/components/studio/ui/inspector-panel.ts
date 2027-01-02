@@ -1,7 +1,7 @@
 import type { InspectorTab } from './Inspector';
 
 /**
- * What Studio's own side panel holds (SidePanel.tsx), one thing at a time. Close, Esc or the same button again closes it.
+ * What Studio's tab of the app's right column holds (StudioTab.tsx), one thing at a time. Close, Esc or the same button again closes it.
  *
  *   details, cost   the video's facts and charges (any tab)
  *   scene, cast     the scene or the cast member picked

@@ -19,12 +19,12 @@
     --wide-header-h: 48px;
     /* The columns: the width the person dragged (lib/wide-columns.ts, which has the same defaults and caps), else the default. */
     /* In a small window the left one gives way first (to 210px, what the header's buttons need in the Mac app), then the right one (to 300px), and the middle keeps 360px. */
-    --wide-panel-w: max(210px, min(var(--wide-list-set, 248px), 360px, max(248px, 30vw), 100vw - 660px));
+    --wide-panel-w: max(210px, min(var(--wide-list-set, 248px), 360px, max(248px, 30vw), 100vw - 360px - max(300px, var(--wide-right-least, 0px))));
     /* The right one, whatever is in it (the chat, or a panel), on Home and on every page. */
     --wide-right-w: min(
-      var(--wide-right-set, 380px),
+      max(var(--wide-right-set, 380px), var(--wide-right-least, 0px)),
       760px,
-      max(300px, 100vw - var(--wide-page-left) - var(--call-dock-w, 0px) - 360px)
+      max(300px, var(--wide-right-least, 0px), 100vw - var(--wide-page-left) - var(--call-dock-w, 0px) - 360px)
     );
     /* What the chat takes from the page: nothing while it is hidden. */
     --wide-chat-room: var(--wide-right-w);
@@ -71,6 +71,10 @@
     --wide-selected-ink: #a9c6ff;
     --wide-unread: #5b8dff;
     --wide-own-words: #1b2c50;
+  }
+  /* Studio's tab beside the other three (side-panels/side-tabs.tsx): never narrower than they need. */
+  html[data-app-layout='wide'][data-side-studio] {
+    --wide-right-least: 340px;
   }
   html[data-app-layout='wide'][data-chat-size='hidden']:not([data-side-cover]) {
     --wide-chat-room: 0px;

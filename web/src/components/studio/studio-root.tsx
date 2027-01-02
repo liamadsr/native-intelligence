@@ -59,7 +59,7 @@ export interface StudioRootProps {
   page?: StudioPage
   /** The Studio project to open on, its own page (a link to one Studio project); instead of `videoId`. */
   studioProjectId?: string | null
-  /** The Studio's card is the page in front (leaving it closes Studio's side panel). */
+  /** The Studio's card is the page in front (what is picked has a tab in the app's right column only then). */
   front?: boolean
   /** Which request `videoId`, `page` and `studioProjectId` are: a new number asks again, even for the same place (the Studio may have moved away since). */
   ask?: number

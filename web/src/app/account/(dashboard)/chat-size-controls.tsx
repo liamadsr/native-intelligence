@@ -44,6 +44,8 @@ const BUTTON =
 const BUTTON_ROOM = 30
 /** Beside a page, a column narrower than this has its three tabs closer together, so a count fits too, px. */
 const NARROW = 336
+/** The same with Studio's tab after them. */
+const NARROW_STUDIO = 376
 /** The header's own edges, and the least room between the tabs and the buttons. */
 const EDGES = 24 + 14
 
@@ -107,6 +109,7 @@ function SideColumnHeader() {
   const trafficLights = useHasTrafficLights()
   const drawn = columnShown(state) ? 'side' : 'hidden'
   const beside = state.mainFilled
+  const studio = state.studioTab
   const full = size === 'full' && (!!front || state.captureColumn)
 
   /** The size a press here asked for; null when something else changed it, whose focus is its own. */
@@ -142,7 +145,7 @@ function SideColumnHeader() {
       const { style } = document.documentElement
       style.setProperty('--wide-size-controls-w', `${group.offsetWidth}px`)
       if (bar) style.setProperty('--wide-top-bar-w', `${bar.offsetWidth}px`)
-      setNarrow(group.offsetWidth < NARROW)
+      setNarrow(group.offsetWidth < (studio ? NARROW_STUDIO : NARROW))
       const tabs = tabsRef.current
       if (tabs && group.offsetWidth) setTight(tabs.offsetWidth + room > group.offsetWidth)
     }
@@ -153,7 +156,7 @@ function SideColumnHeader() {
     if (tabsRef.current) observer.observe(tabsRef.current)
     if (bar) observer.observe(bar)
     return () => observer.disconnect()
-  }, [room, drawn, beside])
+  }, [room, drawn, beside, studio])
 
   const chatHere = beside && tabShown && tab === 'chat'
   return (

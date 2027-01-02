@@ -10,7 +10,7 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { useAppLayout } from '@/components/use-app-layout'
 import { getChatSize } from '@/lib/app-layout'
-import { MIN_WIDE_MAIN_PX, WIDE_COLUMNS, clampColumn, columnWidth, saveColumns, setColumnWidth, type WideColumn } from '@/lib/wide-columns'
+import { MIN_WIDE_MAIN_PX, WIDE_COLUMNS, clampColumn, columnMin, columnWidth, saveColumns, setColumnWidth, type WideColumn } from '@/lib/wide-columns'
 
 const RESIZING_ATTR = 'data-column-resizing'
 const KEY_STEP_PX = 16
@@ -106,7 +106,7 @@ export function ColumnResizeHandle({ column }: { column: WideColumn }) {
       role="separator"
       aria-orientation="vertical"
       aria-label={LABELS[column]}
-      aria-valuemin={WIDE_COLUMNS[column].min}
+      aria-valuemin={columnMin(column)}
       aria-valuemax={WIDE_COLUMNS[column].max}
       aria-valuenow={Math.round(columnWidth(column))}
       title="Drag to resize, double-click to reset"
