@@ -27,7 +27,7 @@ export interface GithubDeps {
 
 const API = 'https://api.github.com'
 /** A ref we put in a URL (the default branch, a sha). */
-const SAFE_REF = /^[A-Za-z0-9._/-]{1,200}$/
+export const SAFE_REF = /^[A-Za-z0-9._/-]{1,200}$/
 
 function headers(token: string): Record<string, string> {
   return {
@@ -37,9 +37,10 @@ function headers(token: string): Record<string, string> {
   }
 }
 
-type Answer<T> = { ok: true; value: T } | { ok: false; status: number; error: string }
+export type Answer<T> = { ok: true; value: T } | { ok: false; status: number; error: string }
 
-async function call<T>(deps: GithubDeps, path: string, init: RequestInit = {}): Promise<Answer<T>> {
+/** One GitHub REST call, for this file and ./branch.ts. */
+export async function call<T>(deps: GithubDeps, path: string, init: RequestInit = {}): Promise<Answer<T>> {
   const doFetch = deps.fetchImpl ?? fetch
   try {
     const res = await doFetch(`${API}${path}`, {
@@ -200,6 +201,8 @@ export interface PullFacts {
   mergeSha: string | null
   mergeable: boolean | null
   headSha: string
+  /** The branch it is on; '' when it isn't in the repo itself (a fork's). */
+  headRef: string
   baseRef: string
   changedFiles: number
 }
@@ -217,7 +220,7 @@ export async function getPull(deps: GithubDeps, repo: string, number: number): P
     merged?: unknown
     merge_commit_sha?: unknown
     mergeable?: unknown
-    head?: { sha?: unknown }
+    head?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown } | null }
     base?: { ref?: unknown }
     changed_files?: unknown
   }>(deps, `/repos/${repo}/pulls/${number}`)
@@ -240,6 +243,7 @@ export async function getPull(deps: GithubDeps, repo: string, number: number): P
       mergeSha: v.merged === true && typeof v.merge_commit_sha === 'string' && /^[0-9a-f]{40}$/i.test(v.merge_commit_sha) ? v.merge_commit_sha : null,
       mergeable: typeof v.mergeable === 'boolean' ? v.mergeable : null,
       headSha,
+      headRef: str(v.head?.repo?.full_name)?.toLowerCase() === repo.toLowerCase() ? (str(v.head?.ref) ?? '') : '',
       baseRef: str(v.base?.ref) ?? '',
       changedFiles: typeof v.changed_files === 'number' ? v.changed_files : 0,
     },

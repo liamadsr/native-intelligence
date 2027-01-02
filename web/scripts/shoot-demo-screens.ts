@@ -8,8 +8,8 @@
  * recordings), so they match what the frame draws over them. That needs no
  * database and nobody signed in: run it again whenever the app's look changes.
  * When the demo's ANSWERS have to change, run scripts/record-demo-screens.ts,
- * which records them and then takes these, or change scripts/build-demo-screens.ts,
- * which writes the rest.
+ * which records them and then takes these, or change scripts/build-demo-screens.ts
+ * or scripts/build-shop-screens.ts, which write the rest.
  *
  *   next dev on :3002, then from web/:
  *   node node_modules/.bin/tsx scripts/shoot-demo-screens.ts [--port=3002] [--shots=<dir>] [<screen> ...]
@@ -19,7 +19,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import sharp from 'sharp'
 import { chromium, type Browser } from 'playwright'
-import { DEMO_SCREEN_MESSAGE, DEMO_SCREENS, DEMO_WINDOWS, demoColumnOpen, type DemoScreen } from '../src/components/demo/demo-screens'
+import { DEMO_SCREEN_MESSAGE, DEMO_SCREENS, DEMO_WINDOWS, SHOPS_DAY, demoColumnOpen, isShopScreen, type DemoScreen } from '../src/components/demo/demo-screens'
 
 const POSTERS = 'public/screens/demo'
 /** The hero's frame starts here and moves on to its other screens (components/landing/product-showcase.tsx), so this chat stays beside them. */
@@ -47,6 +47,9 @@ export async function shootDemoScreens(browser: Browser, origin: string, screens
   const shoot = async ({ screen, colorScheme, suffix }: (typeof queue)[number]) => {
     const context = await browser.newContext({ viewport: DEMO_WINDOWS[screen], deviceScaleFactor: 2, colorScheme, timezoneId: 'America/Los_Angeles' })
     const page = await context.newPage()
+    // The eight businesses are seen on the Monday their dates are written for, so weekdays and "today" agree.
+    // The salon's a little later: its week opens around now, and then shows the whole afternoon.
+    if (isShopScreen(screen)) await page.clock.install({ time: new Date(`${SHOPS_DAY}T${screen === 'salonCalendar' ? '14:05' : '11:12'}:00-08:00`) })
     const first = demoColumnOpen(screen) ? HERO_START : screen
     await page.goto(`${origin}/demo/app?screen=${first}`, { waitUntil: 'load', timeout: 180_000 })
     await page.waitForTimeout(START_MS)

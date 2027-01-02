@@ -87,6 +87,7 @@ import { contactImportApply, contactImportBrevo, contactImportGoogle, contactImp
 import { websiteChangeMerged, websitePrOpened } from '@/lib/inngest/website-functions'
 import { seoAiVisibilityRun } from '@/lib/inngest/seo-ai-visibility-functions'
 import { seoAuditRun } from '@/lib/inngest/seo-audit-functions'
+import { seoFixLive, seoFixPrepare, seoFixPreview } from '@/lib/inngest/seo-fix-functions'
 import { seoLocalScanRun } from '@/lib/inngest/seo-local-functions'
 import { seoRankCheckRun } from '@/lib/inngest/seo-rank-functions'
 import { sequenceStepSend } from '@/lib/inngest/sequence-functions'
@@ -225,6 +226,9 @@ export const { GET, POST, PUT } = serve({
     websiteChangeMerged,
     // The SEO area's site audit: a polite crawl of one website, a chunk per step.
     seoAuditRun,
+    seoFixPrepare,
+    seoFixLive,
+    seoFixPreview,
     // The SEO area's AI visibility checks: paid posts and live answers made once, queued answers read for free on a backoff, late ones filled in.
     seoAiVisibilityRun,
     // Local SEO: one scan of a rank grid (Google Maps positions around a business), a paid post per keyword then free reads.

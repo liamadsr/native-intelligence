@@ -1,42 +1,42 @@
 'use client'
 
 /**
- * One site audit (the Site audit card's `seo_audit` place): the crumb back to
- * the audits and the site (in a card, its header's breadcrumb, with the menu
- * at the header's right), then
- *
- *   while it runs   the run rail (polled every 3 s; Stop keeps what it found)
- *   failed          an amber banner with the reason and Run again
- *   stopped         a quiet line: what it found is below
- *   the numbers     pages checked and findings by severity, as tiles, and one
- *                   bar of the findings' shares (hidden with none)
- *   two tabs        Findings (each issue type, opened in place) and Pages
- *                   (every crawled page, filtered), as the card's tabs
- *
- * The "…" menu runs it again (same site, same page limit) or deletes it
- * (ConfirmDialog, never window.confirm).
+ * One check, opened: reading the site (its steps), then the fix list with its
+ * three other tabs, and the place a batch of fixes is worked on (the card's
+ * `change` tab, so the header's Back walks out of it). The master design file,
+ * "Site audit: the fix list", is the look; fix-words.ts has the sentences.
  */
 import * as React from 'react'
-import { AlertTriangle, RotateCcw, Trash2 } from 'lucide-react'
-import { toast } from '@/lib/toast'
-import { Button } from '@/components/ui/button'
-import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { PAGE_TAB_COUNT, pageTabClass } from '@/components/views/page-tabs'
+import { ChevronRight, Copy, EyeOff, History, Info, RefreshCw, Trash2, Wrench } from 'lucide-react'
 import { PageTitle } from '@/components/views/page-title'
-import { ISSUE_SEVERITIES, isLiveAudit, type SiteAuditDetail, type SiteAuditView } from '@/lib/seo/audit/view'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { copyTextToClipboard } from '@/lib/clipboard'
+import { isLiveAudit, type SiteAuditDetail, type SiteAuditView } from '@/lib/seo/audit/view'
+import type { FixListView, FixWork } from '@/lib/seo/fixes/types'
+import { openCard } from '@/lib/chat-cards/open-card'
+import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { ViewHeader } from '../views/view-header'
-import { SeoRequestError, cancelAudit, deleteAudit, errorMessage, fetchAuditDetail, runningAuditOf, startAudit } from './api'
-import { AuditFindings } from './audit-findings'
+import { SeoRequestError, cancelAudit, deleteAudit, errorMessage, fetchAuditDetail } from './api'
 import { AuditPages } from './audit-pages'
-import { AuditRunRail } from './audit-run-rail'
+import { FixRows, ListNotes, UndoAsk, mayFix, type MineLook } from './fix-list'
+import { Ask, B, Head, MainButton, Note, Step, Tabs, type TabItem } from './fix-parts'
+import { LetIn, ReadersTab, readersHeadline } from './fix-readers'
+import { QuestionsTab, openQuestions, questionsHeadline, type Drafts } from './fix-questions'
+import { WorkPlace, workName } from './fix-work'
+import { agentRows, atTime, bigRows, dayWords, freshBatch, headline, isLate, isShown, listNote, onDay, pagesWords } from './fix-words'
 import { CenteredError, CenteredLoader } from './load-states'
-import { SeoHeaderMore, SeoPlaceLabel, useInCard } from './shared/header-controls'
-import { SEVERITY_BAR, count, severityCountLabel } from './ui-helpers'
+import { SeoHeaderAction, SeoHeaderMore, useInCard } from './shared/header-controls'
+import { useStartAudit } from './start-audit'
 import { useAuditPoll } from './use-audit-poll'
+import { useFixList } from './use-fix-list'
+import { count } from './ui-helpers'
 
-export const AUDIT_TABS = ['findings', 'pages'] as const
+export const WORK_TAB = 'change'
+
+/** The Website page: where a website is connected, and its open change stands. */
+const openWebsite = () => void openCard({ kind: 'website', title: 'Website' }, { from: 'seo' })
 
 export function AuditDetail({
   auditId,
@@ -45,6 +45,7 @@ export function AuditDetail({
   onTab,
   onBack,
   onOpenAudit,
+  onNew,
   onCount,
 }: {
   auditId: string
@@ -53,20 +54,21 @@ export function AuditDetail({
   onTab: (tab: string) => void
   onBack: () => void
   onOpenAudit: (audit: Pick<SiteAuditView, 'id' | 'host'>) => void
+  /** Check another address. */
+  onNew: () => void
   onCount?: (count: number | null) => void
 }) {
   const inCard = useInCard()
   const [detail, setDetail] = React.useState<SiteAuditDetail | null>(null)
-  const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
-  /** Bumped when the audit ends: the open lists read again. */
-  const [version, setVersion] = React.useState(0)
-  const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(() => new Set())
   const [stopping, setStopping] = React.useState(false)
-  const [rerunning, setRerunning] = React.useState(false)
   const [menuOpen, setMenuOpen] = React.useState(false)
-  const [confirmDelete, setConfirmDelete] = React.useState(false)
+  const [asking, setAsking] = React.useState<'delete' | 'ignored' | null>(null)
   const [deleting, setDeleting] = React.useState(false)
+  const [undoing, setUndoing] = React.useState<FixWork | null>(null)
+  const [openRow, setOpenRow] = React.useState<string | null>(null)
+  const [mine, setMine] = React.useState<MineLook | null>(null)
+  const [drafts, setDrafts] = React.useState<Drafts>({})
   const asked = React.useRef(0)
 
   React.useEffect(() => {
@@ -75,274 +77,326 @@ export function AuditDetail({
 
   const load = React.useCallback(async () => {
     const ask = ++asked.current
-    setLoading(true)
     setError(null)
     try {
       const next = await fetchAuditDetail(auditId)
-      if (ask !== asked.current) return
-      setDetail(next)
+      if (ask === asked.current) setDetail(next)
     } catch (err) {
-      if (ask === asked.current) setError(err instanceof SeoRequestError && err.apiError.status === 404 ? 'This audit is no longer here.' : 'Could not load the audit.')
-    } finally {
-      if (ask === asked.current) setLoading(false)
+      if (ask === asked.current) setError(err instanceof SeoRequestError && err.apiError.status === 404 ? 'This check is no longer here.' : 'I couldn’t load this check.')
     }
   }, [auditId])
-
   React.useEffect(() => {
     void load()
   }, [load])
 
   const audit = detail?.audit ?? null
   const live = !!audit && isLiveAudit(audit.status)
+  useAuditPoll(auditId, live, setDetail)
+  const ready = !!audit && !live && !(audit.status === 'failed' && !audit.pages_crawled)
+  const fix = useFixList(auditId, ready)
+  const { list } = fix
+  const again = useStartAudit(onOpenAudit)
 
-  useAuditPoll(auditId, live, (next) => {
-    setDetail(next)
-    if (!isLiveAudit(next.audit.status)) setVersion((v) => v + 1)
-  })
+  const toWork = React.useCallback(() => onTab(WORK_TAB), [onTab])
+  const toList = React.useCallback(() => onTab('fixes'), [onTab])
+  const showRow = React.useCallback(
+    (kind: string) => {
+      setOpenRow(kind)
+      onTab('fixes')
+    },
+    [onTab],
+  )
+  const working = tab === WORK_TAB && !!list?.work && list.work.phase !== 'done'
+  // The batch ended while its place was open: the list has its news.
+  const over = tab === WORK_TAB && !!list && !list.work
+  React.useEffect(() => {
+    if (over) onTab('fixes')
+  }, [over, onTab])
 
   const stop = async () => {
     setStopping(true)
     try {
-      const stopped = await cancelAudit(auditId)
-      setDetail((d) => (d ? { ...d, audit: stopped } : d))
-      toast('Stopped. What it found is kept.')
+      await cancelAudit(auditId)
       await load()
-      setVersion((v) => v + 1)
     } catch (err) {
-      toast.error('Could not stop the audit', { description: errorMessage(err, 'Try again in a moment.') })
+      toast.error(errorMessage(err, 'I couldn’t stop it. Try again in a moment.'))
     } finally {
       setStopping(false)
     }
   }
-
-  const runAgain = async () => {
-    if (!audit) return
-    setMenuOpen(false)
-    setRerunning(true)
-    try {
-      onOpenAudit(await startAudit({ url: audit.start_url, maxPages: audit.max_pages }))
-    } catch (err) {
-      const running = runningAuditOf(err)
-      if (running) onOpenAudit(running)
-      else toast.error('Could not start the audit', { description: errorMessage(err, 'Try again in a moment.') })
-    } finally {
-      setRerunning(false)
-    }
-  }
-
   const remove = async () => {
     setDeleting(true)
     try {
       await deleteAudit(auditId)
-      setConfirmDelete(false)
-      toast(`Deleted the audit of ${audit?.host ?? 'this site'}.`)
+      setAsking(null)
       onBack()
     } catch (err) {
-      toast.error('Could not delete the audit', { description: errorMessage(err, 'Try again in a moment.') })
+      toast.error(errorMessage(err, 'I couldn’t delete it. Try again in a moment.'))
     } finally {
       setDeleting(false)
     }
   }
+  const undo = async (batch: FixWork) => {
+    const out = await fix.fix({ action: 'undo', change_id: batch.changeId })
+    setUndoing(null)
+    if (out.ok) toWork()
+  }
 
-  const host = audit?.host ?? label ?? 'Audit'
-  const activeTab = tab && (AUDIT_TABS as readonly string[]).includes(tab) ? tab : AUDIT_TABS[0]
-  const toggle = React.useCallback((type: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      if (next.has(type)) next.delete(type)
-      else next.add(type)
-      return next
-    })
-  }, [])
-
+  const host = audit?.host ?? label ?? 'Site audit'
+  const checkAgain = () => audit && void again.start(audit.start_url, audit.max_pages)
+  const item = 'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-foreground/[0.06] [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground'
+  const choose = (run: () => void) => () => {
+    setMenuOpen(false)
+    run()
+  }
   const header = (
     <ViewHeader
       className="gap-3"
       title={
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <PageTitle label="Site audit" onClick={onBack} />
-          <h1 className="min-w-0 truncate text-sm font-semibold" title={host}>
-            {host}
-          </h1>
+          <span className="min-w-0 truncate text-sm font-semibold">{host}</span>
         </div>
       }
-      // In a card the site is the header's breadcrumb, "Site audit › example.com",
-      // the title the way back, and the menu its right end (Liam, 11-22: "the
-      // back button should just be the breadcrum").
-      place={{ label: <SeoPlaceLabel name={host} />, onBack, backLabel: 'Back to site audits' }}
+      place={{
+        label: working && list?.work ? (
+          <>
+            <button type="button" className="min-w-0 truncate text-muted-foreground hover:text-foreground" title={`Back to ${host}`} onClick={toList}>
+              {host}
+            </button>
+            <ChevronRight aria-hidden className="size-3.5 flex-none text-muted-foreground/70" />
+            <span className="min-w-0 truncate font-medium">{workName(list.work)}</span>
+          </>
+        ) : (
+          <span className="min-w-0 truncate font-medium" title={host}>
+            {host}
+          </span>
+        ),
+        onBack,
+        backLabel: 'Back to your checks',
+      }}
       actions={
         audit ? (
-          <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-            <PopoverTrigger asChild>
-              <SeoHeaderMore data-seo-audit-menu="" />
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-52 p-1.5">
-              <button
-                type="button"
-                data-seo-run-again=""
-                disabled={live || rerunning}
-                title={live ? 'It is still running' : `Check ${audit.host} again, up to ${count(audit.max_pages, 'page')}`}
-                onClick={() => void runAgain()}
-                className="flex w-full items-center gap-1.5 rounded-2xl px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-              >
-                <RotateCcw className="h-3 w-3 shrink-0" />
-                Run again
-              </button>
-              <button
-                type="button"
-                data-seo-delete=""
-                disabled={live}
-                title={live ? 'Stop it before deleting it' : undefined}
-                onClick={() => {
-                  setMenuOpen(false)
-                  setConfirmDelete(true)
-                }}
-                className="flex w-full items-center gap-1.5 rounded-2xl px-2 py-1.5 text-left text-xs text-destructive transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-              >
-                <Trash2 className="h-3 w-3 shrink-0" />
-                Delete audit
-              </button>
-            </PopoverContent>
-          </Popover>
+          <>
+            {!live && !working && (
+              <SeoHeaderAction data-seo-run-again="" disabled={again.busy} title={`Read ${host} again, up to ${count(audit.max_pages, 'page')}`} onClick={checkAgain}>
+                <RefreshCw aria-hidden className="size-3.5" strokeWidth={1.75} />
+                Check again
+              </SeoHeaderAction>
+            )}
+            <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+              <PopoverTrigger asChild>
+                <SeoHeaderMore data-seo-audit-menu="" />
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-64 rounded-2xl p-1.5">
+                <button type="button" className={item} onClick={choose(onBack)}>
+                  <History aria-hidden />
+                  Your checks
+                </button>
+                {list && (
+                  <>
+                    <button type="button" className={item} data-seo-ignored="" onClick={choose(() => setAsking('ignored'))}>
+                      <EyeOff aria-hidden />
+                      Things you ignored
+                    </button>
+                    <button type="button" className={item} onClick={choose(() => void copyTextToClipboard(listNote(list, audit)).then((ok) => (ok ? toast('Copied the list.') : toast.error('I couldn’t copy that.'))))}>
+                      <Copy aria-hidden />
+                      Copy the list for someone else
+                    </button>
+                  </>
+                )}
+                <div className="my-1 border-t" />
+                <button type="button" className={cn(item, 'text-destructive [&_svg]:text-destructive disabled:opacity-50')} data-seo-delete="" disabled={live} title={live ? 'Stop it first' : undefined} onClick={choose(() => setAsking('delete'))}>
+                  <Trash2 aria-hidden />
+                  Delete this check
+                </button>
+              </PopoverContent>
+            </Popover>
+          </>
         ) : null
       }
     />
   )
 
-  if (!detail || !audit) {
-    return (
-      <div className={cn('flex h-full min-h-0 flex-col', inCard && 'pt-2')}>
-        {header}
-        {error && !loading ? <CenteredError text={error} onRetry={() => void load()} /> : <CenteredLoader />}
-      </div>
-    )
-  }
-
-  const total = audit.counts.critical + audit.counts.warning + audit.counts.info
-  // An audit that ended having checked nothing (it failed at the start) has nothing to show below its banner.
-  const nothing = !live && audit.pages_crawled === 0 && detail.issues.length === 0
-  return (
-    <div data-seo-detail={audit.id} data-seo-status={audit.status} className={cn('flex h-full min-h-0 flex-col', inCard && 'pt-2')}>
+  const frame = (body: React.ReactNode) => (
+    <div data-seo-detail={audit?.id} data-seo-status={audit?.status} className={cn('flex h-full min-h-0 flex-col', inCard && 'pt-2')}>
       {header}
-      {live && <AuditRunRail audit={audit} stopping={stopping} onStop={() => void stop()} />}
-      {audit.status === 'failed' && (
-        <div data-seo-failed="" className="mx-5 mb-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500 dark:text-amber-400" aria-hidden />
-          <p className="min-w-0 flex-1">{audit.error ?? 'The audit could not finish.'}</p>
-          <Button variant="ghost" size="sm" className="-my-1 h-7 shrink-0 text-xs" disabled={rerunning} onClick={() => void runAgain()}>
-            Run again
-          </Button>
-        </div>
+      <div className="min-h-0 flex-1">{body}</div>
+    </div>
+  )
+  const column = (body: React.ReactNode) =>
+    frame(
+      <div className="sa sa-skin">
+        <div className="sa-col">{body}</div>
+      </div>,
+    )
+
+  if (!detail || !audit) return frame(error ? <CenteredError text={error} onRetry={() => void load()} /> : <CenteredLoader />)
+  if (live) return column(<Checking audit={audit} stopping={stopping} onStop={() => void stop()} />)
+  const dialogs = (
+    <>
+      <Ask open={asking === 'delete'} stop busy={deleting} title="Delete this check?" no="Cancel" yes="Delete" onClose={() => setAsking(null)} onYes={() => void remove()}>
+        This deletes what I found {onDay(audit.completed_at ?? audit.created_at)} for {audit.host}. Fixes that are online stay online.
+      </Ask>
+      {list && <Ignored open={asking === 'ignored'} list={list} held={fix.pressing !== null} onClose={() => setAsking(null)} onBack={(key) => void fix.fix({ action: 'unignore', keys: [key] })} />}
+      <UndoAsk batch={undoing} busy={fix.pressing !== null} onClose={() => setUndoing(null)} onYes={(b) => void undo(b)} />
+    </>
+  )
+  if (!ready)
+    return column(
+      <>
+        <Head title={`I couldn’t read ${audit.host}`} sub={audit.error ?? `It didn’t answer ${onDay(audit.completed_at ?? audit.created_at)}.`} />
+        <Note
+          icon={<Info aria-hidden />}
+          title="What to do"
+          data-seo-failed=""
+          acts={
+            <>
+              <B look="main" disabled={again.busy} onClick={checkAgain}>
+                <RefreshCw aria-hidden />
+                Try again
+              </B>
+              <B onClick={onNew}>Check another address</B>
+            </>
+          }
+        >
+          Open the address yourself. If it opens for you, try again. If it doesn’t, your host can tell you why.
+        </Note>
+        {dialogs}
+      </>,
+    )
+  if (!list) return frame(fix.failed ? <CenteredError text="I couldn’t load the list." onRetry={() => void fix.load()} /> : <CenteredLoader />)
+  if (working && list.work)
+    return column(
+      <>
+        <WorkPlace work={list.work} place={list.place} host={list.host} fix={fix} onList={toList} onSteps={showRow} />
+        {dialogs}
+      </>,
+    )
+
+  const tabs: TabItem[] = [
+    { value: 'fixes', label: 'Fix list', count: bigRows(list.rows).length },
+    { value: 'readers', label: 'Who can read it' },
+    ...(list.questions ? [{ value: 'questions', label: 'Questions', count: openQuestions(list).length }] : []),
+    { value: 'pages', label: 'Pages', count: audit.pages_crawled },
+  ]
+  const at = tabs.some((t) => t.value === tab) ? tab! : 'fixes'
+  const props = { audit, list, fix, openRow, onOpenRow: setOpenRow, onWork: toWork, onTab, mine, onMine: setMine, undo: setUndoing, onConnect: openWebsite, onOtherChange: openWebsite }
+  const worked = mine && !mine.left && mine.fixed ? mine : null
+  const head =
+    at === 'readers'
+      ? readersHeadline(list)
+      : at === 'questions'
+        ? questionsHeadline(list, drafts)
+        : at === 'pages'
+          ? { title: `I read ${count(audit.pages_crawled, 'page')}`, sub: `${dayWords(audit.completed_at ?? audit.created_at).replace(/^./, (c) => c.toUpperCase())}.${pagesWords(list.pages)}` }
+          : worked
+            ? { title: `That worked. ${bigRows(list.rows).length ? `${count(bigRows(list.rows).length, 'thing')} left to fix` : 'Nothing else to fix'}`, sub: `I looked at ${worked.fixed > 1 ? count(worked.fixed, 'page') : worked.kind.startsWith('readers') ? 'your website' : worked.page} again ${atTime(worked.at)}.` }
+            : headline(list, audit)
+  return column(
+    <>
+      <Head title={head.title} sub={head.sub} />
+      {at === 'fixes' && (
+        <>
+          {audit.status === 'canceled' ? (
+            <div className="sa-do">
+              <MainButton disabled={again.busy} onClick={checkAgain}>
+                <RefreshCw aria-hidden />
+                Check all of it
+              </MainButton>
+              <p className="sa-hint">Free, and it only reads your website.</p>
+            </div>
+          ) : (
+            <FixAll list={list} held={fix.pressing !== null} onStart={async (kinds) => { if ((await fix.fix({ action: 'start', kinds })).ok) toWork() }} />
+          )}
+          {!list.rows.length && !list.fixed.length && audit.status === 'completed' && (
+            <div className="sa-do">
+              <B disabled={again.busy} onClick={checkAgain}>
+                <RefreshCw aria-hidden />
+                Check again
+              </B>
+            </div>
+          )}
+          <ListNotes {...props} />
+          {list.cut && audit.status === 'completed' && <p className="sa-hint mt-4">{list.cut}</p>}
+        </>
       )}
-      {audit.status === 'canceled' && (
-        <p data-seo-canceled="" className="mx-5 mb-2 rounded-md border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-          {nothing ? 'Stopped before any page was checked.' : 'Stopped early. What it found is below.'}
-        </p>
-      )}
-      {!nothing && (
-        <div className="@container min-h-0 flex-1 overflow-y-auto px-5 pb-6">
-          <div className="mt-1 grid grid-cols-2 gap-3 @md:grid-cols-4">
-            {[
-              { key: 'pages', label: 'Pages checked', value: audit.pages_crawled, known: true },
-              // The findings are counted once every page is checked: unknown until then, not zero.
-              { key: 'critical', label: 'Critical', value: audit.counts.critical, known: !live },
-              { key: 'warning', label: 'Warnings', value: audit.counts.warning, known: !live },
-              { key: 'info', label: 'Info', value: audit.counts.info, known: !live },
-            ].map((s) => (
-              <div key={s.key} data-seo-tile={s.key} className="min-w-0 rounded-lg border px-3 py-2.5">
-                <p className="text-lg font-semibold break-words tabular-nums" title={s.known ? undefined : 'Counted once every page is checked'}>
-                  {s.known ? s.value.toLocaleString() : '—'}
-                </p>
-                <p className="text-[11px] text-muted-foreground">{s.label}</p>
+      {at === 'readers' && <LetIn list={list} fix={fix} onWork={toWork} />}
+      <Tabs items={tabs} value={at} onChange={onTab} />
+      <div role="tabpanel" id="sa-panel" aria-labelledby={`sa-tab-${at}`}>
+        {at === 'fixes' && <FixRows {...props} />}
+        {at === 'readers' && <ReadersTab list={list} fix={fix} onWork={toWork} onRow={showRow} />}
+        {at === 'questions' && <QuestionsTab list={list} fix={fix} drafts={drafts} setDrafts={setDrafts} onWork={toWork} undo={setUndoing} />}
+        {at === 'pages' && <AuditPages auditId={audit.id} />}
+      </div>
+      {dialogs}
+    </>,
+  )
+}
+
+/** "Fix these 4": every row the agent can do, as one change. */
+function FixAll({ list, held, onStart }: { list: FixListView; held: boolean; onStart: (kinds: string[]) => void }) {
+  const rows = agentRows(list.rows)
+  if (!mayFix(list) || !rows.length || list.work || list.busy) return null
+  const after = !!freshBatch(list)?.items.some((i) => isShown(i) || isLate(i))
+  return (
+    <div className="sa-do">
+      <MainButton data-seo-fix-all="" disabled={held} onClick={() => onStart(rows.map((r) => r.kind))}>
+        <Wrench aria-hidden />
+        {rows.length === 1 ? (after ? 'Fix the other one' : 'Fix it') : `Fix ${after ? 'the other' : 'these'} ${rows.length}`}
+      </MainButton>
+      <p className="sa-hint">You’ll see every change first. Nothing goes online until you say yes.</p>
+    </div>
+  )
+}
+
+const PHASES = ['discovery', 'crawl', 'readers', 'questions', 'analysis', 'done']
+
+function Checking({ audit, stopping, onStop }: { audit: SiteAuditView; stopping: boolean; onStop: () => void }) {
+  const at = PHASES.indexOf(audit.phase)
+  const state = (from: number, to: number) => (at > to ? 'done' : at >= from ? 'now' : 'next') as 'done' | 'now' | 'next'
+  const read = audit.pages_crawled
+  return (
+    <>
+      <Head working title={`Reading ${audit.host}`} sub="It takes a few minutes. You can leave this page." />
+      <ol className="sa-steps" data-seo-checking={audit.phase}>
+        <Step state={state(0, 1)} side={read ? (at <= 1 && audit.pages_queued > read ? `${read.toLocaleString()} of about ${audit.pages_queued.toLocaleString()}` : count(read, 'page')) : null}>
+          Read the pages
+        </Step>
+        <Step state={state(2, 2)}>See who can read the site</Step>
+        <Step state={state(3, 5)}>Look for questions it doesn’t answer</Step>
+      </ol>
+      <div className="sa-do">
+        <B data-seo-stop="" disabled={stopping} onClick={onStop}>
+          Stop
+        </B>
+      </div>
+    </>
+  )
+}
+
+function Ignored({ open, list, held, onClose, onBack }: { open: boolean; list: FixListView; held: boolean; onClose: () => void; onBack: (key: string) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="sa-skin max-h-[80vh] w-[min(34rem,calc(100vw-2rem))] max-w-none gap-0 overflow-y-auto rounded-3xl border-0 p-6 sm:rounded-3xl">
+        <DialogTitle className="pr-6 text-base font-semibold">Things you ignored</DialogTitle>
+        <DialogDescription className="mt-2 text-sm leading-relaxed">{list.ignored.length ? 'I leave these off the list, in every check of this website.' : 'Nothing yet. What you ignore is kept here, so you can bring it back.'}</DialogDescription>
+        {list.ignored.length > 0 && (
+          <div className="sa-rows mt-4">
+            {list.ignored.map((i) => (
+              <div key={i.key} className="sa-row">
+                <span className="sa-open">
+                  <span className="sa-t">{i.title}</span>
+                  <span className="sa-w">{i.url}</span>
+                </span>
+                <B disabled={held} onClick={() => onBack(i.key)}>
+                  Bring it back
+                </B>
               </div>
             ))}
           </div>
-          {total > 0 && <SeverityBar counts={audit.counts} total={total} />}
-
-          <div role="tablist" aria-label="Audit" className="mt-5 flex items-center gap-1">
-            <TabPill active={activeTab === 'findings'} count={detail.issues.length} onClick={() => onTab('findings')} tab="findings">
-              Findings
-            </TabPill>
-            <TabPill active={activeTab === 'pages'} count={audit.pages_crawled} onClick={() => onTab('pages')} tab="pages">
-              Pages
-            </TabPill>
-          </div>
-
-          <div className="mt-3">
-            {activeTab === 'pages' ? (
-              <AuditPages auditId={audit.id} version={version} />
-            ) : (
-              <AuditFindings
-                auditId={audit.id}
-                groups={detail.issues}
-                live={live}
-                ended={audit.status === 'completed'}
-                expanded={expanded}
-                onToggle={toggle}
-                version={version}
-              />
-            )}
-          </div>
-        </div>
-      )}
-      <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={(next) => {
-          if (!deleting) setConfirmDelete(next)
-        }}
-        title={`Delete the audit of ${audit.host}?`}
-        description="Its pages and findings are removed. This cannot be undone."
-        busy={deleting}
-        onConfirm={() => void remove()}
-      />
-    </div>
-  )
-}
-
-/** The findings' shares, one stacked bar (side-panels/context-section.tsx's look). */
-function SeverityBar({ counts, total }: { counts: SiteAuditView['counts']; total: number }) {
-  const label = ISSUE_SEVERITIES.filter((s) => counts[s] > 0)
-    .map((s) => severityCountLabel(s, counts[s]))
-    .join(', ')
-  return (
-    <div role="img" aria-label={`Findings: ${label}`} data-seo-bar="" className="mt-3 flex h-1.5 w-full gap-px overflow-hidden rounded-full bg-muted">
-      {ISSUE_SEVERITIES.map((s) =>
-        counts[s] > 0 ? (
-          <span key={s} data-seo-bar-segment={s} className={cn('h-full shrink-0', SEVERITY_BAR[s])} style={{ width: `${(counts[s] / total) * 100}%`, minWidth: 2 }} />
-        ) : null,
-      )}
-    </div>
-  )
-}
-
-/**
- * One pill in the tab strip: every page's tab pill (components/views/page-tabs.tsx;
- * Liam, 11-23: "everything looks the same as the projects page").
- */
-function TabPill({
-  active,
-  count: n,
-  onClick,
-  tab,
-  children,
-}: {
-  active: boolean
-  count?: number
-  onClick: () => void
-  tab: string
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      onClick={onClick}
-      aria-selected={active}
-      data-seo-tab={tab}
-      className={pageTabClass(active)}
-    >
-      {children}
-      {n !== undefined && n > 0 && <span className={PAGE_TAB_COUNT}>{n.toLocaleString()}</span>}
-    </button>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

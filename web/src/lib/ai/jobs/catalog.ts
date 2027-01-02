@@ -893,6 +893,8 @@ export const UTILITY_KIND_JOB: Record<UtilityKind, JobKey> = {
   // A website form's first entry: which question is which.
   form_questions: 'drafts',
   site_chat_reply: 'drafts',
+  seo_fix_words: 'drafts',
+  seo_questions: 'drafts',
 }
 
 /**

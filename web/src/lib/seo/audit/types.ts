@@ -94,6 +94,10 @@ export interface CrawledPageResult {
   h5Count: number
   h6Count: number
   headingOrder: number[]
+  /** The first H1's text ('' when there is none). */
+  h1Text: string
+  /** The start of the visible text, at most BODY_TEXT_CHARS. */
+  bodyText: string
   wordCount: number
   contentHash: string | null
   /**

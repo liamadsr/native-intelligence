@@ -170,10 +170,10 @@ describe('the page', () => {
     expect(markup).not.toMatch(/Native Intelligence, for the same people|Native Intelligence cost|Add a seat/)
   })
 
-  it('links the hero’s second button to the day at the flower shop', () => {
+  it('links the hero’s second button to the eight kinds of business', () => {
     const markup = html()
     const hero = markup.slice(markup.indexOf('id="hero"'), markup.indexOf('id="always-on"'))
-    expect(hero).toMatch(/<a href="#day"[^>]*>See a day at a flower shop<\/a>/)
+    expect(hero).toMatch(/<a href="#shops"[^>]*>See a business like yours<\/a>/)
     expect(hero).not.toContain('Get the Mac app')
   })
 

@@ -59,6 +59,8 @@ import {
   MEETING_REPLY_PROMPT,
   FORM_QUESTIONS_PROMPT,
   SITE_CHAT_PROMPT,
+  SEO_FIX_WORDS_PROMPT,
+  seoQuestionsInstructions,
   LEAD_INTAKE_PROMPT,
   MAIL_SORT_PROMPT,
   MAIL_STEPS_PROMPT,
@@ -489,6 +491,28 @@ export const UTILITY_KIND_SPECS: Record<UtilityKind, UtilityKindSpec> = {
     maxSteps: STRUCTURED_MAX_STEPS,
     maxOutputTokens: 300,
     timeoutMs: 45_000,
+    privateRouting: true,
+  },
+  // The site audit's fixes (src/lib/seo/fixes/words.ts): a title, a description or a heading from what a page says, and which page a link should go to.
+  seo_fix_words: {
+    surface: 'drafting',
+    feature: 'seo_fix_words',
+    requiredParams: [],
+    systemPrompt: () => SEO_FIX_WORDS_PROMPT,
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 2_500,
+    timeoutMs: 60_000,
+    privateRouting: true,
+  },
+  // The site audit's questions (src/lib/seo/fixes/questions.ts): what customers ask, and whether the site answers it. It reads customers' messages, so private hosts only.
+  seo_questions: {
+    surface: 'drafting',
+    feature: 'seo_questions',
+    requiredParams: ['task'],
+    systemPrompt: (params) => seoQuestionsInstructions(params.task),
+    maxSteps: STRUCTURED_MAX_STEPS,
+    maxOutputTokens: 3_000,
+    timeoutMs: 60_000,
     privateRouting: true,
   },
   // Mail's lanes (src/lib/email/sort-mail.ts): a few new emails, to what each

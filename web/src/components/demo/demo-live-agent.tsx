@@ -3,7 +3,8 @@
 /**
  * The live agent's window as it is on a call: the product's own view
  * (components/live-hud/agent-hud-view.tsx) with its own chat, on a made-up
- * call with the demo workspace's client. The chat's messages and the items it
+ * call: the restaurant of the home page (scripts/build-shop-screens.ts) and a
+ * customer planning a party. The chat's messages and the items it
  * captured are read through the demo's answers, like every other demo screen.
  */
 import { useMemo, useState } from 'react'
@@ -16,9 +17,9 @@ const CONVERSATION = 'demo-call-chat'
 const AGENT = 'demo-call-agent'
 
 const ITEMS = [
-  { id: 'item-1', title: 'Send Maya the staging link', status: 'proposed' },
-  { id: 'item-2', title: 'Homepage leads with bean subscriptions', status: 'applied' },
-  { id: 'item-3', title: 'Keep the wholesale prices behind the form', status: 'applied' },
+  { id: 'item-1', title: 'Send Kim the two menus', status: 'proposed' },
+  { id: 'item-2', title: '28 guests, up from 24', status: 'applied' },
+  { id: 'item-3', title: 'Hold the back room until Friday', status: 'applied' },
 ]
 
 const SNAPSHOT = {
@@ -27,11 +28,11 @@ const SNAPSHOT = {
   [`/api/account/chat-history/${CONVERSATION}`]: {
     messages: [
       { id: 'items', role: 'assistant', parts: [{ type: 'data-proposals', data: { capture_id: CAPTURE, proposal_ids: ITEMS.map((item) => item.id) } }] },
-      { id: 'ask', role: 'user', parts: [{ type: 'text', text: 'What should we lock in before we hang up?' }] },
+      { id: 'ask', role: 'user', parts: [{ type: 'text', text: 'What should we settle before we hang up?' }] },
       {
         id: 'reply',
         role: 'assistant',
-        parts: [{ type: 'text', text: 'Lock in the staging link’s date. “Next week” is vague, so ask Maya for a day. The homepage order and Theo’s Friday photo deadline are both agreed and in the notes.' }],
+        parts: [{ type: 'text', text: 'The deposit. “Soon” is vague, so ask Kim for a day. The head count and the back room are both agreed and in the notes.' }],
       },
     ],
   },
@@ -49,18 +50,18 @@ export function DemoLiveAgent() {
         workspaceId: null,
         detectedSpeakers: ['local_1', 'remote_1', 'remote_2'],
         activeSpeaker: null,
-        speakerNames: { local_1: 'Jordan', remote_1: 'Maya Okafor', remote_2: 'Theo Lindqvist' },
+        speakerNames: { local_1: 'Sam', remote_1: 'Kim Reyes', remote_2: 'Ana Silva' },
         demotedSelfLabels: [],
-        speakerContacts: { local_1: known('Jordan Ellery'), remote_1: known('Maya Okafor'), remote_2: known('Theo Lindqvist') },
+        speakerContacts: { local_1: known('Sam Park'), remote_1: known('Kim Reyes'), remote_2: known('Ana Silva') },
         postSessionReview: null,
         selfSuggestion: null,
       },
       lastSpeaker: 'remote_1',
       nudges: [],
       conversation: { captureId: CAPTURE, conversationId: CONVERSATION, agentId: AGENT, workspaceId: null },
-      recording: { captureId: CAPTURE, paused: false, finalizing: false, transcription: 'connected', elapsedSec: 1870, at },
+      recording: { captureId: CAPTURE, paused: false, finalizing: false, transcription: 'connected', elapsedSec: 1120, at },
       schedule: null,
-      brief: { captureId: CAPTURE, goal: 'Agree the homepage order and the photo deadline', prepTitle: null, prepTop: null },
+      brief: { captureId: CAPTURE, goal: 'Agree the menu and the head count', prepTitle: null, prepTop: null },
     }),
     [at],
   )

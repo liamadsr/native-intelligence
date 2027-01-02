@@ -37,6 +37,8 @@ function makePage(overrides: Partial<CrawledPageResult>): CrawledPageResult {
     h5Count: 0,
     h6Count: 0,
     headingOrder: [1, 2, 3],
+    h1Text: '',
+    bodyText: '',
     wordCount: 500,
     contentHash: 'abc123',
     isHtml: true,

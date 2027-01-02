@@ -401,7 +401,8 @@ export const PAGE_KINDS: Record<PageKind, PageKindDef> = {
     label: 'Site audit',
     rows: 'audits',
     view: 'seo',
-    tabs: ['findings', 'pages'],
+    // `change`: the fixes being worked on, a place of its own (audit-detail.tsx).
+    tabs: ['fixes', 'readers', 'questions', 'pages', 'change'],
     personOnly: true,
   },
   // The rest of the SEO group, one page per section, all on the `seo` view and

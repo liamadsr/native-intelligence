@@ -20,14 +20,39 @@ Open it from **SEO** in the left rail. It has eight pages:
 
 ## Site audit
 
-An audit reads your site the way a search engine does and lists what it finds, most serious first. Each finding says what it means and how to fix it.
+A check reads your site the way a search engine does, then gives you a short list of what to fix, who can fix it, and what was fixed since.
 
 - Starts from your workspace's own website unless you name another one
 - Reads up to 100 pages by default, and up to 1,000 if you ask
-- Checks for broken links and pages, missing or duplicate titles and descriptions, heading and canonical problems, thin content, redirect chains, pages search engines are told not to index, and pages nothing links to
+- Looks for broken links and pages, missing or repeated titles and descriptions, heading problems, thin pages, redirects that go in circles, pages search engines are told not to list, and pages nothing links to
 - Runs in the background for a few minutes; you can stop it and keep what it found
 
-Audits are free. They cost nothing but our own requests to a public site.
+Checks are free. They cost nothing but our own requests to a public site.
+
+### Fixing what it finds
+
+When your website is connected through GitHub, each problem the agent can fix has a **Fix** button, and one button does them all. Here is what happens:
+
+1. The agent writes the change. Nothing on your website changes while it works.
+2. You see what is there now and what would be there instead. You can change the words, or leave a fix out.
+3. You say yes, and it goes online.
+4. The agent reads your live pages again. A fix is called fixed only when it shows there.
+
+You can undo it afterwards. Fixes that went online together come off together. Your website takes one change at a time, and only the person who connected it can start one or say yes.
+
+Titles and descriptions are written from what the page already says. For a website on WordPress or another website builder, the list shows the steps to do it yourself. Press **I did it, look again** when you're done.
+
+### Who can read your site
+
+The check reads your `robots.txt` and opens your home page under the names of the main search engines and AI search tools, and says which are turned away. Whether companies may use your pages to train AI is your choice, kept apart from search: saying no doesn't keep you out of search results.
+
+On a website that isn't yours, only `robots.txt` is read.
+
+### Questions your site doesn't answer
+
+The check looks at what customers asked in their messages to your business, what callers asked, and what people typed into Google before they saw your site, and lists the questions your pages don't answer. It keeps the question and how many people asked, never who.
+
+The answers are yours. The agent uses what you type, or a line from your own notes that you choose, and never makes one up. An answer you give is also used when customers ask the agent.
 
 ### Our crawler
 
@@ -109,7 +134,7 @@ Add your business as it appears on Google Maps to see its profile and reviews, t
 
 Everything above is available in chat. For example:
 
-- "Audit our website and tell me the three things to fix first"
+- "Check our website and tell me the three things to fix first"
 - "Find keywords for handmade ceramic mugs in the UK"
 - "How did our search clicks change this month?"
 - "Who ranks above us for stoneware dinner set?"
