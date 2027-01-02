@@ -10,9 +10,9 @@ vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn()
 
 const days = Array.from({ length: 30 }, (_, i) => ({ day: new Date(Date.UTC(2026, 11, 7 + i)).toISOString().slice(0, 10), visits: i % 5, missed: false }))
 const counted: Counted = { visits: 60, people: 52, touched: 4, typical: 100, how: { form: 3, called: 1 }, leftOut: 7, days, sources: [{ key: 'google', people: 30, touched: 3 }], pages: [{ path: '/', title: 'Front page', people: 40, touched: 2, typical: 61 }], first: [], places: [{ name: 'Hudson', people: 20 }], devices: { phone: 40, computer: 12 }, earlier: { people: 40, touched: 6 } }
-const view = (over: Partial<VisitorsView> = {}): VisitorsView => ({ on: true, canChange: true, agent: 'Joseph', state: 'on', website: 'https://fernhill.example', zone: 'America/New_York', since: '2026-10-01T12:00:00Z', stoppedAt: null, keepDays: 90, seenAt: '2027-01-05T15:00:00Z', gone: null, full: false, github: false, privacyUrl: null, google: false, now: { people: 2, waiting: 1 }, touchedRows: [], counted, year: null, ...over })
+const view = (over: Partial<VisitorsView> = {}): VisitorsView => ({ on: true, canChange: true, agent: 'Joseph', state: 'on', website: 'https://fernhill.example', zone: 'America/New_York', since: '2026-10-01T12:00:00Z', stoppedAt: null, keepDays: 90, seenAt: '2027-01-05T15:00:00Z', gone: null, full: false, github: false, privacyUrl: null, google: null, now: { people: 2, waiting: 1 }, touchedRows: [], counted, year: null, ...over })
 const nav: VisitsNav = { go: vi.fn(), openVisit: vi.fn(), openSource: vi.fn(), toWebsite: vi.fn() }
-const text = (v: VisitorsView | null, range: 'month' | 'year' = 'month') => renderToStaticMarkup(<VisitorsMain v={v} known={v} failed={!v} range={range} act={vi.fn()} busy={null} nav={nav} onRetry={vi.fn()} />).replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, '’').replace(/\s+/g, ' ')
+const text = (v: VisitorsView | null, range: 'month' | 'year' = 'month') => renderToStaticMarkup(<VisitorsMain v={v} failed={!v} range={range} act={vi.fn()} busy={null} nav={nav} onRetry={vi.fn()} onLater={vi.fn()} />).replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, '’').replace(/\s+/g, ' ')
 
 describe('each state', () => {
   it('the numbers, and what they are beside', () => {
@@ -23,12 +23,12 @@ describe('each state', () => {
     expect(text(view({ counted: { ...counted, earlier: null } }))).not.toMatch(/more than the|fewer than the/)
   })
   it('a year counts visits and not people, and says which months are Google’s', () => {
-    const t = text(view({ counted: null, google: true, year: { visits: 900, touched: 20, typical: 90, since: '2026-11', months: [{ month: '2026-10', visits: 300, google: true }, { month: '2026-11', visits: 300, google: false }, { month: '2026-12', visits: 300, google: false }], stoodOut: [] } }), 'year')
+    const t = text(view({ counted: null, google: 'on', year: { visits: 900, touched: 20, typical: 90, since: '2026-11', months: [{ month: '2026-10', visits: 300, google: true }, { month: '2026-11', visits: 300, google: false }, { month: '2026-12', visits: 300, google: false }], stoodOut: [] } }), 'year')
     expect(t).toContain('900 visits')
     expect(t).toContain('October came from Google Analytics')
   })
   it('a member is shown no button they can’t use', () => {
-    const html = (canChange: boolean, state: VisitorsView['state']) => renderToStaticMarkup(<VisitorsMain v={view({ canChange, state, counted: null })} known={null} failed={false} range="month" act={vi.fn()} busy={null} nav={nav} onRetry={vi.fn()} />)
+    const html = (canChange: boolean, state: VisitorsView['state']) => renderToStaticMarkup(<VisitorsMain v={view({ canChange, state, counted: null })} failed={false} range="month" act={vi.fn()} busy={null} nav={nav} onRetry={vi.fn()} onLater={vi.fn()} />)
     for (const state of ['no_website', 'no_line', 'ask', 'later', 'stopped'] as const) {
       expect(html(true, state), state).toContain('<button')
       expect(html(false, state), state).not.toContain('<button')

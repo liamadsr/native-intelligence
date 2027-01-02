@@ -89,6 +89,8 @@ create table if not exists public.site_visit (
   booking_id uuid references public.meeting_booking (id) on delete set null,
   -- Who it turned out to be, once they wrote, booked or sent a form. Theirs to have deleted.
   contact_id uuid references public.contact (id) on delete cascade,
+  -- They wrote, booked or sent the form in this very visit. Otherwise the name is the same browser's, from another one.
+  contact_own boolean not null default false,
   -- Why it is left out: 'fast', 'no_time'.
   robot text check (robot in ('fast', 'no_time')),
   check (last_seen_at >= started_at)
@@ -248,7 +250,7 @@ begin
   select r.id, r.workspace_id, r.site_id, r.visitor, r.at, r.at, case when r.again then coalesce(b.source, r.source) else r.source end, r.campaign, r.town, r.region, r.country, r.device, r.device_name, r.first_path,
          (select count(*) from public.site_visit p where p.site_id = r.site_id and p.visitor = r.visitor and p.robot is null), b.source, b.started_at,
          -- The same browser as before. Where that was two different people, it is nobody.
-         (select case when count(distinct p.contact_id) = 1 then min(p.contact_id::text)::uuid end from public.site_visit p where p.site_id = r.site_id and p.visitor = r.visitor and p.contact_id is not null)
+         (select case when count(distinct p.contact_id) = 1 then min(p.contact_id::text)::uuid end from public.site_visit p where p.site_id = r.site_id and p.visitor = r.visitor and p.contact_own and p.contact_id is not null)
     from jsonb_to_recordset(p_visits) r(id uuid, workspace_id uuid, site_id uuid, visitor text, at timestamptz, source text, campaign text, town text, region text, country text, device text, device_name text, first_path text, again boolean)
     join public.site_chat s on s.id = r.site_id and s.workspace_id = r.workspace_id and s.counting
     left join lateral (select p.source, p.started_at from public.site_visit p where p.site_id = r.site_id and p.visitor = r.visitor and p.robot is null order by p.started_at desc limit 1) b on true
@@ -258,6 +260,9 @@ begin
   select s.workspace_id, s.id, r.view_key, r.path, r.title, r.at, least(86400, greatest(0, r.seconds)), coalesce(r.did, '[]'::jsonb)
     from jsonb_to_recordset(p_views) r(visit_id uuid, site_id uuid, view_key text, path text, title text, at timestamptz, seconds integer, did jsonb)
     join public.site_visit s on s.id = r.visit_id and s.site_id = r.site_id
+   -- As many pages as the app keeps of one visit (VISITS.views), whoever asks for more.
+   where exists (select 1 from public.site_page_view h where h.visit_id = s.id and h.view_key = r.view_key)
+      or (select count(*) from public.site_page_view h where h.visit_id = s.id) < 300
   on conflict (visit_id, view_key) do update set
     title = coalesce(excluded.title, v.title),
     seconds = greatest(v.seconds, excluded.seconds),
@@ -266,17 +271,19 @@ begin
   select array_agg(distinct r.visit_id) into ids from jsonb_to_recordset(p_views) r(visit_id uuid);
   update public.site_visit s set
     last_seen_at = greatest(s.last_seen_at, x.heard),
-    seconds = t.seconds, pages = t.pages, last_path = l.path, last_title = l.title, top_title = m.title, top_seconds = coalesce(m.seconds, 0),
+    seconds = t.seconds, pages = t.pages,
+    -- Left at once, and back before half an hour: somebody was there after all.
+    robot = case when s.robot = 'no_time' and (t.seconds > 0 or t.called or t.sent) then null else s.robot end, last_path = l.path, last_title = l.title, top_title = m.title, top_seconds = coalesce(m.seconds, 0),
     touched = s.touched || (case when t.called and not 'called' = any (s.touched) then array['called'] else '{}'::text[] end) || (case when t.sent and not 'form' = any (s.touched) then array['form'] else '{}'::text[] end),
     touched_at = coalesce(s.touched_at, case when t.called or t.sent then x.heard end)
   from (select r.visit_id, max(r.heard) heard from jsonb_to_recordset(p_views) r(visit_id uuid, heard timestamptz) group by 1) x
   cross join lateral (
-    select sum(v.seconds)::integer seconds, count(distinct v.path)::integer pages, coalesce(bool_or(v.did @> '[{"what":"called"}]'), false) called, coalesce(bool_or(v.did @> '[{"what":"form"}]'), false) sent
+    select least(2000000000, sum(v.seconds))::integer seconds, count(distinct v.path)::integer pages, coalesce(bool_or(v.did @> '[{"what":"called"}]'), false) called, coalesce(bool_or(v.did @> '[{"what":"form"}]'), false) sent
       from public.site_page_view v where v.visit_id = x.visit_id
   ) t
   cross join lateral (select v.path, v.title from public.site_page_view v where v.visit_id = x.visit_id order by v.opened_at desc, v.id desc limit 1) l
   cross join lateral (
-    select (array_agg(v.title order by v.opened_at desc))[1] title, sum(v.seconds)::integer seconds
+    select (array_agg(v.title order by v.opened_at desc))[1] title, least(2000000000, sum(v.seconds))::integer seconds
       from public.site_page_view v where v.visit_id = x.visit_id group by v.path order by 2 desc, min(v.opened_at) limit 1
   ) m
   where s.id = x.visit_id and s.id = any (ids);
@@ -294,14 +301,15 @@ as $$
     touched = case when p_how = any (v.touched) then v.touched else v.touched || p_how end,
     touched_at = coalesce(v.touched_at, greatest(p_at, v.started_at)),
     last_seen_at = greatest(v.last_seen_at, p_at),
+    robot = nullif(v.robot, 'no_time'),
     thread_id = coalesce((select t.id from public.site_chat_thread t where t.id = p_thread and t.workspace_id = v.workspace_id), v.thread_id),
     entry_id = coalesce((select e.id from public.website_form_entry e where e.id = p_entry and e.workspace_id = v.workspace_id), v.entry_id),
     booking_id = coalesce((select b.id from public.meeting_booking b where b.id = p_booking and b.workspace_id = v.workspace_id), v.booking_id)
    where v.id = p_visit and v.site_id = p_site;
 $$;
 
--- Who they were: the contact of their chat, entry or booking, then the same browser's other visits this month,
--- unless two different people used it. Returns how many visits got a name.
+-- Who they were: the contact of their own chat, entry or booking, whatever name the visit had before; then the same
+-- browser's other visits this month, unless two different people used it: then those are nobody's. Returns how many changed.
 create or replace function public.site_visit_name_them(p_workspace uuid default null)
 returns integer
 language plpgsql
@@ -312,22 +320,29 @@ declare
   n integer;
   m integer;
 begin
-  update public.site_visit v set contact_id = w.contact_id
+  update public.site_visit v set contact_id = w.contact_id, contact_own = true
     from (select x.id, c.id as contact_id from public.site_visit x
             left join public.site_chat_thread t on t.id = x.thread_id
             left join public.website_form_entry e on e.id = x.entry_id
             left join public.meeting_booking b on b.id = x.booking_id
-            join public.contact c on c.id = coalesce(t.contact_id, e.contact_id, b.contact_id) and c.workspace_id = x.workspace_id
-           where x.contact_id is null and (x.thread_id is not null or x.entry_id is not null or x.booking_id is not null)
+            join public.contact o on o.id = coalesce(t.contact_id, e.contact_id, b.contact_id)
+            join public.contact c on c.id = coalesce(o.merged_into_contact_id, o.id) and c.workspace_id = x.workspace_id
+           where (x.thread_id is not null or x.entry_id is not null or x.booking_id is not null)
+             and (x.contact_id is distinct from c.id or not x.contact_own)
              and (p_workspace is null or x.workspace_id = p_workspace)) w
    where v.id = w.id;
   get diagnostics n = row_count;
   if n > 0 then
-    update public.site_visit v set contact_id = w.contact_id
-      from (select site_id, visitor, min(contact_id::text)::uuid contact_id from public.site_visit
-             where contact_id is not null and (p_workspace is null or workspace_id = p_workspace) and started_at > now() - interval '32 days'
-             group by site_id, visitor having count(distinct contact_id) = 1) w
-     where v.contact_id is null and v.touched = '{}' and v.site_id = w.site_id and v.visitor = w.visitor;
+    with known as (
+      select site_id, visitor, case when count(distinct contact_id) = 1 then min(contact_id::text)::uuid end contact_id
+        from public.site_visit
+       where contact_own and contact_id is not null and (p_workspace is null or workspace_id = p_workspace) and started_at > now() - interval '32 days'
+       group by site_id, visitor
+    )
+    update public.site_visit v set contact_id = k.contact_id
+      from known k
+     where not v.contact_own and v.site_id = k.site_id and v.visitor = k.visitor and v.contact_id is distinct from k.contact_id
+       and (v.touched = '{}' or v.contact_id is not null);
     get diagnostics m = row_count;
     n := n + m;
   end if;
@@ -370,7 +385,8 @@ begin
     from rows r left join sized z on z.k = r.kind and z.key = r.key
   on conflict (site_id, day, kind, key) do update set
     label = coalesce(excluded.label, d.label), visits = excluded.visits, people = excluded.people, touched = excluded.touched, lengths = excluded.lengths,
-    missed = excluded.missed and d.only_visits = 0;
+    -- A day nobody was counted on stays one, when the line is back or counting goes on.
+    missed = (excluded.missed or (d.missed and excluded.kind = 'all' and excluded.visits = 0)) and d.only_visits = 0;
 end;
 $$;
 
@@ -394,7 +410,7 @@ begin
   if s.id is null then return null; end if;
   a := p_from::timestamp at time zone s.time_zone;
   b := (p_to + 1)::timestamp at time zone s.time_zone;
-  select coalesce(sum(d.only_visits), 0), coalesce(sum(d.only_touched), 0) into only_visits, only_touched
+  select coalesce(sum(d.only_visits), 0), least(coalesce(sum(d.only_touched), 0), coalesce(sum(d.only_visits), 0)) into only_visits, only_touched
     from public.site_day d where d.site_id = p_site and d.day between p_from and p_to
      and d.kind = (case when p_source is null then 'all' else 'source' end) and d.key = coalesce(p_source, '');
   with v as materialized (
@@ -477,6 +493,26 @@ begin
 end;
 $$;
 
+-- What was promised to go: visits past the days their business keeps them (a lead's stay with the lead), totals past
+-- two years, and the secrets of months that are over. Returns how many visits went.
+create or replace function public.site_visit_forget()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  n integer;
+begin
+  delete from public.site_visit v using public.site_chat s
+   where s.id = v.site_id and v.contact_id is null and v.started_at < now() - make_interval(days => s.visit_keep_days);
+  get diagnostics n = row_count;
+  delete from public.site_day where day < (now() - interval '730 days')::date;
+  delete from public.site_visit_secret where month < date_trunc('month', now() at time zone 'utc')::date;
+  return n;
+end;
+$$;
+
 -- Names, as this member may see them: a contact somebody keeps private stays nameless to the rest.
 create or replace function public.site_visit_names(p_workspace uuid, p_user uuid, p_contacts uuid[])
 returns table (id uuid, name text)
@@ -502,6 +538,8 @@ grant execute on function public.site_visit_name_them(uuid) to service_role;
 revoke all on function public.site_day_settle(uuid, date, boolean) from public, anon, authenticated;
 revoke all on function public.site_visit_figures(uuid, date, date, text) from public, anon, authenticated;
 revoke all on function public.site_visit_months(uuid, date, date) from public, anon, authenticated;
+revoke all on function public.site_visit_forget() from public, anon, authenticated;
+grant execute on function public.site_visit_forget() to service_role;
 revoke all on function public.site_visit_names(uuid, uuid, uuid[]) from public, anon, authenticated;
 grant execute on function public.site_visit_secret_of(date, text) to service_role;
 grant execute on function public.site_visit_bucket(integer) to service_role;

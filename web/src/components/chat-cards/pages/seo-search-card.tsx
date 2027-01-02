@@ -2,9 +2,9 @@
 
 /**
  * SEO's Search performance as a card: the real Search performance page,
- * what Google Search Console and Google Analytics know about how people find
- * the workspace's site. It has no place; its Queries, Pages, Opportunities
- * and Analytics are the card's tabs (PAGE_KINDS.seo_search.tabs), so the
+ * what Google Search Console knows about how people find the workspace's
+ * site. It has no place; its Queries, Pages and Opportunities are the card's
+ * tabs (PAGE_KINDS.seo_search.tabs), so the
  * header's Back walks them. The period and the filters are transient.
  */
 import * as React from 'react'

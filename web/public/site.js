@@ -33,7 +33,7 @@
   // ── The visitors ──
 
   var VISIT = 1800000
-  var page = null, visit = null, off = false, from = null, tags = null
+  var page = null, visit = null, off = false, from = null, tags = null, tick = 0, did = {}
 
   function random() {
     var b = crypto.getRandomValues(new Uint8Array(9))
@@ -61,13 +61,28 @@
     document.addEventListener('submit', function (e) { sent(e.target) }, true)
     // A website that changes its page without loading one, and the time on this one.
     setInterval(function () {
+      if (beat()) return
       if (off || document.hidden || !page) return
       if (page.path !== location.pathname) { left(); from = location.host; tags = null; return opened() }
       var s = spent()
       if (s >= page.next) { page.next = s < 30 ? 30 : page.next + 30; say() }
     }, 1000)
   }
+  // Every second. A longer gap is a computer that slept with the page open: no time of anybody's.
+  function beat() {
+    var now = Date.now(), gap = now - tick
+    tick = now
+    if (off || !page || !page.since || gap < 10000) return false
+    page.since = Math.min(now, page.since + gap)
+    if (gap < VISIT) return false
+    again()
+    return true
+  }
+  // Another visit, from a tab they had left open.
+  function again() { visit = null; did = {}; from = location.host; tags = null; opened() }
   function opened() {
+    tick = Date.now()
+
     page = { id: random(), path: location.pathname, title: null, spent: 0, since: Date.now(), next: 5, first: true }
     say()
   }
@@ -77,13 +92,12 @@
     if (document.hidden) return left()
     if (!page) return opened()
     if (page.since) return
-    // Back after half an hour: another visit, from a tab they had left open.
-    if (Date.now() - page.away > VISIT) { visit = null; from = location.host; tags = null; return opened() }
-    page.since = Date.now()
+    if (Date.now() - page.away > VISIT) return again()
+    page.since = tick = Date.now()
     say()
   }
   function left() {
-    if (off || !page || !page.since) return
+    if (off || !page || !page.since || beat()) return
     page.spent += Date.now() - page.since
     page.since = 0
     page.away = Date.now()
@@ -91,6 +105,9 @@
   }
   function say(act, last) {
     if (off || !page) return
+    // Once a visit: three taps on a number are one person who got in touch.
+    if (act && did[act]) return
+    if (act) did[act] = 1
     // The title while this page is the one showing: a page that has just changed already has the next one's.
     if (page.path === location.pathname) page.title = document.title.slice(0, 200)
     var body = { k: page.id, p: page.path, t: page.title, s: spent(), v: visit || undefined }
@@ -113,9 +130,9 @@
   function sent(form) {
     if (!form || !form.querySelector || form.querySelector('input[type="password"]')) return
     if (!form.querySelector('textarea,input[type="tel"]') && !(form.querySelector('input[type="email"]') && form.querySelector('input[type="text"],input:not([type])'))) return
-    say('form')
-    // A form that sends to us says which visit it was.
-    if (visit && String(form.getAttribute('action') || '').indexOf(base + '/in/') === 0) {
+    // A form that sends to us says which visit it was, and is counted when it is there.
+    if (String(form.getAttribute('action') || '').indexOf(base + '/in/') !== 0) say('form')
+    else if (visit) {
       var i = form.querySelector('input[name="_visit"]') || document.createElement('input')
       i.type = 'hidden'
       i.name = '_visit'

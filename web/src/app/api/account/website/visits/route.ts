@@ -16,7 +16,7 @@ import { outcomeError } from '@/lib/website/http'
  *   GET    ?visit=<id>        one visit and that person's others; `?chat=<id>`: of the one who wrote there.
  *   GET    ?from=<source>     the ones from one source.
  *   GET    ?contact=<id>      a contact's visits as text; `count=1`: how many, and the latest.
- *   DELETE ?contact=<id>      deletes them.
+ *   DELETE ?contact=<id>      deletes them; an owner or admin.
  *   POST                      one action, answered with the page as it now is.
  */
 export const maxDuration = 60
@@ -44,7 +44,7 @@ export async function GET(request: Request) {
       const id = q.get('contact')
       const got = isId(id) ? await contactVisits(db, who, id) : null
       if (!got) return notFound('Not found')
-      if (q.has('count')) return NextResponse.json({ count: got.count, latest: got.latest })
+      if (q.has('count')) return NextResponse.json({ count: got.count, latest: got.latest, canDelete: got.canDelete })
       return new Response(got.text, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': 'attachment; filename="website-visits.txt"', 'Cache-Control': 'private, no-store' } })
     }
     return NextResponse.json(await visitorsView(db, who, range))

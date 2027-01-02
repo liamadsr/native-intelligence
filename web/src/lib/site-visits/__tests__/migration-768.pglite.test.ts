@@ -21,6 +21,7 @@ const SITE2 = 'c2000000-0000-4000-8000-0000000000c2'
 const THREAD = 'd1000000-0000-4000-8000-0000000000d1'
 const MAYA = 'e1000000-0000-4000-8000-0000000000e1'
 const OTHER = 'e2000000-0000-4000-8000-0000000000e2'
+const ENTRY = 'e3000000-0000-4000-8000-0000000000e3'
 const TABLES = ['site_visit', 'site_page_view', 'site_day', 'site_visit_secret']
 const V = (n: number) => `f0000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
 
@@ -137,7 +138,12 @@ describe.skipIf(!PGlite)('migration 768 on PGlite (applied twice)', () => {
     // The same browser next time is Maya, until somebody else writes from it.
     await write([visit(V(5), 'a', new Date().toISOString())], [])
     expect((await one<{ c: string }>(`select contact_id c from public.site_visit where id = '${V(5)}'`)).c).toBe(MAYA)
-    await db.exec(`update public.site_visit set contact_id = '${OTHER}' where id = '${V(5)}'`)
+    // Priya writes from it: her visit is hers, and no longer Maya's, and the ones in between are nobody's.
+    await db.exec(`insert into public.website_form_entry (id, workspace_id, contact_id) values ('${ENTRY}', '${WS}', '${OTHER}')`)
+    await db.exec(`select public.site_visit_touch('${SITE}', '${V(5)}', 'form', now(), null, '${ENTRY}', null)`)
+    await db.exec(`select public.site_visit_name_them('${WS}')`)
+    expect((await db.query<{ id: string; contact_id: string | null }>(`select id, contact_id from public.site_visit where visitor = '${'a'.repeat(64)}' order by id`)).rows.map((r) => [r.id, r.contact_id])).toEqual([[V(1), null], [V(2), null], [V(3), MAYA], [V(5), OTHER]])
+    expect((await one<{ n: number }>(`select public.site_visit_name_them(null) n`)).n).toBe(0)
     await write([visit(V(6), 'a', new Date().toISOString())], [])
     expect((await one<{ c: string | null }>(`select contact_id c from public.site_visit where id = '${V(6)}'`)).c).toBeNull()
   })
@@ -179,6 +185,42 @@ describe.skipIf(!PGlite)('migration 768 on PGlite (applied twice)', () => {
     expect(await get('2026-12-01', 'y')).toBe('x'.repeat(40))
     await get('2027-01-01', 'z')
     expect((await db.query(`select month::text from public.site_visit_secret`)).rows).toEqual([{ month: '2027-01-01' }])
+  })
+
+  it('more pages than one visit has are not kept, and its time never grows past what a number holds', async () => {
+    const at = new Date().toISOString()
+    await write([visit(V(20), 'd', at)], Array.from({ length: 200 }, (_, i) => view(V(20), `over${String(i).padStart(4, '0')}`, at, 86_400)))
+    await write([], Array.from({ length: 200 }, (_, i) => view(V(20), `more${String(i).padStart(4, '0')}`, at, 86_400)))
+    await write([], [view(V(20), 'last0001', at, 86_400)])
+    await write([], [view(V(20), 'over0000', at, 86_400, { title: 'Heard again' })])
+    expect((await one<{ n: number }>(`select count(*)::int n from public.site_page_view where visit_id = '${V(20)}'`)).n).toBeLessThanOrEqual(400)
+    expect((await one<{ n: number }>(`select count(*)::int n from public.site_page_view where visit_id = '${V(20)}' and view_key = 'last0001'`)).n).toBe(0)
+    expect((await one<{ t: string }>(`select title t from public.site_page_view where visit_id = '${V(20)}' and view_key = 'over0000'`)).t).toBe('Heard again')
+  })
+
+  it('somebody who left at once and came back is a person again; too fast for one stays left out', async () => {
+    const at = new Date().toISOString()
+    await write([visit(V(21), 'e', at), visit(V(22), 'f', at)], [view(V(21), 'backagain', at, 0), view(V(22), 'backagain', at, 0)])
+    await db.exec(`update public.site_visit set robot = 'no_time' where id = '${V(21)}'; update public.site_visit set robot = 'fast' where id = '${V(22)}'`)
+    await write([], [view(V(21), 'backagain', at, 40), view(V(22), 'backagain', at, 40)])
+    expect((await db.query<{ robot: string | null }>(`select robot from public.site_visit where id in ('${V(21)}', '${V(22)}') order by id`)).rows.map((r) => r.robot)).toEqual([null, 'fast'])
+  })
+
+  it('a day nobody was counted on stays one after counting goes on', async () => {
+    const day = async () => (await one<{ m: boolean }>(`select missed m from public.site_day where site_id = '${SITE}' and day = '2026-11-20' and kind = 'all'`)).m
+    await db.exec(`select public.site_day_settle('${SITE}', '2026-11-20', true)`)
+    expect(await day()).toBe(true)
+    await db.exec(`select public.site_day_settle('${SITE}', '2026-11-20', false)`)
+    expect(await day()).toBe(true)
+  })
+
+  it('what is old goes by each business’s own days; a lead’s visits and this month’s secret stay', async () => {
+    await db.exec(`update public.site_chat set visit_keep_days = 30 where id = '${SITE}'; update public.site_visit set started_at = now() - interval '31 days' where id in ('${V(21)}', '${V(20)}'); update public.site_visit set contact_id = '${MAYA}' where id = '${V(21)}'`)
+    await db.exec(`insert into public.site_visit_secret values ('2020-01-01', '${'s'.repeat(40)}') on conflict do nothing; insert into public.site_day (workspace_id, site_id, day, kind) values ('${WS}', '${SITE}', '2020-01-01', 'all')`)
+    expect((await one<{ n: number }>(`select public.site_visit_forget() n`)).n).toBe(1)
+    expect((await db.query(`select 1 from public.site_visit where id = '${V(21)}'`)).rows).toHaveLength(1)
+    await db.exec(`delete from public.site_visit where id in ('${V(21)}', '${V(22)}')`)
+    expect((await db.query(`select 1 from public.site_visit_secret where month = '2020-01-01' union all select 1 from public.site_day where day = '2020-01-01'`)).rows).toEqual([])
   })
 
   it('a merged contact’s visits follow it, and a deleted one’s go with it', async () => {

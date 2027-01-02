@@ -8,20 +8,17 @@ import { openTarget } from '@/lib/chat-cards/open-card'
 import { lasted } from '@/lib/site-visits/days'
 import { fromWords, sourceName } from '@/lib/site-visits/sources'
 import type { VisitView } from '@/lib/site-visits/types'
-import { agoWords } from './parts'
+import { agoWords, clockIn } from './parts'
 import { useRead, VISITS_URL } from './use-visits'
 
 const SHOWN = 6
-export function HowTheyGotHere({ chat, name, zone }: { chat: string; name: string | null; zone?: string }) {
-  const { data: v } = useRead<VisitView>(`${VISITS_URL}?chat=${chat}`, true)
-  if (!v?.days.length) return null
-  const today = v.days[0]
-  // This visit alone: the day may hold an earlier one too.
-  const from = today.steps.findLastIndex((s) => s.kind === 'came')
-  const steps = today.steps.slice(Math.max(0, from)).filter((s) => s.kind === 'page')
+/** `live`: the chat is still open, so the visit may go on. */
+export function HowTheyGotHere({ chat, name, live }: { chat: string; name: string | null; live: boolean }) {
+  const { data: v } = useRead<VisitView>(`${VISITS_URL}?chat=${chat}`, live)
+  if (!v?.own.length) return null
+  const steps = v.own.filter((s) => s.kind === 'page')
   const skipped = Math.max(0, steps.length - SHOWN)
-  const before = v.days[1]?.steps.findLast((s) => s.kind === 'came')
-  const clock = new Date(today.steps[Math.max(0, from)].at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone }).replace(/ [AP]M$/, '')
+  const clock = clockIn(v.own[0].at, v.zone)
   const title = `How ${name ?? 'they'} got here`
   const next = <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
   return (
@@ -40,7 +37,7 @@ export function HowTheyGotHere({ chat, name, zone }: { chat: string; name: strin
           </Fragment>
         ))}
       </div>
-      {before && <p className="mt-1 text-[13px] leading-[19px] text-muted-foreground">Also here {agoWords(before.at, zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone)}{before.source ? `, ${fromWords(before.source)}` : ''}.</p>}
+      {v.before && <p className="mt-1 text-[13px] leading-[19px] text-muted-foreground">Also here {agoWords(v.before.at, v.zone)}, {fromWords(v.before.source)}.</p>}
     </section>
   )
 }

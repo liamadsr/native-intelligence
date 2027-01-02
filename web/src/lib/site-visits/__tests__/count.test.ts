@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { KEY2, NOW, ORIGIN2, SITE, SITE2, WS, WS2 } from '@/lib/site-chat/__tests__/fixtures'
 import { pathOf, titleOf } from '../count'
+import { touchVisit } from '../link'
 import { forgetDeleted } from '../queue'
 import { VISITS } from '../types'
 import { counted, IPHONE, MAC, page } from './fixtures'
@@ -23,7 +24,7 @@ describe('a visit', () => {
     const w = counted()
     const first = await page(w.db).open({ r: 'www.google.com', t: 'Flowers | Fernhill Studio' })
     expect(first.status).toBe(200)
-    vi.setSystemTime(NOW + 20_000)
+    vi.setSystemTime(NOW + 40_000)
     const second = page(w.db)
     await second.open({ p: '/weddings?secret=1#x', t: 'Weddings | Fernhill Studio', r: 'fernhill.example' })
     await second.say({ p: '/weddings', t: 'Weddings | Fernhill Studio', s: 30, v: first.body.v })
@@ -154,7 +155,9 @@ describe('what is refused', () => {
     for (const origin of [ORIGIN2, 'https://fernhill.example.evil.example', null]) {
       const out = await page(w.db, { origin }).open()
       expect(out.status).toBe(403)
-      expect(out.headers.get('access-control-allow-origin')).toBeNull()
+      // Readable, so the page knows to stop asking; there is nothing in it.
+      expect(out.headers.get('access-control-allow-origin')).toBe(origin)
+      expect(out.body).toEqual({})
     }
     expect((await page(w.db, { deps: { on: () => false } }).open()).body).toEqual({ stop: 1 })
     const off = counted({ site: { counting: false } })
@@ -211,5 +214,88 @@ describe('a page’s path and title', () => {
     expect(titleOf('Fernhill Studio', '/about', 'Fernhill Studio')).toBe('Fernhill Studio')
     expect(titleOf('', '/about', 'Fernhill Studio')).toBeNull()
     expect(titleOf('Anything', '/', 'Fernhill Studio')).toBe('Front page')
+  })
+})
+
+describe('what somebody could do with it', () => {
+  const refuse = (w: ReturnType<typeof counted>, fn: string, bad: (rows: Array<Record<string, unknown>>) => boolean, code = '22P02') => {
+    const was = w.db.rpc.bind(w.db) as unknown as (f: string, a: Record<string, never>) => Promise<unknown>
+    vi.spyOn(w.db, 'rpc').mockImplementation(((f: string, a: Record<string, never>) => (f === fn && bad([...((a.p_visits ?? []) as never[]), ...((a.p_rows ?? []) as never[])]) ? Promise.resolve({ data: null, error: { code, message: 'no' } }) : was(f, a))) as never)
+  }
+  it('one that can’t be written costs nobody else theirs, and starts again with its next page', async () => {
+    const w = counted()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let broken = true
+    refuse(w, 'site_visit_write', (rows) => broken && rows.some((r) => r.first_path === '/bad'))
+    for (let i = 0; i < 5; i++) await page(w.db, { ip: `203.0.113.${i + 10}` }).open()
+    const bad = page(w.db, { ip: '203.0.113.99' })
+    const { v } = (await bad.open({ p: '/bad' })).body
+    await w.flush()
+    expect(w.tables.site_visit).toHaveLength(5)
+    broken = false
+    const next = (await page(w.db, { ip: '203.0.113.99' }).open({ v })).body.v
+    await w.flush()
+    expect(next).not.toBe(v)
+    expect(w.tables.site_visit).toHaveLength(6)
+  })
+  it('a database away for a moment is asked once more', async () => {
+    const w = counted()
+    let times = 0
+    refuse(w, 'site_visit_write', () => times++ === 0, '57P01')
+    await page(w.db).open()
+    await w.flush()
+    expect(w.tables.site_visit).toHaveLength(1)
+  })
+  it('half an emoji is never kept', () => {
+    expect(titleOf(`${'x'.repeat(159)}🌷`, '/a', 'Fernhill Studio')).toBe('x'.repeat(159))
+    expect(titleOf('Tulips 🌷', '/a', 'Fernhill Studio')).toBe('Tulips 🌷')
+    expect(pathOf('/\ud83d')).toBe('/')
+  })
+  it('a page that doesn’t say it is new is counted as new all the same', async () => {
+    const w = counted()
+    const { v } = (await page(w.db).open()).body
+    let out = {}
+    for (let i = 0; i < VISITS.pagesPerMinute; i++) out = (await page(w.db).say({ v })).body
+    expect(out).toEqual({ stop: 1 })
+    const held = (globalThis as unknown as { __niVisits: { days: Map<string, { views: number }> } }).__niVisits
+    expect(held.days.get(SITE)!.views).toBe(VISITS.pagesPerMinute + 1)
+  })
+  it('no page is read for longer than its visit, and an old pass goes on with nothing', async () => {
+    const w = counted()
+    const p = page(w.db)
+    const { v } = (await p.open()).body
+    vi.setSystemTime(NOW + 60_000)
+    await p.say({ v, s: 86_400 })
+    await w.flush()
+    expect(w.tables.site_page_view[0].seconds).toBe(65)
+    vi.setSystemTime(NOW + 60_000 + VISITS.quietMs)
+    expect((await p.say({ v, s: 86_400 })).body.v).not.toBe(v)
+    await w.flush()
+    expect(w.tables.site_visit).toHaveLength(2)
+  })
+  it('made-up addresses and sources stop adding to the day’s totals; the count goes on', async () => {
+    const w = counted()
+    for (let i = 0; i < VISITS.keysPerDay; i++) await page(w.db, { ip: `203.0.${i >> 8}.${i & 255}`, headers: { 'sec-gpc': '1' } }).open({ p: `/made-up-${i}`, u: [`tag-${i}`, '', ''] })
+    await w.flush()
+    const of = (kind: string) => w.days().filter((d) => d.kind === kind).length
+    expect(of('page') + of('source')).toBe(VISITS.keysPerDay)
+    expect(of('all')).toBe(VISITS.keysPerDay)
+  })
+  it('somebody we keep no visit of got in touch once, however much they write', async () => {
+    const w = counted()
+    const site = (await import('@/lib/site-chat/store')).siteById
+    const s = (await site(w.db, SITE))!
+    await touchVisit(w.db, s, 'chat', new Headers(), 'only', { thread_id: 't', again: false })
+    for (let i = 0; i < 5; i++) await touchVisit(w.db, s, 'chat', new Headers(), 'only', { thread_id: 't', again: true })
+    await w.flush()
+    expect(w.days()).toMatchObject([{ touched: 1 }])
+  })
+  it('a database that doesn’t answer holds nobody’s message for more than a second', async () => {
+    const w = counted()
+    await page(w.db).open()
+    vi.spyOn(w.db, 'rpc').mockImplementation((() => new Promise(() => {})) as never)
+    const from = performance.now()
+    await touchVisit(w.db, (await (await import('@/lib/site-chat/store')).siteById(w.db, SITE))!, 'chat', new Headers(), null, {})
+    expect(performance.now() - from).toBeLessThan(1_500)
   })
 })

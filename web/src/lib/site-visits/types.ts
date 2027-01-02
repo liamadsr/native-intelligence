@@ -13,6 +13,8 @@ export const VISITS = {
   /** One visit's pages, at most. */
   views: 300,
   flushMs: 2_000,
+  /** Different pages and sources a day's totals hold for visitors whose visits we don't keep. */
+  keysPerDay: 500,
   totalsDays: 730,
 } as const
 
@@ -110,10 +112,11 @@ export interface VisitorsView {
   gone: { since: string | null; usual: number | null; chat: boolean } | null
   /** Today has more page views than are kept one by one. */
   full: boolean
+  /** The website's code is on GitHub and this member connected it: only they can have it changed. */
   github: boolean
   privacyUrl: string | null
-  /** Older months come from Google Analytics. */
-  google: boolean
+  /** Older months come from Google Analytics; `broken`: it was chosen, and its connection no longer works. */
+  google: 'on' | 'broken' | null
   now: { people: number; waiting: number }
   touchedRows: VisitRow[]
   counted: Counted | null
@@ -157,5 +160,11 @@ export interface VisitView {
   threadId: string | null
   /** When it is deleted; null for somebody with a name. */
   until: string | null
+  zone: string
+  canDelete: boolean
+  /** This visit alone: the days below hold that person's others too. */
+  own: VisitStep[]
+  /** The one before it. */
+  before: { at: string; source: string } | null
   days: Array<{ day: string; steps: VisitStep[] }>
 }

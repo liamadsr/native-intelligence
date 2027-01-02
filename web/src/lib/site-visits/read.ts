@@ -12,11 +12,12 @@ import { DEFAULT_LOOK, isHere, type SiteChat } from '@/lib/site-chat/types'
 import { leadOfContact } from '@/lib/leads/store'
 import { monthlySessions } from '@/lib/seo/google/analytics'
 import { getSearchConsolePerformance } from '@/lib/seo/google/search-console'
+import { analyticsWorks } from '@/lib/seo/google/source'
 import { readSource } from '@/lib/seo/google/store'
 import { getKeep } from '@/lib/website-forms/store'
 import { MANAGES_SITE, roleOf } from '@/lib/website/start'
 import { getLiveSite } from '@/lib/website/store'
-import { dayIn, dayPlus } from './days'
+import { dayIn, dayPlus, startOf } from './days'
 import { flushVisits, forgetDeleted } from './queue'
 import { arrivedWords, sourceName } from './sources'
 import { VISITS, type Counted, type Did, type NowRow, type Range, type SourceView, type Touch, type VisitRow, type VisitStep, type VisitView, type VisitorsState, type VisitorsView, type YearCounted } from './types'
@@ -96,16 +97,6 @@ export async function visitsSite(db: Db, who: Who): Promise<{ site: SiteChat; ca
 }
 
 const people = (db: Db, site: SiteChat) => db.from('site_visit').select(ROW).eq('site_id', site.id).is('robot', null)
-const startOf = (day: string, zone: string): string => {
-  // The instant that day begins there: a guess, set right by what the zone says of it.
-  const guess = Date.parse(`${day}T00:00:00Z`)
-  for (let h = -14; h <= 14; h++) for (const m of [0, 15, 30, 45]) {
-    const at = guess + h * 3_600_000 + m * 60_000
-    if (dayIn(at, zone) === day && dayIn(at - 1, zone) !== day) return new Date(at).toISOString()
-  }
-  return new Date(guess).toISOString()
-}
-
 // ── The figures ──────────────────────────────────────────────────────────────
 
 /** Towns in the country most visitors are in; the rest of it, and the rest of the world. Pure. */
@@ -203,14 +194,14 @@ async function yearFor(db: Db, who: Who, site: SiteChat, property: string | null
 export const spanOf = (range: Range, today: string): { from: string; to: string } => ({ from: dayPlus(today, range === 'week' ? -6 : -29), to: today })
 
 export async function visitorsView(db: Db, who: Who, range: Range, now = Date.now()): Promise<VisitorsView> {
-  const none: VisitorsView = { on: false, canChange: false, agent: 'Your agent', state: 'no_website', website: null, zone: 'UTC', since: null, stoppedAt: null, keepDays: 90, seenAt: null, gone: null, full: false, github: false, privacyUrl: null, google: false, now: { people: 0, waiting: 0 }, touchedRows: [], counted: null, year: null }
+  const none: VisitorsView = { on: false, canChange: false, agent: 'Your agent', state: 'no_website', website: null, zone: 'UTC', since: null, stoppedAt: null, keepDays: 90, seenAt: null, gone: null, full: false, github: false, privacyUrl: null, google: null, now: { people: 0, waiting: 0 }, touchedRows: [], counted: null, year: null }
   if (!siteVisitsOn(who.workspaceId)) return none
   const [site, role, keep, code] = await Promise.all([siteOf(db, who.workspaceId), roleOf(db, who), getKeep(db, who.workspaceId), getLiveSite(db, who.workspaceId)])
   if (!role) return none
   const website = keep?.url ?? code?.siteUrl ?? null
   const canChange = MANAGES_SITE.has(role)
   const agent = (await castOf(db, site ?? { workspaceId: who.workspaceId, createdBy: who.userId, look: DEFAULT_LOOK })).agent
-  const base: VisitorsView = { ...none, on: true, canChange, agent, website, github: !!code && (!code.provider || code.provider === 'github'), state: website ? 'no_line' : 'no_website' }
+  const base: VisitorsView = { ...none, on: true, canChange, agent, website, github: !!code && code.connectedBy === who.userId && (!code.provider || code.provider === 'github'), state: website ? 'no_line' : 'no_website' }
   if (!site) return base
   const own = { ...base, zone: site.timeZone, since: site.countingSince, stoppedAt: site.counting ? null : site.countingStoppedAt, keepDays: site.visitKeepDays, seenAt: site.seenAt, privacyUrl: site.look.privacyUrl }
   const lineOn = site.state === 'on' || !!site.seenAt
@@ -220,9 +211,10 @@ export async function visitorsView(db: Db, who: Who, range: Range, now = Date.no
   const any = await rows<{ day: string }>(db.from('site_day').select('day').eq('site_id', site.id).eq('kind', 'all').or('visits.gt.0,only_visits.gt.0').limit(1), 'site_day')
   const ever = any.length > 0 || (await rows<{ id: string }>(db.from('site_visit').select('id').eq('site_id', site.id).is('robot', null).limit(1))).length > 0
   const source = await readSource(db, who.workspaceId).catch(() => null)
-  const google = !!source?.ga4_property_id
+  const google: VisitorsView['google'] = !source?.ga4_property_id ? null : (await analyticsWorks(db, who.workspaceId, source).catch(() => true)) ? 'on' : 'broken'
   const state: VisitorsState = !site.counting ? 'stopped' : ever ? 'on' : 'empty'
-  if (!ever) return { ...own, google, state }
+  const lost = (usual: number | null): VisitorsView['gone'] => (site.counting && site.goneAt ? { since: site.seenAt, usual, chat: site.state === 'on' } : null)
+  if (!ever) return { ...own, google, state, gone: lost(null) }
 
   const span = spanOf(range, today)
   const [here, counted, year, touched] = await Promise.all([
@@ -237,7 +229,7 @@ export async function visitorsView(db: Db, who: Who, range: Range, now = Date.no
     google,
     state,
     full: site.visitsFullOn === today,
-    gone: site.counting && site.goneAt ? { since: site.seenAt, usual: counts.length ? Math.round(counts.reduce((n, d) => n + d.visits, 0) / counts.length) : null, chat: site.state === 'on' } : null,
+    gone: lost(counts.length ? Math.round(counts.reduce((n, d) => n + d.visits, 0) / counts.length) : null),
     now: { people: here.length, waiting: here.filter((h) => h.state === 'waiting').length },
     touchedRows: touched,
     counted,
@@ -289,7 +281,7 @@ async function touchedList(db: Db, who: Who, site: SiteChat, from: string, limit
 }
 
 const LIST = 100
-export async function visitList(db: Db, who: Who, opts: { range: Range; touched: boolean; before?: string | null }, now = Date.now()): Promise<{ rows: VisitRow[]; total: number; more: string | null; zone: string } | null> {
+export async function visitList(db: Db, who: Who, opts: { range: Range; touched: boolean; before?: string | null }, now = Date.now()): Promise<{ rows: VisitRow[]; total: number; only: number; more: string | null; zone: string } | null> {
   const may = await visitsSite(db, who)
   if (!may) return null
   const { site } = may
@@ -297,15 +289,17 @@ export async function visitList(db: Db, who: Who, opts: { range: Range; touched:
   const from = startOf(spanOf(opts.range === 'week' ? 'week' : 'month', dayIn(now, site.timeZone)).from, site.timeZone)
   if (opts.touched) {
     const list = await touchedList(db, who, site, from, 250, now)
-    return { rows: list, total: list.length, more: null, zone: site.timeZone }
+    return { rows: list, total: list.length, only: 0, more: null, zone: site.timeZone }
   }
   const { count, error } = await db.from('site_visit').select('id', { count: 'exact', head: true }).eq('site_id', site.id).is('robot', null).gte('started_at', from)
   if (error) throw new Error(`site_visit count failed: ${error.message}`)
+  // Those counted without a visit of their own (Europe, a day over the limit).
+  const only = (await rows<{ only_visits: number }>(db.from('site_day').select('only_visits').eq('site_id', site.id).eq('kind', 'all').gte('day', dayIn(Date.parse(from), site.timeZone)).gt('only_visits', 0), 'site_day')).reduce((n, d) => n + d.only_visits, 0)
   let q = people(db, site).gte('started_at', from).order('started_at', { ascending: false }).limit(LIST)
   if (opts.before) q = q.lt('started_at', opts.before)
   const list = await rows(q)
   const names = await namesFor(db, who, list.map((r) => r.contact_id))
-  return { rows: list.map((r) => rowOf(r, names, site.timeZone, now, false)), total: count ?? list.length, more: list.length === LIST ? list.at(-1)!.started_at : null, zone: site.timeZone }
+  return { rows: list.map((r) => rowOf(r, names, site.timeZone, now, false)), total: count ?? list.length, only, more: list.length === LIST ? list.at(-1)!.started_at : null, zone: site.timeZone }
 }
 
 export async function nowView(db: Db, who: Who, now = Date.now()): Promise<{ here: NowRow[]; earlier: VisitRow[]; zone: string } | null> {
@@ -384,6 +378,7 @@ export async function visitView(db: Db, who: Who, by: { id: string } | { thread:
   const zone = site.timeZone
   const they = name ? firstOf(name) : 'they'
   const days = new Map<string, VisitStep[]>()
+  let own: VisitStep[] = []
   for (const r of all) {
     const live = now - Date.parse(r.last_seen_at) < VISITS.nowMs
     const mine = views.filter((p) => p.visit_id === r.id)
@@ -412,9 +407,11 @@ export async function visitView(db: Db, who: Who, by: { id: string } | { thread:
     const day = dayIn(Date.parse(r.started_at), zone)
     // Sorted within the visit; a page and how they came share a moment, and keep their order.
     steps.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+    if (r.id === v.id) own = steps
     days.set(day, [...steps, ...(days.get(day) ?? [])])
   }
   const here = now - Date.parse(v.last_seen_at) < VISITS.nowMs
+  const before = all.find((r) => r.started_at < v.started_at)
   return {
     id: v.id,
     name,
@@ -429,7 +426,12 @@ export async function visitView(db: Db, who: Who, by: { id: string } | { thread:
     contactId: name ? v.contact_id : null,
     lead: !!lead,
     threadId: readsChats ? v.thread_id : null,
-    until: v.contact_id ? null : new Date(Date.parse(v.started_at) + site.visitKeepDays * 86_400_000).toISOString(),
+    // A contact this member may not see is no name to them, so it isn't told apart by this either.
+    until: name ? null : new Date(Date.parse(v.started_at) + site.visitKeepDays * 86_400_000).toISOString(),
+    zone,
+    canDelete: may.canChange,
+    own,
+    before: before ? { at: before.started_at, source: before.source } : null,
     days: [...days].map(([day, steps]) => ({ day, steps })),
   }
 }
@@ -437,7 +439,7 @@ export async function visitView(db: Db, who: Who, by: { id: string } | { thread:
 // ── A contact's visits ───────────────────────────────────────────────────────
 
 /** All we have of one person's visits, as a file they can be given. Null: not theirs to see. */
-export async function contactVisits(db: Db, who: Who, contactId: string, now = Date.now()): Promise<{ count: number; latest: string | null; text: string } | null> {
+export async function contactVisits(db: Db, who: Who, contactId: string, now = Date.now()): Promise<{ count: number; latest: string | null; canDelete: boolean; text: string } | null> {
   const may = await visitsSite(db, who)
   if (!may) return null
   const name = (await namesFor(db, who, [contactId])).get(contactId)
@@ -457,11 +459,11 @@ export async function contactVisits(db: Db, who: Who, contactId: string, now = D
       ].filter(Boolean).join('\n'),
     )
     .join('\n\n')
-  return { count: list.length, latest: list[0]?.id ?? null, text: `Visits of ${name} to the website, written ${new Date(now).toISOString()}\n\n${text}\n` }
+  return { count: list.length, latest: list[0]?.id ?? null, canDelete: may.canChange, text: `Visits of ${name} to the website, written ${new Date(now).toISOString()}\n\n${text}\n` }
 }
 export async function deleteContactVisits(db: Db, who: Who, contactId: string): Promise<number | null> {
   const may = await visitsSite(db, who)
-  if (!may || !(await namesFor(db, who, [contactId])).has(contactId)) return null
+  if (!may?.canChange || !(await namesFor(db, who, [contactId])).has(contactId)) return null
   await flushVisits(db)
   const gone = await rows<{ id: string }>(db.from('site_visit').delete().eq('site_id', may.site.id).eq('contact_id', contactId).select('id'))
   forgetDeleted(may.site.id, gone.map((r) => r.id))

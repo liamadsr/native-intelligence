@@ -48,6 +48,12 @@ export interface DayMore {
   left_out?: number
 }
 
+export interface Heard {
+  start: number
+  at: number
+  views: Set<string>
+}
+
 interface State {
   sites: Map<string, { site: SiteChat | null; until: number }>
   /** The minute the next two are about. */
@@ -55,6 +61,10 @@ interface State {
   senders: Map<string, number>
   opened: Map<string, number>
   visitors: Map<string, { visit: string; at: number }>
+  /** The visits going on: when each began, was last heard from, and the pages it has. */
+  heard: Map<string, Heard>
+  /** Per website and day, the pages and sources that the totals have from visitors we keep no visit of. */
+  keys: Map<string, { day: string; keys: Set<string> }>
   days: Map<string, { day: string; views: number }>
   visits: NewVisit[]
   views: Map<string, HeardView>
@@ -63,7 +73,7 @@ interface State {
   timer: ReturnType<typeof setTimeout> | null
   writing: Promise<void>
 }
-const fresh = (): State => ({ sites: new Map(), minute: 0, senders: new Map(), opened: new Map(), visitors: new Map(), days: new Map(), visits: [], views: new Map(), more: [], fast: new Set(), timer: null, writing: Promise.resolve() })
+const fresh = (): State => ({ sites: new Map(), minute: 0, senders: new Map(), opened: new Map(), visitors: new Map(), heard: new Map(), keys: new Map(), days: new Map(), visits: [], views: new Map(), more: [], fast: new Set(), timer: null, writing: Promise.resolve() })
 const held = globalThis as unknown as { __niVisits?: State }
 export const state = (): State => (held.__niVisits ??= fresh())
 export function forgetVisits(): void {
@@ -74,7 +84,32 @@ export function forgetVisits(): void {
 /** Visits that were just deleted: whoever is on the website now starts a new one with their next page. All of the website's, or only `ids`. */
 export function forgetDeleted(siteId: string, ids?: readonly string[]): void {
   const s = state()
-  for (const [who, { visit }] of s.visitors) if (who.startsWith(`${siteId}:`) && (!ids || ids.includes(visit))) s.visitors.delete(who)
+  for (const [who, { visit }] of s.visitors)
+    if (who.startsWith(`${siteId}:`) && (!ids || ids.includes(visit))) {
+      s.visitors.delete(who)
+      s.heard.delete(visit)
+    }
+  for (const id of ids ?? []) s.heard.delete(id)
+}
+
+type Failed = { code?: string; message: string } | null
+/** Something in the rows themselves (a value it can't take), and not the database being away. */
+const isInRows = (error: NonNullable<Failed>) => /^2[23]/.test(error.code ?? '')
+/**
+ * Everybody's rows go in one write, so one that can't be written must not cost
+ * the others: the lot is halved until that one is alone. Where the database is
+ * away it is asked once more. Returns what was lost.
+ */
+async function writeAll<T>(rows: T[], write: (rows: T[]) => PromiseLike<{ error: Failed }>, again = true): Promise<T[]> {
+  const error: Failed = rows.length ? await Promise.resolve(write(rows)).then((r) => r.error, (err: unknown) => ({ message: err instanceof Error ? err.message : String(err) })) : null
+  if (!error) return []
+  if (isInRows(error) && rows.length > 1) {
+    const half = rows.length >> 1
+    return [...(await writeAll(rows.slice(0, half), write, again)), ...(await writeAll(rows.slice(half), write, again))]
+  }
+  if (!isInRows(error) && again) return writeAll(rows, write, false)
+  console.error(`[site-visits] ${rows.length} not written:`, error.code ?? '', error.message.slice(0, 200))
+  return rows
 }
 
 /** Writes what is waiting now: before something is tied to a visit that may not be there yet. */
@@ -86,10 +121,18 @@ export function flushVisits(db: Db): Promise<void> {
   if (!visits.length && !views.size && !more.length && !fast.size) return s.writing
   Object.assign(s, { visits: [], views: new Map(), more: [], fast: new Set() } satisfies Partial<State>)
   const write = async () => {
-    const say = (what: string, error: { message: string } | null) => error && console.error(`[site-visits] ${what} not written:`, error.message)
-    if (visits.length || views.size) say('visits', (await db.rpc('site_visit_write', { p_visits: visits, p_views: [...views.values()] })).error)
-    if (more.length) say('totals', (await db.rpc('site_day_add', { p_rows: more })).error)
-    if (fast.size) say('a robot', (await db.from('site_visit').update({ robot: 'fast' }).in('id', [...fast])).error)
+    // A visit and its pages stay together.
+    const each = new Map<string, { visit: NewVisit[]; views: HeardView[] }>()
+    const of = (id: string) => each.get(id) ?? each.set(id, { visit: [], views: [] }).get(id)!
+    for (const v of visits) of(v.id).visit.push(v)
+    for (const v of views.values()) of(v.visit_id).views.push(v)
+    const lost = await writeAll([...each], (part) => db.rpc('site_visit_write', { p_visits: part.flatMap(([, v]) => v.visit), p_views: part.flatMap(([, v]) => v.views) }))
+    // Nothing more can be added to a visit that isn't there: whoever it was starts another.
+    const gone = new Set(lost.flatMap(([id, v]) => (v.visit.length ? [id] : [])))
+    for (const id of gone) s.heard.delete(id)
+    if (gone.size) for (const [who, { visit }] of s.visitors) if (gone.has(visit)) s.visitors.delete(who)
+    await writeAll(more, (part) => db.rpc('site_day_add', { p_rows: part }))
+    if (fast.size) await writeAll([...fast], (part) => db.from('site_visit').update({ robot: 'fast' }).in('id', part))
   }
   // One after the other: a page is never written before its visit.
   return (s.writing = s.writing.then(write).catch((err) => console.error('[site-visits] not written:', err instanceof Error ? err.message : err)))

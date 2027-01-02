@@ -33,7 +33,7 @@ vi.mock('@/lib/integrations/use-connect-provider', () => ({
 import SeoSearchCard from '../pages/seo-search-card'
 import type { PageCardSpec } from '@/lib/chat-cards/pages'
 import type { ChatCardStore } from '../card-store'
-import type { AnalyticsReport, GoogleSeoStatus, SearchConsolePerformance, SearchOpportunities } from '@/lib/seo/google/view'
+import type { GoogleSeoStatus, SearchConsolePerformance, SearchOpportunities } from '@/lib/seo/google/view'
 
 const spec: PageCardSpec = { kind: 'seo_search', title: 'Search performance' }
 const SITE = 'sc-domain:fernhillstudio.example'
@@ -96,50 +96,6 @@ const OPPS: SearchOpportunities = {
   pages_unavailable: { code: 'NO_SOURCE', message: 'No Google Analytics property is chosen.' },
 }
 
-const OVERVIEW: AnalyticsReport = {
-  kind: 'overview',
-  report: 'organic_overview',
-  source: { property_id: 'properties/412233', property_name: 'Fernhill Studio website', time_zone: 'Europe/London', currency_code: 'GBP' },
-  request: { requested_date_range: null, date_range: { start_date: '2026-11-09', end_date: '2026-11-11' }, previous_date_range: { start_date: '2026-11-06', end_date: '2026-11-08' }, channel: 'organic_search', trend: 'daily' },
-  current: { sessions: 1912, activeUsers: 1540, engagedSessions: 1210, engagementRate: 0.633, keyEvents: 141, transactions: 0, purchaseRevenue: 0 },
-  previous: null,
-  comparison: { sessions: change(1912, 1760), activeUsers: change(1540, 1490), engagementRate: change(0.633, 0.597), keyEvents: change(141, 150) },
-  trend: [
-    { date: '20261109', sessions: 60, activeUsers: 50 },
-    { date: '20261111', sessions: 70, activeUsers: 55 },
-  ],
-  diagnostics: [],
-  has_limited_data: false,
-  warnings: [],
-}
-const LANDING: AnalyticsReport = {
-  kind: 'table',
-  report: 'organic_landing_pages',
-  source: OVERVIEW.source,
-  request: { requested_date_range: null, date_range: { start_date: '2026-10-15', end_date: '2026-11-11' }, channel: 'organic_search', breakdown: '', dimensions: ['hostName', 'landingPage'], metrics: ['sessions', 'engagementRate', 'purchaseRevenue'], limit: 50, offset: 0 },
-  row_count: 1,
-  total_row_count: 1,
-  rows: [{ hostName: 'fernhillstudio.example', landingPage: '/shop/mugs', sessions: 402, engagementRate: 0.65, purchaseRevenue: null }],
-  page: { offset: 0, limit: 50, has_more: false, next_offset: null },
-  metadata: { data_loss_from_other_row: false, subject_to_thresholding: true, sampling: [], restricted_metrics: [{ metric_name: 'purchaseRevenue', restricted_metric_types: ['REVENUE_DATA'] }], empty_reason: null, has_limited_data: true },
-  warnings: [],
-  diagnostics: [],
-  comparison: null,
-  activity: null,
-}
-const HEALTH: AnalyticsReport = {
-  kind: 'measurement_health',
-  report: 'measurement_health',
-  source: OVERVIEW.source,
-  summary: { data_streams: 1, web_streams: 1, key_events: 0, custom_dimensions: 0, custom_metrics: 0, issues: 1 },
-  issues: ['no_key_events_configured'],
-  web_streams: [{ stream_id: '1', display_name: 'Website', measurement_id: 'G-FERN0001', default_uri: ORIGIN, enhanced_measurement: {} }],
-  other_streams: [],
-  key_events: [],
-  custom_dimensions: [],
-  custom_metrics: [],
-}
-
 type Answer = { status: number; body: unknown }
 const ok = (body: unknown): Answer => ({ status: 200, body })
 const fail = (status: number, code: string, details: Record<string, unknown> = { product: 'search_console' }): Answer => ({ status, body: { error: 'Google said no.', code, details } })
@@ -154,7 +110,6 @@ let store: ChatCardStore
 function defaultAnswer(_method: string, path: string, body: Record<string, unknown>): Answer {
   if (path.endsWith('/search-console/performance')) return ok((body.dimensions as string[])[0] === 'page' ? PAGES : QUERIES)
   if (path.endsWith('/search-console/opportunities')) return ok(OPPS)
-  if (path.endsWith('/analytics/report')) return ok(body.report === 'organic_landing_pages' ? LANDING : body.report === 'measurement_health' ? HEALTH : OVERVIEW)
   if (path.endsWith('/search-console/inspect'))
     return ok({
       site_url: SITE,

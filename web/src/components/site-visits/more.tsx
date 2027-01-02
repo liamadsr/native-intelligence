@@ -13,8 +13,9 @@ import { dayIn, lasted, plainDay } from '@/lib/site-visits/days'
 import { sourceName } from '@/lib/site-visits/sources'
 import { KEEP_DAYS, type NowRow, type Range, type SourceView, type VisitorsView, type VisitRow, type VisitStep, type VisitView } from '@/lib/site-visits/types'
 import { howWords } from '@/lib/site-visits/words'
+import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
-import { openSearch, ownUrl, Pages, PrivacySentence, type VisitsNav } from './main'
+import { halfWords, openSearch, ownUrl, Pages, PrivacySentence, type VisitsNav } from './main'
 import { BAR, clockIn, DayRows, Face, headOf, many, MUTED, Part, ROW, Stat, Stats, Unread, VisitRows, whole, todayIn } from './parts'
 import { useRead, VISITS_URL, type VisitsAct } from './use-visits'
 
@@ -59,7 +60,7 @@ export function NowPage({ inFront, nav }: { inFront: boolean; nav: VisitsNav }) 
 
 // ── Every visit ──────────────────────────────────────────────────────────────
 
-type List = { rows: VisitRow[]; total: number; more: string | null; zone: string }
+type List = { rows: VisitRow[]; total: number; only: number; more: string | null; zone: string }
 export function ListPage({ inFront, touched, range, nav }: { inFront: boolean; touched: boolean; range: Range; nav: VisitsNav }) {
   const span = range === 'week' ? 'week' : 'month'
   const url = `${VISITS_URL}?list=${touched ? 'touched' : 'all'}&range=${span}`
@@ -75,6 +76,7 @@ export function ListPage({ inFront, touched, range, nav }: { inFront: boolean; t
     setBusy(true)
     const got = (await fetch(`${url}&before=${encodeURIComponent(more)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as List | null
     setBusy(false)
+    if (!got) toast.error('The older ones didn’t load. Try again.')
     // What the first page held when it was asked is kept: a new visit moves its end.
     if (got) setOlder({ url, list: { ...got, rows: [...(past?.rows ?? data?.rows ?? []), ...got.rows] } })
   }
@@ -85,6 +87,7 @@ export function ListPage({ inFront, touched, range, nav }: { inFront: boolean; t
         {data && <span className={cn('ml-auto', MUTED)}>{touched ? many(data.total, 'person', 'people') : many(data.total, 'visit')} in {span === 'week' ? '7' : '30'} days</span>}
       </div>
       {!data ? <Unread failed={failed} onRetry={() => void reload()} /> : rows.length ? <DayRows rows={rows} zone={data.zone} onOpen={nav.openVisit} /> : <Nothing>{touched ? 'Nobody has got in touch in these days.' : 'Nobody came in these days.'}</Nothing>}
+      {!!data?.only && <p className={MUTED}>{whole(data.only)} more {data.only === 1 ? 'is' : 'are'} in the totals only, such as visitors in Europe.</p>}
       {more && <div className="flex justify-center"><Pill size="sm" variant="secondary" disabled={busy} onClick={() => void next()}>{busy ? 'Loading…' : 'Show older ones'}</Pill></div>}
     </>
   )
@@ -115,8 +118,9 @@ function Steps({ steps, zone }: { steps: readonly VisitStep[]; zone: string }) {
     </ol>
   )
 }
-export function VisitPage({ v, zone, failed, onRetry }: { v: VisitView | null; zone: string; failed: boolean; onRetry: () => void }) {
-  if (!v) return failed ? <Nothing>That visit isn’t here any more.</Nothing> : <Unread failed={false} onRetry={onRetry} />
+export function VisitPage({ v, missing, failed, onRetry }: { v: VisitView | null; missing: boolean; failed: boolean; onRetry: () => void }) {
+  if (!v) return missing ? <Nothing>That visit isn’t here any more.</Nothing> : <Unread failed={failed} onRetry={onRetry} />
+  const zone = v.zone
   const first = v.name?.split(/\s+/)[0]
   return (
     <>
@@ -144,10 +148,10 @@ export function VisitPage({ v, zone, failed, onRetry }: { v: VisitView | null; z
       {v.until ? (
         <div className={MUTED}>
           <p>There’s no name{v.reading ? '' : ', and no way to find one'}.</p>
-          <p>It shows if they write, book or send a form while they’re here. This visit is deleted on {plainDay(dayIn(Date.parse(v.until), zone))}.</p>
+          <p>It shows if they write, book or send a form while they’re here. Without a name, this visit is deleted on {plainDay(dayIn(Date.parse(v.until), zone))}.</p>
         </div>
       ) : (
-        v.contactId && <p className={MUTED}>{first}’s visits stay with the contact. You can download or delete them there.</p>
+        v.contactId && <p className={MUTED}>{first}’s visits stay with the contact. You can download {v.canDelete ? 'or delete ' : ''}them there.</p>
       )}
     </>
   )
@@ -170,7 +174,7 @@ export function SourcePage({ inFront, source, range }: { inFront: boolean; sourc
       <Stats>
         <Stat value={whole(c.people)} label={c.people === 1 ? 'person came from it' : 'people came from it'} line={`${many(c.visits, 'visit')} in all`} />
         <Stat value={whole(c.touched)} label="got in touch" line={howWords(c.how) || 'Nobody yet'} />
-        <Stat value={c.typical === null ? 'None yet' : lasted(c.typical)} label="on a typical visit" line={d === null ? 'Half stayed longer than that' : Math.abs(d) < 5 ? 'The same as everyone' : `${lasted(Math.abs(d))} ${d > 0 ? 'longer' : 'shorter'} than everyone’s`} />
+        <Stat value={c.typical === null ? 'None yet' : lasted(c.typical)} label="on a typical visit" line={d === null ? halfWords(c.typical) : Math.abs(d) < 5 ? 'The same as everyone' : `${lasted(Math.abs(d))} ${d > 0 ? 'longer' : 'shorter'} than everyone’s`} />
       </Stats>
       {source === 'google' &&
         (s.words ? (
@@ -196,7 +200,9 @@ export function SourcePage({ inFront, source, range }: { inFront: boolean; sourc
 
 // ── What's counted ───────────────────────────────────────────────────────────
 
-export function CountedRules({ v, act, busy, nav }: { v: VisitorsView; act: VisitsAct; busy: string | null; nav: VisitsNav }) {
+const keepName = (d: number) => (d === 365 ? 'A year' : `${d} days`)
+export function CountedRules({ v, act, busy, nav, changing }: { v: VisitorsView; act: VisitsAct; busy: string | null; nav: VisitsNav; changing: boolean }) {
+  const [shorter, setShorter] = React.useState<(typeof KEEP_DAYS)[number] | null>(null)
   const [sentence, setSentence] = React.useState(false)
   const [sure, setSure] = React.useState<'stop' | 'erase' | null>(null)
   const counting = !!v.since && v.state !== 'stopped'
@@ -226,17 +232,21 @@ export function CountedRules({ v, act, busy, nav }: { v: VisitorsView; act: Visi
           <Row icon={Timer} title="Keep each visit for" line="After that only the totals stay, for two years. A lead’s visits stay with the lead.">
             {v.canChange && v.since ? (
               <DropdownMenu>
-                <DropdownMenuTrigger asChild><Pill size="sm" variant="secondary" disabled={!!busy}>{v.keepDays === 365 ? 'A year' : `${v.keepDays} days`}</Pill></DropdownMenuTrigger>
+                <DropdownMenuTrigger asChild><Pill size="sm" variant="secondary" aria-label={`Keep each visit for: ${keepName(v.keepDays)}`} disabled={!!busy}>{keepName(v.keepDays)}</Pill></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuRadioGroup value={String(v.keepDays)} onValueChange={(d) => void act({ do: 'keep', days: Number(d) as (typeof KEEP_DAYS)[number] })}>
-                    {KEEP_DAYS.map((d) => <DropdownMenuRadioItem key={d} value={String(d)}>{d === 365 ? 'A year' : `${d} days`}</DropdownMenuRadioItem>)}
+                  <DropdownMenuRadioGroup value={String(v.keepDays)} onValueChange={(d) => {
+                    const days = Number(d) as (typeof KEEP_DAYS)[number]
+                    if (days < v.keepDays) setShorter(days)
+                    else if (days > v.keepDays) void act({ do: 'keep', days })
+                  }}>
+                    {KEEP_DAYS.map((d) => <DropdownMenuRadioItem key={d} value={String(d)}>{keepName(d)}</DropdownMenuRadioItem>)}
                   </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
-            ) : <span className="text-[13px] text-muted-foreground">{v.keepDays === 365 ? 'A year' : `${v.keepDays} days`}</span>}
+            ) : <span className="text-[13px] text-muted-foreground">{keepName(v.keepDays)}</span>}
           </Row>
           {v.website && <Row icon={Smartphone} title="Your link on Google Maps" line="With this address in your Google profile, visits from Maps show by themselves. Without it they count as Google search."><Pill size="sm" variant="secondary" onClick={() => { const u = new URL(v.website!); u.searchParams.set('utm_source', 'google-maps'); copyText(u.href, 'Address copied') }}>Copy it</Pill></Row>}
-          <Row icon={ChartNoAxesColumn} title="Google Analytics" line="Fills in the months before you started counting here">{v.google ? <Dot tone="good">Connected</Dot> : v.canChange && <Pill size="sm" variant="secondary" onClick={() => nav.go('google')}>Connect</Pill>}</Row>
+          <Row icon={ChartNoAxesColumn} title="Google Analytics" line="Fills in the months before you started counting here">{v.google === 'on' ? <Dot tone="good">Connected</Dot> : <>{v.google && <Dot tone="warn">Not working</Dot>}{v.canChange && <Pill size="sm" variant="secondary" onClick={() => nav.go('google')}>{v.google ? 'Connect again' : 'Connect'}</Pill>}</>}</Row>
           <Row icon={FileText} title="Your privacy page" line="Should say you count visits, and how to ask you to delete one">
             {v.privacyUrl && <Pill size="sm" variant="ghost" onClick={() => void openExternalUrl(ownUrl(v.privacyUrl!))}>Look at it</Pill>}
             <Pill size="sm" variant="secondary" aria-expanded={sentence} onClick={() => setSentence(!sentence)}>{sentence ? 'Hide the sentence' : 'The sentence'}</Pill>
@@ -245,8 +255,9 @@ export function CountedRules({ v, act, busy, nav }: { v: VisitorsView; act: Visi
           {v.canChange && v.state === 'stopped' && <Row icon={Trash2} title="Delete what was counted" line="Every visit and every total, for good"><Pill size="sm" variant="secondary" disabled={!!busy} onClick={() => setSure('erase')}>Delete it</Pill></Row>}
           {v.canChange && v.state === 'stopped' && <Row icon={CalendarCheck} title="Counting is stopped"><Pill size="sm" disabled={!!busy} onClick={() => void act({ do: 'start' })}>Start again</Pill></Row>}
         </Rows>
-        {sentence && <div className="mt-3"><PrivacySentence v={v} act={act} busy={busy} /></div>}
+        {sentence && <div className="mt-3"><PrivacySentence v={v} act={act} busy={busy} changing={changing} /></div>}
       </Part>
+      <ConfirmDialog open={shorter !== null} onOpenChange={(o) => !o && setShorter(null)} title={`Keep each visit for ${shorter} days?`} description={`Visits older than ${shorter} days are deleted for everyone, and can’t be brought back. The totals stay, and so do your leads’ visits.`} confirmLabel="Delete the older ones" cancelLabel={v.keepDays === 365 ? 'Keep a year' : `Keep ${v.keepDays} days`} onConfirm={() => shorter !== null && void act({ do: 'keep', days: shorter })} />
       <ConfirmDialog open={sure === 'stop'} onOpenChange={(o) => !o && setSure(null)} title="Stop counting visits?" description="What’s here stays until you delete it. Your chat keeps working." confirmLabel="Stop" cancelLabel="Keep counting" onConfirm={() => void act({ do: 'stop' })} />
       <ConfirmDialog open={sure === 'erase'} onOpenChange={(o) => !o && setSure(null)} title="Delete everything that was counted?" description="Every visit and every total is gone for everyone, the ones of your leads too. Your leads stay. This can’t be undone." confirmLabel="Delete it" cancelLabel="Keep it" onConfirm={() => void act({ do: 'erase' })} />
     </>

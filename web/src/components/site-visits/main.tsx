@@ -14,7 +14,7 @@ import type { Counted, PageRow, Range, SourceRow, VisitorsView, YearCounted } fr
 import { PRIVACY_SENTENCE } from '@/lib/site-visits/words'
 import { cn } from '@/lib/utils'
 import { VisitsChart, type Bar } from './chart'
-import { BAR, clockIn, many, MUTED, Part, ROW, SourceIcon, Stat, Stats, Unread, VisitRows, whole, todayIn } from './parts'
+import { BAR, clockIn, many, whenIn, MUTED, Part, ROW, SourceIcon, Stat, Stats, Unread, VisitRows, whole, todayIn } from './parts'
 import type { VisitsAct } from './use-visits'
 
 export type VisitPlace = 'visitors' | 'now' | 'visits' | 'touched' | 'from' | 'counted' | 'google'
@@ -34,7 +34,8 @@ const before = (now: number, then: number | undefined, range: Range): string | n
   const what = range === 'week' ? 'the week before' : 'the 30 days before'
   return d === 0 ? `The same as ${what}` : `${whole(Math.abs(d))} ${d > 0 ? 'more' : 'fewer'} than ${what}`
 }
-const at = (iso: string, zone: string) => `${longDay(dayIn(Date.parse(iso), zone)).split(',')[0]} at ${clockIn(iso, zone)}`
+/** What goes under a typical visit's time. */
+export const halfWords = (typical: number | null) => (typical === null ? 'No visit has a time yet' : 'Half stayed longer than that')
 const listed = (words: string[]) => (words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`)
 
 export function dayBars(days: Counted['days'], today: string): Bar[] {
@@ -95,9 +96,9 @@ export function Pages({ rows, time = true }: { rows: readonly PageRow[]; time?: 
         {rows.slice(0, 6).map((p) => (
           <li key={p.path} className={cn(grid, 'min-h-[42px] border-t border-foreground/[0.08] text-sm')}>
             <span className="truncate font-medium" title={p.path}>{p.title ?? p.path}</span>
-            <span className="text-right font-medium tabular-nums">{whole(p.people)}</span>
-            {time && <span className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{p.typical === null ? '' : lasted(p.typical)}</span>}
-            <span className={cn(touched, 'tabular-nums text-muted-foreground')}>{whole(p.touched)}</span>
+            <span className="text-right font-medium tabular-nums">{whole(p.people)}<span className="sr-only">{p.people === 1 ? ' person' : ' people'}</span></span>
+            {time && <span className="whitespace-nowrap text-right tabular-nums text-muted-foreground">{p.typical === null ? '' : <>{lasted(p.typical)}<span className="sr-only"> on it</span></>}</span>}
+            <span className={cn(touched, 'tabular-nums text-muted-foreground')}>{whole(p.touched)}<span className="sr-only"> got in touch</span></span>
           </li>
         ))}
       </ul>
@@ -112,7 +113,7 @@ function Shares({ rows }: { rows: ReadonlyArray<{ name: string; people: number }
       {rows.map((r) => (
         <li key={r.name} className="grid min-h-[34px] grid-cols-[minmax(0,1fr)_48px_44px] items-center gap-2.5 border-t border-foreground/[0.08] text-sm">
           <span className="truncate">{r.name}</span>
-          <span className="text-right font-medium tabular-nums">{whole(r.people)}</span>
+          <span className="text-right font-medium tabular-nums">{whole(r.people)}<span className="sr-only">{r.people === 1 ? ' person' : ' people'}</span></span>
           <span className="text-right text-[13px] tabular-nums text-muted-foreground">{Math.round((r.people / all) * 100)}%</span>
         </li>
       ))}
@@ -137,7 +138,7 @@ function CountedPage({ v, c, range, nav }: { v: VisitorsView; c: Counted; range:
   const since = v.since ? dayIn(Date.parse(v.since), v.zone) : null
   const started = since && c.days[0] && since > c.days[0].day ? `Since counting began on ${plainDay(since)}` : null
   const until = v.gone?.since ?? v.stoppedAt
-  const paused = until ? `Until ${at(until, v.zone)}` : null
+  const paused = until ? `Until ${whenIn(until, v.zone)}` : null
   const device = (Object.keys(DEVICES) as Array<keyof typeof DEVICES>).filter((k) => c.devices[k]).map((k) => ({ name: DEVICES[k], people: c.devices[k]! }))
   const mostUsed = [...device].sort((a, b) => b.people - a.people)[0]
   const devicesAll = device.reduce((n, d) => n + d.people, 0)
@@ -146,7 +147,7 @@ function CountedPage({ v, c, range, nav }: { v: VisitorsView; c: Counted; range:
     <>
       <Stats>
         <Stat value={whole(c.people)} label={c.people === 1 ? 'person came' : 'people came'} line={paused ?? before(c.people, c.earlier?.people, range) ?? started ?? (range === 'week' ? 'In the last 7 days' : 'In the last 30 days')} />
-        <Stat value={c.typical === null ? 'None yet' : lasted(c.typical)} label="on a typical visit" line="Half stayed longer than that" />
+        <Stat value={c.typical === null ? 'None yet' : lasted(c.typical)} label="on a typical visit" line={halfWords(c.typical)} />
         <Stat value={whole(c.touched)} label="got in touch" line={paused ? 'Forms and calls still reach you' : (before(c.touched, c.earlier?.touched, range) ?? started ?? 'By form, chat, booking or phone')} onOpen={() => nav.go('touched')} />
         {!paused && <Stat dot={v.now.people > 0} value={whole(v.now.people)} label="on it right now" line={v.now.waiting ? `${v.now.waiting === 1 ? 'One is' : `${v.now.waiting} are`} waiting for you` : v.now.people ? 'Nobody is waiting for you' : 'They show up within seconds'} onOpen={() => nav.go('now')} />}
       </Stats>
@@ -188,7 +189,7 @@ function YearPage({ v, y, nav }: { v: VisitorsView; y: YearCounted; nav: VisitsN
     <>
       <Stats>
         <Stat value={whole(y.visits)} label="visits" line="Over a year we count visits, not people" />
-        <Stat value={y.typical === null ? 'None yet' : lasted(y.typical)} label="on a typical visit" line="Half stayed longer than that" />
+        <Stat value={y.typical === null ? 'None yet' : lasted(y.typical)} label="on a typical visit" line={halfWords(y.typical)} />
         <Stat value={whole(y.touched)} label="got in touch" line={`Since counting began in ${longMonth(y.since)}`} />
         {v.state !== 'stopped' && !v.gone && <Stat dot={v.now.people > 0} value={whole(v.now.people)} label="on it right now" line={v.now.waiting ? `${v.now.waiting === 1 ? 'One is' : `${v.now.waiting} are`} waiting for you` : 'They show up within seconds'} onOpen={() => nav.go('now')} />}
       </Stats>
@@ -202,7 +203,7 @@ function YearPage({ v, y, nav }: { v: VisitorsView; y: YearCounted; nav: VisitsN
           <ul>{y.stoodOut.map((m) => <li key={m.month} className="flex min-h-[50px] items-center gap-4 border-t border-foreground/[0.08] text-sm"><span className="w-10 shrink-0 text-muted-foreground">{shortMonth(m.month)}</span><span><span className="block font-medium leading-5">{m.title}</span><span className={cn('block', MUTED)}>{m.line}</span></span></li>)}</ul>
         </Part>
       )}
-      {!v.google && v.canChange && <Rows><Row icon={ChartNoAxesColumn} title="Google Analytics" line="Fill in the months before you started counting here."><Pill size="sm" variant="secondary" onClick={() => nav.go('google')}>Connect</Pill></Row></Rows>}
+      {v.google !== 'on' && v.canChange && <Rows><Row icon={ChartNoAxesColumn} title="Google Analytics" line={v.google ? 'Its connection stopped working, so the earlier months are missing.' : 'Fill in the months before you started counting here.'}><Pill size="sm" variant="secondary" onClick={() => nav.go('google')}>{v.google ? 'Connect again' : 'Connect'}</Pill></Row></Rows>}
       <Footer leftOut={null} nav={nav} />
     </>
   )
@@ -221,21 +222,21 @@ const Empty = ({ title, children, actions, orb = true }: { title: string; childr
 const OWNER = 'An owner or admin of the workspace can turn it on.'
 
 /** The sentence for their privacy page, read before anything is counted. */
-export function PrivacySentence({ v, act, busy }: { v: VisitorsView; act: VisitsAct; busy: string | null }) {
+export function PrivacySentence({ v, act, busy, changing }: { v: VisitorsView; act: VisitsAct; busy: string | null; changing: boolean }) {
   const [asked, setAsked] = React.useState(false)
   return (
     <div className="flex flex-col gap-2.5">
       <blockquote className="rounded-2xl bg-foreground/[0.04] px-4 py-3 text-sm leading-[22px]">{PRIVACY_SENTENCE}</blockquote>
       <div className="flex flex-wrap items-center gap-2">
         <Pill size="sm" variant="secondary" onClick={() => copyText(PRIVACY_SENTENCE, 'Sentence copied')}>Copy it</Pill>
-        {v.github && v.canChange && !asked && <Pill size="sm" variant="secondary" disabled={!!busy} onClick={() => void act({ do: 'privacy' }).then((ok) => ok && setAsked(true))}>Put it on my website</Pill>}
+        {v.github && v.canChange && !asked && !changing && <Pill size="sm" variant="secondary" disabled={!!busy} onClick={() => void act({ do: 'privacy' }).then((ok) => ok && setAsked(true))}>Put it on my website</Pill>}
         {asked && <span className={MUTED}>{v.agent} is writing the change. It waits for your yes before it’s online.</span>}
       </div>
     </div>
   )
 }
 
-function Ask({ v, act, busy }: { v: VisitorsView; act: VisitsAct; busy: string | null }) {
+function Ask({ v, act, busy, changing }: { v: VisitorsView; act: VisitsAct; busy: string | null; changing: boolean }) {
   const [read, setRead] = React.useState(false)
   const later = v.state === 'later'
   if (!v.canChange) return <Empty title="Your visitors show up here">{OWNER}</Empty>
@@ -260,7 +261,7 @@ function Ask({ v, act, busy }: { v: VisitorsView; act: VisitsAct; busy: string |
       >
         <p>Your chat’s line of code can do this too, so there’s nothing else to put on.</p>
         <dl className="my-3 flex flex-col gap-2">{facts.map(([t, d]) => <div key={t} className="grid gap-x-4 @xl:grid-cols-[130px_1fr]"><dt className="text-muted-foreground">{t}</dt><dd>{d}</dd></div>)}</dl>
-        {read && <PrivacySentence v={v} act={act} busy={busy} />}
+        {read && <PrivacySentence v={v} act={act} busy={busy} changing={changing} />}
       </AskCard>
       <p className="py-10 text-center text-sm text-muted-foreground">Your visitors show up here.</p>
     </>
@@ -295,22 +296,22 @@ function Gone({ v, act, busy, nav, onLater }: { v: VisitorsView; act: VisitsAct;
         </>
       }
     >
-      Nobody has been counted {g.since ? `since ${at(g.since, v.zone)}` : 'for a while'}{g.usual ? `, and you usually get about ${many(g.usual, 'visit')} a day` : ''}. Our line is no longer on your page, which happens when somebody changes the website.{g.chat ? ' The chat is gone for the same reason.' : ''}
+      Nobody has been counted {g.since ? `since ${whenIn(g.since, v.zone)}` : 'for a while'}{g.usual ? `, and you usually get about ${many(g.usual, 'visit')} a day` : ''}. Our line is no longer on your page, which happens when somebody changes the website.{g.chat ? ' The chat is gone for the same reason.' : ''}
     </AskCard>
   )
 }
 
-export function VisitorsMain({ v, known, failed, range, act, busy, nav, onRetry }: { v: VisitorsView | null; known: VisitorsView | null; failed: boolean; range: Range; act: VisitsAct; busy: string | null; nav: VisitsNav; onRetry: () => void }) {
-  const [later, setLater] = React.useState(false)
-  if (!v) return <Unread failed={failed && !known} onRetry={onRetry} />
+/** `changing`: a change to the website waits for an answer, and a second one can't start. `later`: they said not now to putting the line back. */
+export function VisitorsMain({ v, failed, range, act, busy, nav, onRetry, changing = false, later = false, onLater }: { v: VisitorsView | null; failed: boolean; range: Range; act: VisitsAct; busy: string | null; nav: VisitsNav; onRetry: () => void; changing?: boolean; later?: boolean; onLater: () => void }) {
+  if (!v) return <Unread failed={failed} onRetry={onRetry} />
   if (v.state === 'no_website')
     return <Empty title="See who comes to your website" actions={v.canChange && <Pill onClick={() => nav.toWebsite('home')}>Connect my website</Pill>}>How many people came, what brought them, and which of them wrote, called or booked. It needs a website first.</Empty>
   if (v.state === 'no_line')
     return <Empty title="See who comes to your website" actions={v.canChange && <Pill onClick={() => nav.toWebsite('chat')}>Set up the chat</Pill>}>{v.canChange ? 'It’s counted by the same line of code as your website’s chat, and that line isn’t on your website yet.' : OWNER}</Empty>
-  if (v.state === 'ask' || v.state === 'later') return <Ask v={v} act={act} busy={busy} />
+  if (v.state === 'ask' || v.state === 'later') return <Ask v={v} act={act} busy={busy} changing={changing} />
   return (
     <>
-      {v.gone && !later && <Gone v={v} act={act} busy={busy} nav={nav} onLater={() => setLater(true)} />}
+      {v.gone && !later && !changing && <Gone v={v} act={act} busy={busy} nav={nav} onLater={onLater} />}
       {v.state === 'stopped' && <NoteCard title="Counting is stopped" actions={v.canChange && <><Pill disabled={!!busy} onClick={() => void act({ do: 'start' })}>Start again</Pill><Pill variant="ghost" onClick={() => nav.go('counted')}>What’s counted</Pill></>}>What was counted stays here until you delete it.</NoteCard>}
       {v.full && <NoteCard warn>Today is unusually busy. Everyone still counts in the totals, but not every visit is listed by itself until tomorrow.</NoteCard>}
       {v.counted ? <CountedPage v={v} c={v.counted} range={range} nav={nav} /> : v.year ? <YearPage v={v} y={v.year} nav={nav} /> : v.state === 'empty' ? <Nobody v={v} nav={nav} /> : null}

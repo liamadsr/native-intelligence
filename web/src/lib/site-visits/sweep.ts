@@ -1,21 +1,17 @@
 /**
  * The visitors' part of the website chat's five-minute pass: visits that were
- * no person, names that came late, the days' totals, and what is old enough to
- * go. Every step is safe to repeat. Server only.
+ * no person, names that came late and the days' totals. What is old enough to
+ * go is apart from it, and goes wherever counting is off too. Every step is safe to repeat. Server only.
  */
 import { siteVisitsOn } from '@/lib/site-chat/switch'
 import type { Db } from '@/lib/site-chat/store'
 import type { SiteChat } from '@/lib/site-chat/types'
 import { dayIn, dayPlus } from './days'
 import { nameVisits } from './link'
-import { VISITS } from './types'
 
-const DAY = 86_400_000
-type Row = { id: string }
-
-export async function visitsPass(db: Db, sites: readonly SiteChat[], deps: { now?: () => number; on?: (ws: string) => boolean; hourly?: boolean } = {}): Promise<{ robots: number; named: number; settled: number; deleted: number }> {
+export async function visitsPass(db: Db, sites: readonly SiteChat[], deps: { now?: () => number; on?: (ws: string) => boolean; hourly?: boolean } = {}): Promise<{ robots: number; named: number; settled: number }> {
   const now = (deps.now ?? Date.now)()
-  const out = { robots: 0, named: 0, settled: 0, deleted: 0 }
+  const out = { robots: 0, named: 0, settled: 0 }
   const mine = sites.filter((s) => s.countingSince && (deps.on ?? siteVisitsOn)(s.workspaceId))
   if (!mine.length) return out
   const ids = mine.map((s) => s.id)
@@ -40,16 +36,18 @@ export async function visitsPass(db: Db, sites: readonly SiteChat[], deps: { now
         if (error) throw new Error(`site_day_settle failed: ${error.message}`)
         out.settled++
       }
-      if (!deps.hourly) continue
-      // A lead's visits stay with the lead. The day's totals were made long before.
-      const old = await db.from('site_visit').delete().eq('site_id', site.id).is('contact_id', null).lt('started_at', new Date(now - site.visitKeepDays * DAY).toISOString()).select('id')
-      if (old.error) throw new Error(`site_visit delete failed: ${old.error.message}`)
-      out.deleted += ((old.data ?? []) as Row[]).length
-      const totals = await db.from('site_day').delete().eq('site_id', site.id).lt('day', dayPlus(today, -VISITS.totalsDays))
-      if (totals.error) throw new Error(`site_day delete failed: ${totals.error.message}`)
     } catch (err) {
       console.error(`[site-visits] site=${site.id} the pass failed:`, err instanceof Error ? err.message : err)
     }
   }
   return out
+}
+
+/** Visits past the days their business keeps them, totals past two years, and the secret of a month that is over. Whatever the switches say: it was promised. */
+export async function forgetOld(db: Db): Promise<number> {
+  const { data, error } = await db.rpc('site_visit_forget', {})
+  // Not there yet: the migration hasn't run, so there is nothing to forget.
+  if (error && /PGRST202|42883/.test(error.code ?? '')) return 0
+  if (error) throw new Error(`site_visit_forget failed: ${error.message}`)
+  return Number(data ?? 0)
 }

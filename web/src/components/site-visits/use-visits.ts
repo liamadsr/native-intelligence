@@ -11,9 +11,9 @@ export const VISITS_URL = '/api/account/website/visits'
 /** Somebody who has just come shows within five seconds. */
 const READ_MS = 4_000
 
-/** One address, read now and again while it is in front. `key` is what it was read for: an answer to an earlier question is never shown. */
-export function useRead<T>(url: string | null, inFront: boolean): { data: T | null; failed: boolean; reload: () => Promise<void>; put: (v: T) => void } {
-  const [got, setGot] = useState<{ url: string; data: T | null; failed: boolean } | null>(null)
+/** One address, read now and again while it is in front. An answer to an earlier question is never shown. `missing`: there is no such thing, so it isn't asked for again. */
+export function useRead<T>(url: string | null, inFront: boolean): { data: T | null; failed: boolean; missing: boolean; reload: () => Promise<void>; put: (v: T) => void } {
+  const [got, setGot] = useState<{ url: string; data: T | null; failed: boolean; missing?: boolean } | null>(null)
   const seq = useRef(0)
   const put = useCallback(
     (data: T) => {
@@ -29,21 +29,28 @@ export function useRead<T>(url: string | null, inFront: boolean): { data: T | nu
     const res = await call<T>(url)
     if (n !== seq.current) return
     if (res.ok) put(res.data)
+    else if (res.status === 404) setGot({ url, data: null, failed: true, missing: true })
     else setGot((now) => (now?.url === url && now.data ? now : { url, data: null, failed: true }))
   }, [url, put])
   useEffect(() => void reload(), [reload])
+  const mine = got?.url === url ? got : null
+  const missing = !!mine?.missing
+  const wasInFront = useRef(inFront)
   useEffect(() => {
-    if (!inFront || !url) return
+    const back = inFront && !wasInFront.current
+    wasInFront.current = inFront
+    if (!inFront || !url || missing) return
     const read = () => document.visibilityState === 'visible' && void reload()
+    // What was read before it went out of sight is old by now.
+    if (back) read()
     const timer = setInterval(read, READ_MS)
     document.addEventListener('visibilitychange', read)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', read)
     }
-  }, [inFront, reload, url])
-  const mine = got?.url === url ? got : null
-  return { data: mine?.data ?? null, failed: !!mine?.failed, reload, put }
+  }, [inFront, missing, reload, url])
+  return { data: mine?.data ?? null, failed: !!mine?.failed, missing, reload, put }
 }
 
 export type VisitsAct = (action: VisitsAction) => Promise<VisitorsView | null>

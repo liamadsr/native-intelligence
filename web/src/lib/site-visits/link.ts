@@ -21,6 +21,18 @@ interface Tie {
   thread_id?: string
   entry_id?: string
   booking_id?: string
+  /** They had already written: counted then, where there is no visit to tell it by. */
+  again?: boolean
+}
+
+const WAIT_MS = 1_000
+/** Waits for it a second at most: it goes on by itself, and the five-minute pass has what came too late. */
+async function shortly<T>(work: Promise<T>, late: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const wait = new Promise<T>((done) => {
+    timer = setTimeout(() => done(late), WAIT_MS)
+  })
+  return Promise.race([work, wait]).finally(() => clearTimeout(timer))
 }
 
 /** The visit going on in this browser, if there is one. */
@@ -33,8 +45,9 @@ async function visitHere(db: Db, site: SiteChat, headers: Headers, now: number):
   return ((data ?? []) as Array<{ id: string }>)[0]?.id ?? null
 }
 
-/** They got in touch. `pass`: what the page handed over, if it did. Never throws. */
-export async function touchVisit(db: Db, where: SiteChat | { workspaceId: string }, how: Touch, headers: Headers, pass: unknown, tie: Tie, now = Date.now()): Promise<void> {
+/** They got in touch. `pass`: what the page handed over, if it did. Never throws, and never takes long. */
+export const touchVisit = (...args: Parameters<typeof touch>): Promise<void> => shortly(touch(...args), undefined)
+async function touch(db: Db, where: SiteChat | { workspaceId: string }, how: Touch, headers: Headers, pass: unknown, tie: Tie, now = Date.now()): Promise<void> {
   try {
     if (!siteVisitsOn(where.workspaceId)) return
     const site = 'id' in where ? where : await siteOf(db, where.workspaceId)
@@ -43,7 +56,7 @@ export async function touchVisit(db: Db, where: SiteChat | { workspaceId: string
     const id = readVisitPass(site.id, pass) ?? (await visitHere(db, site, headers, now))
     if (!id) {
       // A visitor we keep no visit of: that somebody wrote is all the day's totals get.
-      if (pass === 'only') queue(db).day({ workspace_id: site.workspaceId, site_id: site.id, day: dayIn(now, site.timeZone), kind: 'all', touched: 1 })
+      if (pass === 'only' && !tie.again) queue(db).day({ workspace_id: site.workspaceId, site_id: site.id, day: dayIn(now, site.timeZone), kind: 'all', touched: 1 })
       return
     }
     const { error } = await db.rpc('site_visit_touch', { p_site: site.id, p_visit: id, p_how: how, p_at: new Date(now).toISOString(), p_thread: tie.thread_id ?? null, p_entry: tie.entry_id ?? null, p_booking: tie.booking_id ?? null })
@@ -53,8 +66,9 @@ export async function touchVisit(db: Db, where: SiteChat | { workspaceId: string
   }
 }
 
-/** Visits whose chat, entry or booking has a contact now get it, and so do that visitor's others. Never throws. */
-export async function nameVisits(db: Db, workspaceId: string | null = null): Promise<number> {
+/** Visits whose chat, entry or booking has a contact now get it, and so do that visitor's others. Never throws. For one workspace it never takes long: somebody waits for their answer. */
+export const nameVisits = (db: Db, workspaceId: string | null = null): Promise<number> => (workspaceId ? shortly(name(db, workspaceId), 0) : name(db, null))
+async function name(db: Db, workspaceId: string | null): Promise<number> {
   try {
     if (workspaceId && !siteVisitsOn(workspaceId)) return 0
     const { data, error } = await db.rpc('site_visit_name_them', { p_workspace: workspaceId })

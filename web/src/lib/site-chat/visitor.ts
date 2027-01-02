@@ -306,7 +306,7 @@ async function route(c: Ctx, t: Thread, text: string, hasPhoto: boolean): Promis
 }
 
 /** Their visit on the website, for the Visitors page. Never throws. */
-const onVisit = (c: Ctx, body: Record<string, unknown>, t: Thread) => (c.pass.trial || !c.headers ? Promise.resolve() : touchVisit(c.db, c.site, 'chat', c.headers, body.visit, { thread_id: t.id }, c.now))
+const onVisit = (c: Ctx, body: Record<string, unknown>, t: Thread, again: boolean) => (c.pass.trial || !c.headers ? Promise.resolve() : touchVisit(c.db, c.site, 'chat', c.headers, body.visit, { thread_id: t.id, again }, c.now))
 
 async function send(c: Ctx, body: Record<string, unknown>): Promise<Response> {
   const clientId = typeof body.id === 'string' && /^[A-Za-z0-9_-]{8,60}$/.test(body.id) ? body.id : null
@@ -343,7 +343,7 @@ async function send(c: Ctx, body: Record<string, unknown>): Promise<Response> {
     if (t.state === 'person') await tellHolder(c.db, c.site, now)
   } else await route(c, now, text, kept.length > 0)
   if (t.contactId) await chatToLeads(c.db, c.site, now, String(made.id), at)
-  await onVisit(c, body, t)
+  await onVisit(c, body, t, !!have)
   if (t.contactId) await nameVisits(c.db, c.site.workspaceId)
   console.info(`[site-chat] thread=${t.id} message=${made.id}`)
   return Response.json({ ok: true, ...(await view(c, await getThread(c.db, c.site.workspaceId, t.id), typeof body.seen === 'number' ? body.seen : 0, false)) })
@@ -378,7 +378,7 @@ async function details(c: Ctx, body: Record<string, unknown>): Promise<Response>
   else if (t.state !== 'person') await addMessage(c.db, t, { author: 'agent', body: thanksWords(firstName(name), known, cast.owner, t.state === 'waiting'), clientId: line ? `thanks:${line.id}` : null })
   await chatToLeads(c.db, c.site, (await getThread(c.db, c.site.workspaceId, t.id)) ?? now, String(wrote?.id ?? line?.id ?? t.id), at)
   if (!c.pass.trial) {
-    await onVisit(c, body, t)
+    await onVisit(c, body, t, !!have)
     await nameVisits(c.db, c.site.workspaceId)
   }
   return Response.json({ ok: true, ...(await view(c, await getThread(c.db, c.site.workspaceId, t.id), typeof body.seen === 'number' ? body.seen : 0, false)) })

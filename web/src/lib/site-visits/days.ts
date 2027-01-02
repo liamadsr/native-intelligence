@@ -2,6 +2,17 @@
 const DAY = 86_400_000
 export const dayIn = (ms: number, timeZone: string): string => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms)
 export const dayPlus = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10)
+/** The instant that day begins there. */
+export function startOf(day: string, zone: string): string {
+  // A guess, set right by what the zone says of it.
+  const guess = Date.parse(`${day}T00:00:00Z`)
+  for (let h = -14; h <= 14; h++)
+    for (const m of [0, 15, 30, 45]) {
+      const at = guess + h * 3_600_000 + m * 60_000
+      if (dayIn(at, zone) === day && dayIn(at - 1, zone) !== day) return new Date(at).toISOString()
+    }
+  return new Date(guess).toISOString()
+}
 const as = (o: Intl.DateTimeFormatOptions) => (day: string) => new Date(`${day.length === 7 ? `${day}-01` : day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', ...o })
 /** "Monday, December 7" */
 export const longDay = as({ weekday: 'long', month: 'long', day: 'numeric' })

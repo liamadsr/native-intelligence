@@ -20,8 +20,8 @@ import { ChatGone, ChatSection } from '@/components/site-chat/website-section'
 import { GooglePage } from '@/components/site-visits/google'
 import { ownUrl, VisitorsMain, type VisitsNav } from '@/components/site-visits/main'
 import { CountedRules, ListPage, NowPage, SourcePage, VisitPage } from '@/components/site-visits/more'
-import { Crumbs } from '@/components/site-visits/parts'
-import { useRead, useVisitors, VISITS_URL } from '@/components/site-visits/use-visits'
+import { Crumbs, Unread } from '@/components/site-visits/parts'
+import { useRead, useVisitors, VISITS_URL, type VisitsAct } from '@/components/site-visits/use-visits'
 import { DetailTabs } from '@/components/views/page-tabs'
 import { askInChat } from '@/lib/chat/ask-in-chat'
 import { openExternalUrl } from '@/lib/open-external'
@@ -107,6 +107,18 @@ export function KeepWebsitePage({ inFront, at, onAt, visit = null, onVisit, onLe
   const chat = useSetup(inFront)
   const [range, setRange] = React.useState<Range>('month')
   const [source, setSource] = React.useState<string | null>(null)
+  const [lineLater, setLineLater] = React.useState(false)
+  // The tabs stand in the window's own header, so the page's width decides here whether the days fit beside them.
+  const [box, setBox] = React.useState<HTMLDivElement | null>(null)
+  const [narrow, setNarrow] = React.useState(false)
+  React.useLayoutEffect(() => {
+    if (!box) return
+    const measure = () => setNarrow(box.clientWidth > 0 && box.clientWidth < 512)
+    measure()
+    const seen = new ResizeObserver(measure)
+    seen.observe(box)
+    return () => seen.disconnect()
+  }, [box])
   const looking = !!visit || VISIT_STEPS.includes(asked)
   const visits = useVisitors(inFront && looking && asked === 'visitors' && !visit, range)
   const visitors = visits.known
@@ -130,19 +142,25 @@ export function KeepWebsitePage({ inFront, at, onAt, visit = null, onVisit, onLe
     go: (to) => go(to),
     openVisit: (id) => onVisit(id),
     openSource: (key) => (setSource(key), go('from')),
-    toWebsite: (to) => go(to),
+    // With a form connected and no address, the page's own first step is past: the address is asked for by itself.
+    toWebsite: (to) => (go(to), to === 'home' && connected && !view?.site && setDialog('address')),
   }
-  const zone = visitors?.zone ?? 'UTC'
   const visitStep = !!visit || VISIT_STEPS.includes(step)
   const again = () => void visits.reload()
+  // A change to the website is asked about on this page, so it is read at once.
+  const visitsAct: VisitsAct = async (action) => {
+    const got = await visits.act(action)
+    if (got && (action.do === 'put_back' || action.do === 'privacy')) void reload()
+    return got
+  }
 
   let body: React.ReactNode = null
-  if (visit) body = <VisitPage v={one.data} zone={zone} failed={one.failed} onRetry={() => void one.reload()} />
-  else if (step === 'visitors') body = <VisitorsMain v={visits.view} known={visitors} failed={visits.failed} range={range} act={visits.act} busy={visits.busy} nav={nav} onRetry={again} />
+  if (visit) body = <VisitPage v={one.data} missing={one.missing} failed={one.failed} onRetry={() => void one.reload()} />
+  else if (step === 'visitors') body = <VisitorsMain v={visits.view} failed={visits.failed} range={range} act={visitsAct} busy={visits.busy} nav={nav} onRetry={again} changing={!!view?.change} later={lineLater} onLater={() => setLineLater(true)} />
   else if (step === 'now') body = <NowPage inFront={inFront} nav={nav} />
   else if (step === 'visits' || step === 'touched') body = <ListPage inFront={inFront} touched={step === 'touched'} range={range} nav={nav} />
   else if (step === 'from' && source) body = <SourcePage inFront={inFront} source={source} range={range} />
-  else if (step === 'counted') body = visitors ? <CountedRules v={visitors} act={visits.act} busy={visits.busy} nav={nav} /> : null
+  else if (step === 'counted') body = visitors ? <CountedRules v={visitors} act={visitsAct} busy={visits.busy} nav={nav} changing={!!view?.change} /> : <Unread failed={visits.failed} onRetry={again} />
   else if (step === 'google') body = <GooglePage onDone={() => (again(), go('visitors'))} />
   else if (!view || !props) {
     body = failed && <NoteCard title="Your website didn’t load" actions={<Pill onClick={() => void reload()}>Try again</Pill>}>Nothing changed.</NoteCard>
@@ -231,19 +249,19 @@ export function KeepWebsitePage({ inFront, at, onAt, visit = null, onVisit, onLe
   }
   const back = view?.change?.form ? view.forms.find((f) => f.id === view.change!.form && f.gone) : undefined
   const change = view?.change && !visit && (step === 'home' || step === 'code' || step === 'visitors') && <ChangeAsk change={view.change} busy={busy} answer={(card, yes) => void answer(card, yes)} watched={inFront} name={back?.name} />
-  const tabs = visitors?.on && !visit && (step === 'visitors' ? visitors.state !== 'no_website' : step === 'home' && !!view && (!!view.site || connected))
+  const tabs = visitors?.on && !visit && (step === 'visitors' || step === 'home') && ((step === 'visitors' && visitors.state !== 'no_website') || !!view?.site || connected)
   const ranged = step === 'visitors' && (!!visitors?.counted || !!visitors?.year)
   const ranges = <Switcher label="How far back" value={range} options={RANGE_NAMES} onChange={setRange} />
   const removing = dialog && typeof dialog === 'object' ? dialog.remove : null
   return (
-    <div data-keep-website={step} className="h-full overflow-y-auto">
+    <div data-keep-website={step} ref={setBox} className="h-full overflow-y-auto">
       {tabs && (
         <DetailTabs
           label="Your website"
           tabs={[{ id: 'home', label: 'Connections' }, { id: 'visitors', label: 'Visitors' }]}
           value={step === 'visitors' ? 'visitors' : 'home'}
           onChange={(t: 'home' | 'visitors') => go(t)}
-          after={ranged && <span className="ml-auto max-sm:hidden">{ranges}</span>}
+          after={ranged && !narrow && <span className="ml-auto">{ranges}</span>}
         />
       )}
       {visitStep && (visit || step !== 'visitors') && (
@@ -284,7 +302,7 @@ export function KeepWebsitePage({ inFront, at, onAt, visit = null, onVisit, onLe
       <div className="mx-auto flex w-full max-w-[812px] flex-col gap-6 @container px-[22px] pb-10 pt-[18px] max-md:px-4">
         {dialog === 'address' && !visit && step === 'home' && <NoteCard title="Your website’s address" actions={<Pill size="sm" variant="ghost" onClick={() => setDialog(null)}>Cancel</Pill>}><AddressForm act={act} busy={busy} start={view?.site?.host ?? ''} label="Save" onDone={() => setDialog(null)} /></NoteCard>}
         {change}
-        {ranged && <div className="-mt-2 flex sm:hidden">{ranges}</div>}
+        {ranged && narrow && <div className="-mt-2 flex">{ranges}</div>}
         {body}
       </div>
       <ConfirmDialog open={dialog === 'disconnect'} onOpenChange={(o) => !o && setDialog(null)} title="Disconnect your website?" description={view?.forms.some((f) => f.maker === 'code') || view?.booking?.on === 'site' ? 'Your agent writes a change that takes off what it added, and it waits for your yes. The leads you have stay.' : 'Its forms stop sending copies here. The leads you have stay.'} confirmLabel="Disconnect" cancelLabel="Keep it" onConfirm={() => void act({ do: 'disconnect' })} />

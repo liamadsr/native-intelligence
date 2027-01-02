@@ -4,7 +4,7 @@
 import * as React from 'react'
 import { AtSign, ChevronRight, Ellipsis, Globe, Keyboard, Mail, MapPin, Search, Sparkles, User, type LucideIcon } from 'lucide-react'
 import { Pill } from '@/components/keep-website/parts'
-import { dayIn, midDay } from '@/lib/site-visits/days'
+import { dayIn, dayPlus, longDay, midDay, plainDay } from '@/lib/site-visits/days'
 import { dayHead, dayWords, initialsOf } from '@/lib/site-visits/words'
 import { isSearch } from '@/lib/site-visits/sources'
 import { TOUCH_LABEL, type VisitRow } from '@/lib/site-visits/types'
@@ -18,6 +18,13 @@ export const clockIn = (iso: string, zone: string) => new Date(iso).toLocaleTime
 export const todayIn = (zone: string) => dayIn(Date.now(), zone)
 export const headOf = (day: string, zone: string) => dayHead(day, Date.now(), zone)
 export const agoWords = (iso: string, zone: string) => dayWords(iso, Date.now(), zone)
+/** "Sunday at 4:10 PM" within the week, "December 7 at 4:10 PM" before it. */
+export function whenIn(iso: string, zone: string): string {
+  const day = dayIn(Date.parse(iso), zone)
+  const today = todayIn(zone)
+  const name = day > dayPlus(today, -7) ? longDay(day).split(',')[0] : `${plainDay(day)}${day.slice(0, 4) === today.slice(0, 4) ? '' : `, ${day.slice(0, 4)},`}`
+  return `${name} at ${clockIn(iso, zone)}`
+}
 export const whole = (n: number) => n.toLocaleString('en-US')
 export const many = (n: number, one: string, more = `${one}s`) => `${whole(n)} ${n === 1 ? one : more}`
 

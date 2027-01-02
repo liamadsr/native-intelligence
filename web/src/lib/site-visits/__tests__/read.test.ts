@@ -7,11 +7,14 @@ import { touchVisit } from '../link'
 import { contactVisits, deleteContactVisits, nowView, placesOf, sourceView, stoodOut, visitList, visitorsView, visitView } from '../read'
 import { visitsPass } from '../sweep'
 import { siteById } from '@/lib/site-chat/store'
+import { startEdit } from '@/lib/website/start'
+import { getLiveSite } from '@/lib/website/store'
 import { counted, IPHONE, MAYA, page, PRIYA, visitRow } from './fixtures'
 
 vi.mock('@/lib/seo/google/store', () => ({ readSource: vi.fn(async () => null) }))
 vi.mock('@/lib/website-forms/store', async (real) => ({ ...(await real<object>()), getKeep: vi.fn(async () => ({ url: 'https://fernhill.example' })) }))
 vi.mock('@/lib/website/store', async (real) => ({ ...(await real<object>()), getLiveSite: vi.fn(async () => null) }))
+vi.mock('@/lib/website/start', async (real) => ({ ...(await real<object>()), startEdit: vi.fn() }))
 vi.mock('@/lib/leads/store', async (real) => ({ ...(await real<object>()), leadOfContact: vi.fn(async () => null) }))
 
 const alex = { userId: ALEX, workspaceId: WS }
@@ -144,6 +147,8 @@ describe('the buttons', () => {
     expect(got.count).toBe(1)
     expect(got.text).toContain('Visits of Maya Torres')
     expect(got.text).toContain('Came from: Google search')
+    expect(got.canDelete).toBe(true)
+    expect(await deleteContactVisits(w.db, kim, MAYA)).toBeNull()
     expect(await deleteContactVisits(w.db, alex, MAYA)).toBe(1)
     expect(w.tables.site_visit.map((v) => v.id)).toEqual([ID(2)])
   })
@@ -151,15 +156,6 @@ describe('the buttons', () => {
 
 describe('the pass', () => {
   const run = async (w: ReturnType<typeof counted>, hourly = true) => visitsPass(w.db, [(await siteById(w.db, SITE))!], { now: () => NOW, hourly })
-  it('deletes what is older than the days kept, never a lead’s, and never in between', async () => {
-    const old = new Date(NOW - 91 * 86_400_000).toISOString()
-    const w = counted({ site: { counting_since: '2026-09-01T12:00:00Z' }, tables: { site_visit: [visitRow(ID(1), { started_at: old }), visitRow(ID(2), { started_at: old, contact_id: MAYA }), visitRow(ID(3))], site_day: [{ site_id: SITE, day: '2024-12-01' }, { site_id: SITE, day: '2026-12-01' }] } })
-    await run(w, false)
-    expect(w.tables.site_visit).toHaveLength(3)
-    expect((await run(w)).deleted).toBe(1)
-    expect(w.tables.site_visit.map((v) => v.id)).toEqual([ID(2), ID(3)])
-    expect(w.tables.site_day.map((d) => d.day)).toEqual(['2026-12-01'])
-  })
   it('marks a page nobody ever had on a screen as no person’s, unless they got in touch', async () => {
     const quiet = { seconds: 0, last_seen_at: new Date(NOW - 11 * 60_000).toISOString() }
     const w = counted({ tables: { site_visit: [visitRow(ID(1), quiet), visitRow(ID(2), { seconds: 0 }), visitRow(ID(3))] } })
@@ -226,5 +222,49 @@ describe('the figures in words', () => {
     expect(stoodOut([m('2026-11', 10), m('2026-12', 50), m('2027-01', 5)], new Map(), '2027-01', '2026-11')).toEqual([])
     const year = [m('2026-09', 900, true), m('2026-10', 30, true), m('2026-11', 40), m('2026-12', 50), m('2027-01', 5)]
     expect(stoodOut(year, new Map([['2026-09', 'google']]), '2027-01', '2026-11').map((s) => [s.month, s.line])).toEqual([['2026-09', '900 visits'], ['2026-10', '30 visits']])
+  })
+})
+
+describe('what the reviews found', () => {
+  it('putting the line back leaves the website’s other chat and our own switch alone', async () => {
+    const w = counted({ site: { state: 'off', other_chat: 'Otherchat' } })
+    vi.mocked(getLiveSite).mockResolvedValue({ connectedBy: ALEX, provider: 'github' } as never)
+    const start = vi.fn(async () => ({ success: true }))
+    vi.mocked(startEdit).mockImplementation(start as never)
+    expect(await visitsAct(w.db, alex, { do: 'put_back' })).toEqual({ ok: true })
+    const request = (start.mock.calls as unknown as Array<[unknown, unknown, { request: string }]>)[0][2].request
+    expect(request).toContain('site.js')
+    expect(request).not.toContain('Otherchat')
+    expect(w.tables.site_chat[0].state).toBe('off')
+    vi.mocked(getLiveSite).mockResolvedValue(null)
+  })
+  it('a contact this member may not see can’t be told from nobody', async () => {
+    const w = counted({ tables: { site_visit: [visitRow(ID(1), { contact_id: PRIYA })] } })
+    expect((await visitView(w.db, sam, { id: ID(1) }, NOW))!.until).not.toBeNull()
+  })
+  const code = (connectedBy: string) => ({ connectedBy, provider: 'github', siteUrl: null }) as never
+  it('offers a change to the website’s code only to who connected it', async () => {
+    const w = counted({ tables: { site_visit: [maya()] } })
+    vi.mocked(getLiveSite).mockResolvedValueOnce(code(ALEX)).mockResolvedValueOnce(code(SAM))
+    expect((await visitorsView(w.db, alex, 'month', NOW)).github).toBe(true)
+    expect((await visitorsView(w.db, alex, 'month', NOW)).github).toBe(false)
+  })
+  it('says the line is gone before anybody was counted, too', async () => {
+    const w = counted({ site: { gone_at: new Date(NOW - 3_600_000).toISOString() } })
+    expect(await visitorsView(w.db, alex, 'month', NOW)).toMatchObject({ state: 'empty', gone: { usual: null } })
+  })
+  it('says how many are in the totals and not in the list', async () => {
+    const day = (d: string, n: number) => ({ site_id: SITE, workspace_id: WS, day: d, kind: 'all', key: '', only_visits: n })
+    const today = new Date(NOW).toISOString().slice(0, 10)
+    const w = counted({ tables: { site_visit: [maya()], site_day: [day(today, 5), day('2020-01-01', 9)] } })
+    expect(await visitList(w.db, alex, { range: 'month', touched: false }, NOW)).toMatchObject({ total: 1, only: 5 })
+  })
+  it('a chat’s own visit is kept apart from a later one of the same person', async () => {
+    const later = visitRow(ID(2), { contact_id: MAYA, source: 'instagram', started_at: new Date(NOW - 60_000).toISOString(), last_seen_at: new Date(NOW).toISOString() })
+    const w = counted({ tables: { site_visit: [maya(), later] } })
+    const first = (await visitView(w.db, alex, { id: ID(1) }, NOW))!
+    expect(first.own[0]).toMatchObject({ kind: 'came', source: 'google' })
+    expect(first.before).toBeNull()
+    expect((await visitView(w.db, alex, { id: ID(2) }, NOW))!).toMatchObject({ before: { source: 'google' }, own: [{ source: 'instagram' }] })
   })
 })

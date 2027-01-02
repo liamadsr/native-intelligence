@@ -1,6 +1,7 @@
 /** What the Visitors page's buttons do. An owner or admin of the workspace; the website's own code changes only with their yes. Server only. */
 import { z } from 'zod'
-import { setupAct, type SetupOutcome } from '@/lib/site-chat/setup'
+import { lineBackRequest } from '@/lib/site-chat/code'
+import type { SetupOutcome } from '@/lib/site-chat/setup'
 import { siteOf, updateSite, type Db } from '@/lib/site-chat/store'
 import { siteVisitsOn } from '@/lib/site-chat/switch'
 import { MANAGES_SITE, roleOf, startEdit, type StartDeps } from '@/lib/website/start'
@@ -65,10 +66,10 @@ export async function visitsAct(db: Db, who: { userId: string; workspaceId: stri
       return out.success ? { ok: true } : { ok: false, outcome: out }
     }
     case 'put_back': {
-      const out = await setupAct(db, who, { do: 'put_on' }, { start: deps.start, now: deps.now })
-      // Its chat stays as it was: this asked for the line.
-      if (out.ok && site.state !== 'on') await updateSite(db, who.workspaceId, { state: site.state })
-      return out
+      const code = await getLiveSite(db, who.workspaceId)
+      if (!code || (code.provider && code.provider !== 'github')) return no(409, 'Your website’s code isn’t connected, so put the line back yourself.')
+      const out = await startEdit(db, who, { request: lineBackRequest(site.key, site.state === 'on') }, deps.start)
+      return out.success ? { ok: true } : { ok: false, outcome: out }
     }
   }
 }
